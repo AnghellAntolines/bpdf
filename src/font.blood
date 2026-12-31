@@ -64,6 +64,12 @@ pub fn Font.get_unicode_width(f: Font, code: u16) -> i32 {
         .TrueType => f.fontdef.tt_get_char_width_pure(code).to_i32(),
         .Cid => {
             if f.encoder.cmap is .Some(cm) {
+                if cm.builtin != .Custom {
+                    if cjk_builtin_find_code_by_unicode(cm.builtin, code) is .Some(char_code) {
+                        return f.fontdef.cid_get_width(cjk_builtin_to_cid(cm.builtin, char_code)).to_i32()
+                    }
+                    return 0
+                }
                 for i in 0..cm.unicode_map.len() {
                     if cm.unicode_map[i] == code && i < cm.cid_map.len() {
                         return f.fontdef.cid_get_width(cm.cid_map[i]).to_i32()

@@ -142,9 +142,17 @@ priv const SIMSUN_W_ARRAY: [CidWidth; 127] = [
     CidWidth { cid: 0xFFFF, width: 0 },
 ]
 
+pub fn cns_cid_get_width(cid: u16, dw: i16) -> i16 {
+    bsearch_cid_width(SIMSUN_W_ARRAY, cid, dw)
+}
+
+pub fn cns_cid_write_w(mut w_arr: PdfArray) fails { Error } {
+    cid_write_w_from_slice(SIMSUN_W_ARRAY, mut w_arr)?
+}
+
 priv fn init_simsun(mut fd: FontDef, style: CidFontStyle) fails { Error } {
-    fd.init_cid_with_widths(
-        SIMSUN_W_ARRAY,
+    fd.init_cid_builtin(
+        .SimSun,
         859,
         -140,
         683,
@@ -156,8 +164,8 @@ priv fn init_simsun(mut fd: FontDef, style: CidFontStyle) fails { Error } {
 }
 
 priv fn init_simhei(mut fd: FontDef, style: CidFontStyle) fails { Error } {
-    fd.init_cid_with_widths(
-        SIMSUN_W_ARRAY,
+    fd.init_cid_builtin(
+        .SimSun,
         859,
         -140,
         769,

@@ -25,6 +25,7 @@ pub fn FontDef.new_cid(name: str) -> FontDef {
         type1: .None,
         tt: .None,
         cid: .Some(CIDFontDefAttr {
+            builtin: .Custom,
             widths: Vec.with_capacity(DEF_CHAR_WIDTHS_NUM),
             dw: 1000,
             dw2: [880, -1000],
@@ -49,9 +50,85 @@ pub fn FontDef.cid_add_widths(mut fd: FontDef, widths: [CidWidth]) fails { Error
     }
 }
 
+/// Binary-searches a sorted `[CidWidth]` table (ending in sentinel `0xFFFF`) for `cid`.
+pub fn bsearch_cid_width(arr: [CidWidth], cid: u16, dw: i16) -> i16 {
+    let n = arr.len()
+    if n > 0 && arr[n - 1].cid == 0xFFFF {
+        n -= 1
+    }
+    if n == 0 || cid > arr[n - 1].cid {
+        return dw
+    }
+    let lo: u64 = 0
+    let hi: u64 = n
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let mc = arr[mid].cid
+        if mc == cid {
+            return arr[mid].width
+        } else if mc < cid {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    dw
+}
+
+/// Dispatches builtin CJK CID width lookup directly on `.rodata` tables (zero heap alloc).
+pub fn cid_builtin_get_width(builtin: CidBuiltinWidths, cid: u16, dw: i16) -> i16 {
+    match builtin {
+        .MsGothic | .MsPGothic | .MsPMincho => jp_cid_get_width(builtin, cid, dw),
+        .DotumChe | .Dotum | .Batang => kr_cid_get_width(builtin, cid, dw),
+        .SimSun => cns_cid_get_width(cid, dw),
+        .MingLiu => cnt_cid_get_width(cid, dw),
+        .Custom => dw,
+    }
+}
+
+/// Writes PDF `/W` array entries from a `[CidWidth]` slice (stopping at sentinel `0xFFFF` if any).
+pub fn cid_write_w_from_slice(widths: [CidWidth], mut w_arr: PdfArray) fails { Error } {
+    let has_sub = false
+    let sub_arr = PdfArray.new()
+    let save_cid: u16 = 0
+    for i in 0..widths.len() {
+        let cw = widths[i]
+        if cw.cid == 0xFFFF {
+            break
+        }
+        if !has_sub || cw.cid != save_cid + 1 {
+            if has_sub {
+                w_arr.add(.Array(move sub_arr))?
+                sub_arr = PdfArray.new()
+            }
+            w_arr.add_number(cw.cid.to_i32())?
+            has_sub = true
+        }
+        sub_arr.add_number(cw.width.to_i32())?
+        save_cid = cw.cid
+    }
+    if has_sub {
+        w_arr.add(.Array(move sub_arr))?
+    }
+}
+
+/// Appends PDF `/W` array entries for a builtin CJK CID width table.
+pub fn cid_builtin_write_w(builtin: CidBuiltinWidths, mut w_arr: PdfArray) fails { Error } {
+    match builtin {
+        .MsGothic | .MsPGothic | .MsPMincho => jp_cid_write_w(builtin, mut w_arr)?,
+        .DotumChe | .Dotum | .Batang => kr_cid_write_w(builtin, mut w_arr)?,
+        .SimSun => cns_cid_write_w(mut w_arr)?,
+        .MingLiu => cnt_cid_write_w(mut w_arr)?,
+        .Custom => {}
+    }
+}
+
 /// Looks up the advance width of `cid`, returning `DW` (`1000` by default) if absent.
 pub fn FontDef.cid_get_width(fd: FontDef, cid: u16) -> i16 {
     if fd.cid is .Some(c) {
+        if c.builtin != .Custom {
+            return cid_builtin_get_width(c.builtin, cid, c.dw)
+        }
         for i in 0..c.widths.len() {
             if c.widths[i].cid == cid {
                 return c.widths[i].width
@@ -81,6 +158,41 @@ pub fn FontDef.cid_change_style(mut fd: FontDef, style: CidFontStyle) fails { Er
     if style.italic {
         fd.italic_angle -= 11
         fd.flags = fd.flags | FONT_ITALIC
+    }
+}
+
+/// Initializes a builtin CJK CID `FontDef` referencing its static `.rodata` width table.
+pub fn FontDef.init_cid_builtin(
+    mut fd: FontDef,
+    builtin: CidBuiltinWidths,
+    ascent: i16,
+    descent: i16,
+    cap_height: u16,
+    font_bbox: Rect,
+    flags: u32,
+    stemv: u16,
+    style: CidFontStyle
+) fails { Error } {
+    fd.ascent = ascent
+    fd.descent = descent
+    fd.cap_height = cap_height
+    fd.font_bbox = font_bbox
+    fd.flags = flags
+    fd.italic_angle = 0
+    fd.stemv = stemv
+    let taken = std.mem.replace(mut fd.cid, .None)
+    match move taken {
+        .Some(c) => {
+            c.builtin = builtin
+            c.widths = Vec.new()
+            fd.cid = .Some(move c)
+        }
+        .None => fail .InvalidFontdefData,
+    }
+    fd.def_type = .Cid
+    fd.valid = true
+    if style.bold || style.italic {
+        fd.cid_change_style(style)?
     }
 }
 

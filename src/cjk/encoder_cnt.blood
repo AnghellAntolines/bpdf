@@ -14835,7 +14835,7 @@ priv const CP950_UNICODE_ARRAY: [UnicodeMapEntry; 14826] = [
     UnicodeMapEntry { code: 0xFFFF, unicode: 0xFFFF },
 ]
 
-priv const CMAP_ARRAY_ETen_B5_H: [CidRange; 255] = [
+priv const CMAP_ARRAY_ETen_B5_H: [CidRange; 254] = [
     CidRange { from: 0x20, to: 0x7E, cid: 13648 },
     CidRange { from: 0xA140, to: 0xA158, cid: 99 },
     CidRange { from: 0xA159, to: 0xA15C, cid: 13743 },
@@ -15078,7 +15078,7 @@ priv const CMAP_ARRAY_ETen_B5_H: [CidRange; 255] = [
     CidRange { from: 0xF664, to: 0xF67E, cid: 13095 },
     CidRange { from: 0xF6A1, to: 0xF6FE, cid: 13122 },
     CidRange { from: 0xF740, to: 0xF77E, cid: 13216 },
-    CidRange { from: 0xF7A1, to: 0xF7FE, cid: 13279 },
+    CidRange { from: 0xF7A1, to: 0xF7FE, cid: 7609 },
     CidRange { from: 0xF840, to: 0xF87E, cid: 13373 },
     CidRange { from: 0xF8A1, to: 0xF8FE, cid: 13436 },
     CidRange { from: 0xF940, to: 0xF976, cid: 13530 },
@@ -15089,7 +15089,6 @@ priv const CMAP_ARRAY_ETen_B5_H: [CidRange; 255] = [
     CidRange { from: 0xF9C6, to: 0xF9C6, cid: 13641 },
     CidRange { from: 0xF9C7, to: 0xF9D1, cid: 13630 },
     CidRange { from: 0xF9D2, to: 0xF9D5, cid: 13642 },
-    CidRange { from: 0xF7A1, to: 0xF7FE, cid: 7609 },
     CidRange { from: 0xffff, to: 0xffff, cid: 0 },
 ]
 
@@ -15125,47 +15124,62 @@ pub fn eten_b5_is_trail_byte(b: u8) -> bool {
     b >= 0x40 && b <= 0xFE
 }
 
+priv const CNT_NOTDEF_13648: [CidRange; 1] = [CidRange { from: 0x00, to: 0x1F, cid: 13648 }]
+
+pub fn cnt_cjk_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
+    match builtin {
+        .EtenB5H => bsearch_cmap_ranges_opt(CMAP_ARRAY_ETen_B5_H, code) ?? 0,
+        .EtenB5V => {
+            if bsearch_cmap_ranges_opt(CMAP_ARRAY_ETen_B5_V, code) is .Some(v) {
+                return v
+            }
+            bsearch_cmap_ranges_opt(CMAP_ARRAY_ETen_B5_H, code) ?? 0
+        }
+        _ => 0,
+    }
+}
+
+pub fn cnt_cjk_to_unicode(_builtin: CjkBuiltinCmap, code: u16) -> u16 {
+    bsearch_unicode_entries(CP950_UNICODE_ARRAY, code)
+}
+
+pub fn cnt_cjk_find_code_by_unicode(_builtin: CjkBuiltinCmap, unicode: u16) -> Option<u16> {
+    find_code_by_unicode(CP950_UNICODE_ARRAY, unicode)
+}
+
+pub fn cnt_cjk_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
+    match builtin {
+        .EtenB5H => write_cmap_sections_from_slices(ETEN_B5_CSR, CNT_NOTDEF_13648, CMAP_ARRAY_ETen_B5_H, [], mut s),
+        .EtenB5V => write_cmap_sections_from_slices(ETEN_B5_CSR, CNT_NOTDEF_13648, CMAP_ARRAY_ETen_B5_H, CMAP_ARRAY_ETen_B5_V, mut s),
+        _ => {}
+    }
+}
+
+pub fn cnt_cjk_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp_map: Vec<u16>) -> u32 {
+    match builtin {
+        .EtenB5H => fill_cid_to_gid_from_slices(CMAP_ARRAY_ETen_B5_H, [], CP950_UNICODE_ARRAY, fontdef, mut tmp_map),
+        .EtenB5V => fill_cid_to_gid_from_slices(CMAP_ARRAY_ETen_B5_H, CMAP_ARRAY_ETen_B5_V, CP950_UNICODE_ARRAY, fontdef, mut tmp_map),
+        _ => 0,
+    }
+}
+
+pub fn cnt_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
+    match builtin {
+        .EtenB5H => materialize_builtin_cmap(mut cm, ETEN_B5_CSR, CNT_NOTDEF_13648, CMAP_ARRAY_ETen_B5_H, [], CP950_UNICODE_ARRAY, []),
+        .EtenB5V => materialize_builtin_cmap(mut cm, ETEN_B5_CSR, CNT_NOTDEF_13648, CMAP_ARRAY_ETen_B5_H, CMAP_ARRAY_ETen_B5_V, CP950_UNICODE_ARRAY, []),
+        _ => {}
+    }
+}
+
 /// Initializes a Traditional Chinese CMap `Encoder` if `e.name` matches one.
 pub fn init_cjk_encoder_cnt(mut e: Encoder) -> bool fails { Error } {
     match e.name {
         "ETen-B5-H" => {
-            e.init_cjk_cmap(
-                CMAP_ARRAY_ETen_B5_H,
-                [],
-                ETEN_B5_CSR,
-                CP950_UNICODE_ARRAY,
-                [],
-                CMapInitSpec {
-                    byte_rule: .EtenB5,
-                    writing_mode: .Horizontal,
-                    registry: "Adobe",
-                    ordering: "CNS1",
-                    supplement: 0,
-                    uid_offset: 200,
-                    xuid: [1, 10, 25390],
-                    notdef_range: CidRange { from: 0x00, to: 0x1F, cid: 13648 },
-                },
-            )?
+            e.init_cjk_builtin(.EtenB5H, .EtenB5, .Horizontal, "Adobe", "CNS1", 0, 200, [1, 10, 25390])?
             true
         }
         "ETen-B5-V" => {
-            e.init_cjk_cmap(
-                CMAP_ARRAY_ETen_B5_H,
-                CMAP_ARRAY_ETen_B5_V,
-                ETEN_B5_CSR,
-                CP950_UNICODE_ARRAY,
-                [],
-                CMapInitSpec {
-                    byte_rule: .EtenB5,
-                    writing_mode: .Vertical,
-                    registry: "Adobe",
-                    ordering: "CNS1",
-                    supplement: 0,
-                    uid_offset: 920,
-                    xuid: [1, 10, 25391],
-                    notdef_range: CidRange { from: 0x00, to: 0x1F, cid: 13648 },
-                },
-            )?
+            e.init_cjk_builtin(.EtenB5V, .EtenB5, .Vertical, "Adobe", "CNS1", 0, 920, [1, 10, 25391])?
             true
         }
         _ => false,

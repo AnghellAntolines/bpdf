@@ -785,8 +785,8 @@ pub fn Page.set_font_and_size(mut p: Page, font: Font, size: f32) fails { Error 
     if size <= 0.0 || size > MAX_FONTSIZE {
         fail .PageInvalidFontSize
     }
-    let local_name = p.get_local_font_name(font.self_ref)?
-    let fidx = p.register_page_font(font)
+    let fidx = p.register_page_font(font)?
+    let local_name = p.page_fonts[fidx].local_name
     p.active_stream.write_escape_name(local_name)
     p.active_stream.write_byte(0x20)
     p.active_stream.write_real(size)
@@ -1059,13 +1059,27 @@ priv fn internal_write_text_bytes(mut p: Page, fidx: u64, text: [u8]) {
     let ftype = p.page_fonts[fidx].font_type
     if ftype is .Type0Tt | .Type0Cid {
         p.active_stream.write_byte(0x3C) // '<'
-        let encoded = p.page_fonts[fidx].encoder.encode_text(text)
-        p.active_stream.write_binary(encoded.view_of())
+        if p.page_fonts[fidx].is_utf8 {
+            if p.page_fonts[fidx].custom_font is .Some(cf) {
+                let encoded = cf.encoder.encode_text(text)
+                p.active_stream.write_binary(encoded.view_of())
+            }
+        } else {
+            p.active_stream.write_binary(text)
+        }
         p.active_stream.write_byte(0x3E) // '>'
     } else {
         p.active_stream.write_escape_text(text)
     }
     p.record_rendered_bytes(fidx, text)
+}
+
+priv fn page_text_width_for_entry(p: Page, fidx: u64, text: [u8]) -> f32 fails { Error } {
+    let tw = p.page_fonts[fidx].text_width(text)?
+    let cur = p.gstate.current()
+    cur.word_space * tw.numspace.to_f32()
+        + tw.width.to_f32() * cur.font_size / 1000.0
+        + cur.char_space * tw.numchars.to_f32()
 }
 
 /// `Tj`: Shows `text` bytes at the current text position using the active `Font`
@@ -1076,7 +1090,7 @@ pub fn Page.show_text_bytes(mut p: Page, text: [u8]) fails { Error } {
         return
     }
     let fidx = active_font_idx(p)?
-    let tw = p.text_width_bytes(text)?
+    let tw = page_text_width_for_entry(p, fidx, text)?
     if tw == 0.0 {
         return
     }
@@ -1087,8 +1101,8 @@ pub fn Page.show_text_bytes(mut p: Page, text: [u8]) fails { Error } {
 
 /// `Tj`: Shows UTF-8/ASCII `text` using the active `Font` (`HPDF_Page_ShowText`).
 pub fn Page.show_text(mut p: Page, text: str) fails { Error } {
-    let bytes = std.bytes.of_str(text)
-    p.show_text_bytes(bytes.view_of())?
+    let bytes: [u8] = text
+    p.show_text_bytes(bytes)?
 }
 
 /// `TJ`: Emits a text positioning array encoding each `.Text` item with the active `Font`
@@ -1100,8 +1114,8 @@ pub fn Page.show_text_array(mut p: Page, items: [TextArrayItem]) fails { Error }
     for i in 0..items.len() {
         match items[i] {
             .Text(s) => {
-                let raw = std.bytes.of_str(s)
-                internal_write_text_bytes(mut p, fidx, raw.view_of())
+                let raw: [u8] = s
+                internal_write_text_bytes(mut p, fidx, raw)
             }
             .Kern(k) => p.active_stream.write_real(k),
         }
@@ -1137,8 +1151,8 @@ pub fn Page.show_text_next_line_bytes(mut p: Page, text: [u8]) fails { Error } {
 
 /// `'`: Moves to next line and shows `text` (`HPDF_Page_ShowTextNextLine`).
 pub fn Page.show_text_next_line(mut p: Page, text: str) fails { Error } {
-    let bytes = std.bytes.of_str(text)
-    p.show_text_next_line_bytes(bytes.view_of())?
+    let bytes: [u8] = text
+    p.show_text_next_line_bytes(bytes)?
 }
 
 /// `"`: Sets word/char spacing, moves to next line, and shows `text` (`HPDF_Page_ShowTextNextLineEx`).
@@ -1185,34 +1199,71 @@ pub fn Page.show_text_next_line_ex(
     char_space: f32,
     text: str
 ) fails { Error } {
-    let bytes = std.bytes.of_str(text)
-    p.show_text_next_line_ex_bytes(word_space, char_space, bytes.view_of())?
+    let bytes: [u8] = text
+    p.show_text_next_line_ex_bytes(word_space, char_space, bytes)?
 }
 
 /// Moves to `(xpos, ypos)` and displays `text` (`HPDF_Page_TextOut`).
 pub fn Page.text_out_bytes(mut p: Page, xpos: f32, ypos: f32, text: [u8]) fails { Error } {
     p.check_state(GMODE_TEXT_OBJECT)?
     let rel = text_pos_abs_to_rel(p.text_matrix, xpos, ypos)
-    p.move_text_pos(rel.0, rel.1)?
-    p.show_text_bytes(text)?
+    write_op_2f(mut p.active_stream, rel.0, rel.1, "Td")
+    advance_text_line(mut p, rel.0, rel.1)
+    if text.is_empty() {
+        return
+    }
+    let fidx = active_font_idx(p)?
+    let tw = page_text_width_for_entry(p, fidx, text)?
+    if tw == 0.0 {
+        return
+    }
+    internal_write_text_bytes(mut p, fidx, text)
+    p.active_stream.write_str(" Tj\n")
+    advance_text_pos_by_width(mut p, tw)
 }
 
 /// Moves to `(xpos, ypos)` and displays `text` (`HPDF_Page_TextOut`).
 pub fn Page.text_out(mut p: Page, xpos: f32, ypos: f32, text: str) fails { Error } {
-    let bytes = std.bytes.of_str(text)
-    p.text_out_bytes(xpos, ypos, bytes.view_of())?
+    let bytes: [u8] = text
+    p.text_out_bytes(xpos, ypos, bytes)?
 }
 
-priv fn count_non_trail_chars(enc: Encoder, slice: [u8]) -> u64 {
-    let state = enc.set_parse_text(slice.len())
-    let count: u64 = 0
-    for _i in 0..slice.len() {
-        let btype = enc.byte_type_step(slice, mut state)
-        if btype != .Trail {
-            count += 1
+priv fn count_non_trail_chars_entry(e: PageFontEntry, slice: [u8]) -> u64 {
+    if e.custom_font is .Some(cf) {
+        let state = cf.encoder.set_parse_text(slice.len())
+        let count: u64 = 0
+        for _i in 0..slice.len() {
+            let btype = cf.encoder.byte_type_step(slice, mut state)
+            if btype != .Trail {
+                count += 1
+            }
         }
+        return count
     }
-    count
+    match e.font_type {
+        .Type1 | .TrueType => slice.len(),
+        .Type0Cid => {
+            let count: u64 = 0
+            let prev_lead = false
+            for i in 0..slice.len() {
+                let b = slice[i]
+                let is_trail = false
+                if prev_lead {
+                    if cmap_byte_rule_is_trail(e.byte_rule, b) {
+                        is_trail = true
+                    }
+                    prev_lead = false
+                } else if cmap_byte_rule_is_lead(e.byte_rule, b) {
+                    prev_lead = true
+                }
+                if !is_trail {
+                    count += 1
+                }
+            }
+            count
+        }
+        _ => slice.len(),
+    }
 }
 
 /// Renders `text` bytes inside `(left, top, right, bottom)` with word-wrapping and `align`
@@ -1236,7 +1287,7 @@ pub fn Page.text_rect_bytes(
         return 0
     }
 
-    let bbox = p.page_fonts[fidx].get_bbox()
+    let bbox = p.page_fonts[fidx].font_bbox
     let font_size = p.gstate.current().font_size
     if p.gstate.current().text_leading == 0.0 {
         p.set_text_leading((bbox.top - bbox.bottom) / 1000.0 * font_size)?
@@ -1311,7 +1362,7 @@ pub fn Page.text_rect_bytes(
                     char_space_changed = false
                 } else {
                     let line_slice = buf.view_range(offset, offset + tmp_len)
-                    let num_char = count_non_trail_chars(p.page_fonts[fidx].encoder, line_slice)
+                    let num_char = count_non_trail_chars_entry(p.page_fonts[fidx], line_slice)
                     let x_adjust: f32 = if num_char <= 1 {
                         0.0
                     } else {
@@ -1366,8 +1417,8 @@ pub fn Page.text_rect(
     text: str,
     align: TextAlignment
 ) -> u64 fails { Error } {
-    let bytes = std.bytes.of_str(text)
-    p.text_rect_bytes(left, top, right, bottom, bytes.view_of(), align)?
+    let bytes: [u8] = text
+    p.text_rect_bytes(left, top, right, bottom, bytes, align)?
 }
 
 // --- Slide show transition & multi-stream management ---
@@ -1660,6 +1711,13 @@ test "page_ops F3 fonts, text_width, measure_text, show_text, text_out, and text
 
     p.set_font_and_size(helv.clone_lightweight(), 12.0)?
     assert p.get_current_font().is_some()
+    if p.get_current_font() is .Some(cf) {
+        assert cf.get_font_name() == "Helvetica"
+        assert cf.get_encoding_name() == "WinAnsiEncoding"
+        assert cf.get_unicode_width(0x0048) == 722
+    } else {
+        assert false
+    }
     assert p.get_current_font_ref() == .Some(helv_ref)
     assert p.get_current_font_size() == 12.0
 

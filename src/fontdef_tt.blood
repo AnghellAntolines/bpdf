@@ -173,7 +173,7 @@ priv fn write_u32_be(mut s: MemStream, v: u32) {
 }
 
 priv fn tag_matches(tag: [u8; 4], s: str) -> bool {
-    let b = std.bytes.of_str(s)
+    let b: [u8] = s
     if b.len() < 4 {
         return false
     }
@@ -476,7 +476,7 @@ priv fn read_unicode_name(mut s: MemStream, offset: u32, len: u64) -> str fails 
 }
 
 priv fn strip_spaces(s: str) -> str fails { Error } {
-    let b = std.bytes.of_str(s)
+    let b: [u8] = s
     let out = std.bytes.Bytes.with_capacity(b.len())
     for i in 0..b.len() {
         if b[i] != 0x20 {
@@ -699,10 +699,7 @@ pub fn FontDef.load_tt2(move stream: MemStream, index: u32, embedding: bool) -> 
 
 /// Looks up the glyph ID for UCS-2 `unicode` (`HPDF_TTFontDef_GetGlyphid`, pure).
 pub fn FontDef.tt_get_glyph_id(fd: FontDef, unicode: u16) -> u16 {
-    let tt = match fd.tt {
-        .Some(v) => v,
-        .None => return 0,
-    }
+    let .Some(tt) = fd.tt else { return 0 }
     if tt.cmap.format == 0 {
         if tt.cmap.glyph_id_array.is_empty() {
             return 0
@@ -748,10 +745,7 @@ pub fn FontDef.tt_get_glyph_id(fd: FontDef, unicode: u16) -> u16 {
 
 /// Pure advance-width lookup in 1000-unit em space without mutating glyph usage flags.
 pub fn FontDef.tt_get_char_width_pure(fd: FontDef, unicode: u16) -> i16 {
-    let tt = match fd.tt {
-        .Some(v) => v,
-        .None => return fd.missing_width,
-    }
+    let .Some(tt) = fd.tt else { return fd.missing_width }
     let gid = fd.tt_get_glyph_id(unicode)
     if gid >= tt.num_glyphs || gid.to_u64() >= tt.h_metric.len() {
         return fd.missing_width
@@ -855,10 +849,7 @@ pub fn FontDef.tt_get_char_width(mut fd: FontDef, unicode: u16) -> i16 {
 
 /// Returns advance width for a glyph ID (`HPDF_TTFontDef_GetGidWidth`).
 pub fn FontDef.tt_get_gid_width(fd: FontDef, gid: u16) -> i16 {
-    let tt = match fd.tt {
-        .Some(v) => v,
-        .None => return fd.missing_width,
-    }
+    let .Some(tt) = fd.tt else { return fd.missing_width }
     if gid >= tt.num_glyphs || gid.to_u64() >= tt.h_metric.len() {
         return fd.missing_width
     }
@@ -915,7 +906,7 @@ pub fn FontDef.tt_get_char_bbox(mut fd: FontDef, unicode: u16) -> Rect {
 
 /// Sets the 6-character subset prefix tag (`ABCDEF+FontName`, `HPDF_TTFontDef_SetTagName`).
 pub fn FontDef.tt_set_tag_name(mut fd: FontDef, tag: str) {
-    let tb = std.bytes.of_str(tag)
+    let tb: [u8] = tag
     if tb.len() != TTF_FONT_TAG_LEN {
         return
     }
@@ -932,7 +923,7 @@ pub fn FontDef.tt_set_tag_name(mut fd: FontDef, tag: str) {
             }
             let prefixed = "${tag}+${fd.base_font}"
             if prefixed.len() > LIMIT_MAX_NAME_LEN {
-                let pb = std.bytes.of_str(prefixed)
+                let pb: [u8] = prefixed
                 let cut = std.text.from_utf8_slice(pb[0..LIMIT_MAX_NAME_LEN]) catch {
                     Malformed { .. } => fd.base_font.clone()
                 }
@@ -1104,7 +1095,7 @@ pub fn FontDef.tt_save_font_data(mut fd: FontDef, mut out_stream: MemStream) fai
 
     for i in 0..REQUIRED_TAGS_COUNT {
         let tag_str = REQUIRED_TAGS[i]
-        let tag_bytes = std.bytes.of_str(tag_str)
+        let tag_bytes: [u8] = tag_str
         let tbl = find_ttf_table(tt, tag_str) ?? TtfTable {
             tag: [tag_bytes[0], tag_bytes[1], tag_bytes[2], tag_bytes[3]],
             check_sum: 0,
@@ -1176,8 +1167,8 @@ pub fn FontDef.tt_save_font_data(mut fd: FontDef, mut out_stream: MemStream) fai
 
     let tmp_view = tmp_stream.view_of()
     for i in 0..REQUIRED_TAGS_COUNT {
-        let tag_bytes = std.bytes.of_str(REQUIRED_TAGS[i])
-        out_stream.write(tag_bytes.view_of()[0..4])
+        let tag_bytes: [u8] = REQUIRED_TAGS[i]
+        out_stream.write(tag_bytes[0..4])
         let csum = ttf_sum_u32_be(tmp_view, rec_offsets[i].to_u64(), rec_lengths[i].to_u64())
         write_u32_be(mut out_stream, csum)
         write_u32_be(mut out_stream, rec_offsets[i] + offset_base)

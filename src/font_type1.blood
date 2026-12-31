@@ -21,7 +21,7 @@ pub fn Font.new_type1(
         let first = benc.first_char.to_u64()
         let last = benc.last_char.to_u64()
         for i in first..=last {
-            let u = benc.unicode_map[i]
+            let u = encoder.to_unicode(i.to_u16())
             widths[i] = fontdef.type1_get_width(u)
         }
     }

@@ -207,9 +207,17 @@ priv const MING_LIU_W_ARRAY: [CidWidth; 196] = [
     CidWidth { cid: 0xFFFF, width: 0 },
 ]
 
+pub fn cnt_cid_get_width(cid: u16, dw: i16) -> i16 {
+    bsearch_cid_width(MING_LIU_W_ARRAY, cid, dw)
+}
+
+pub fn cnt_cid_write_w(mut w_arr: PdfArray) fails { Error } {
+    cid_write_w_from_slice(MING_LIU_W_ARRAY, mut w_arr)?
+}
+
 priv fn init_mingliu(mut fd: FontDef, style: CidFontStyle) fails { Error } {
-    fd.init_cid_with_widths(
-        MING_LIU_W_ARRAY,
+    fd.init_cid_builtin(
+        .MingLiu,
         800,
         -199,
         769,

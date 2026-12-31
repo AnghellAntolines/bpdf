@@ -27578,107 +27578,100 @@ pub fn ksc_euc_is_trail_byte(b: u8) -> bool {
     b >= 0xA0 && b <= 0xFE
 }
 
+priv const KR_NOTDEF_1: [CidRange; 1] = [CidRange { from: 0x00, to: 0x1F, cid: 1 }]
+priv const KR_NOTDEF_8094: [CidRange; 1] = [CidRange { from: 0x00, to: 0x1F, cid: 8094 }]
+
+pub fn kr_cjk_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
+    match builtin {
+        .KscMsUhcH => bsearch_cmap_ranges_opt(CMAP_ARRAY_KSCms_UHC_H, code) ?? 0,
+        .KscMsUhcHwH => bsearch_cmap_ranges_opt(CMAP_ARRAY_KSCms_UHC_HW_H, code) ?? 0,
+        .KscMsUhcHwV => {
+            if bsearch_cmap_ranges_opt(CMAP_ARRAY_KSCms_UHC_HW_V, code) is .Some(v) {
+                return v
+            }
+            bsearch_cmap_ranges_opt(CMAP_ARRAY_KSCms_UHC_HW_H, code) ?? 0
+        }
+        .KscEucH => bsearch_cmap_ranges_opt(CMAP_ARRAY_KSC_EUC_H, code) ?? 0,
+        .KscEucV => {
+            if bsearch_cmap_ranges_opt(CMAP_ARRAY_KSCms_UHC_HW_V, code) is .Some(v) {
+                return v
+            }
+            bsearch_cmap_ranges_opt(CMAP_ARRAY_KSC_EUC_H, code) ?? 0
+        }
+        _ => 0,
+    }
+}
+
+pub fn kr_cjk_to_unicode(builtin: CjkBuiltinCmap, code: u16) -> u16 {
+    match builtin {
+        .KscMsUhcH | .KscMsUhcHwH | .KscMsUhcHwV => bsearch_unicode_entries(CP949_UNICODE_ARRAY, code),
+        .KscEucH | .KscEucV => bsearch_unicode_entries(KSC_EUC_UNICODE_ARRAY, code),
+        _ => 0,
+    }
+}
+
+pub fn kr_cjk_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) -> Option<u16> {
+    match builtin {
+        .KscMsUhcH | .KscMsUhcHwH | .KscMsUhcHwV => find_code_by_unicode(CP949_UNICODE_ARRAY, unicode),
+        .KscEucH | .KscEucV => find_code_by_unicode(KSC_EUC_UNICODE_ARRAY, unicode),
+        _ => .None,
+    }
+}
+
+pub fn kr_cjk_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
+    match builtin {
+        .KscMsUhcH => write_cmap_sections_from_slices(KSCMS_UHC_CSR, KR_NOTDEF_1, CMAP_ARRAY_KSCms_UHC_H, [], mut s),
+        .KscMsUhcHwH => write_cmap_sections_from_slices(KSCMS_UHC_CSR, KR_NOTDEF_8094, CMAP_ARRAY_KSCms_UHC_HW_H, [], mut s),
+        .KscMsUhcHwV => write_cmap_sections_from_slices(KSCMS_UHC_CSR, KR_NOTDEF_8094, CMAP_ARRAY_KSCms_UHC_HW_H, CMAP_ARRAY_KSCms_UHC_HW_V, mut s),
+        .KscEucH => write_cmap_sections_from_slices(KSC_EUC_CSR, KR_NOTDEF_8094, CMAP_ARRAY_KSC_EUC_H, [], mut s),
+        .KscEucV => write_cmap_sections_from_slices(KSC_EUC_CSR, KR_NOTDEF_8094, CMAP_ARRAY_KSC_EUC_H, CMAP_ARRAY_KSCms_UHC_HW_V, mut s),
+        _ => {}
+    }
+}
+
+pub fn kr_cjk_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp_map: Vec<u16>) -> u32 {
+    match builtin {
+        .KscMsUhcH => fill_cid_to_gid_from_slices(CMAP_ARRAY_KSCms_UHC_H, [], CP949_UNICODE_ARRAY, fontdef, mut tmp_map),
+        .KscMsUhcHwH => fill_cid_to_gid_from_slices(CMAP_ARRAY_KSCms_UHC_HW_H, [], CP949_UNICODE_ARRAY, fontdef, mut tmp_map),
+        .KscMsUhcHwV => fill_cid_to_gid_from_slices(CMAP_ARRAY_KSCms_UHC_HW_H, CMAP_ARRAY_KSCms_UHC_HW_V, CP949_UNICODE_ARRAY, fontdef, mut tmp_map),
+        .KscEucH => fill_cid_to_gid_from_slices(CMAP_ARRAY_KSC_EUC_H, [], KSC_EUC_UNICODE_ARRAY, fontdef, mut tmp_map),
+        .KscEucV => fill_cid_to_gid_from_slices(CMAP_ARRAY_KSC_EUC_H, CMAP_ARRAY_KSCms_UHC_HW_V, KSC_EUC_UNICODE_ARRAY, fontdef, mut tmp_map),
+        _ => 0,
+    }
+}
+
+pub fn kr_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
+    match builtin {
+        .KscMsUhcH => materialize_builtin_cmap(mut cm, KSCMS_UHC_CSR, KR_NOTDEF_1, CMAP_ARRAY_KSCms_UHC_H, [], CP949_UNICODE_ARRAY, []),
+        .KscMsUhcHwH => materialize_builtin_cmap(mut cm, KSCMS_UHC_CSR, KR_NOTDEF_8094, CMAP_ARRAY_KSCms_UHC_HW_H, [], CP949_UNICODE_ARRAY, []),
+        .KscMsUhcHwV => materialize_builtin_cmap(mut cm, KSCMS_UHC_CSR, KR_NOTDEF_8094, CMAP_ARRAY_KSCms_UHC_HW_H, CMAP_ARRAY_KSCms_UHC_HW_V, CP949_UNICODE_ARRAY, []),
+        .KscEucH => materialize_builtin_cmap(mut cm, KSC_EUC_CSR, KR_NOTDEF_8094, CMAP_ARRAY_KSC_EUC_H, [], KSC_EUC_UNICODE_ARRAY, []),
+        .KscEucV => materialize_builtin_cmap(mut cm, KSC_EUC_CSR, KR_NOTDEF_8094, CMAP_ARRAY_KSC_EUC_H, CMAP_ARRAY_KSCms_UHC_HW_V, KSC_EUC_UNICODE_ARRAY, []),
+        _ => {}
+    }
+}
+
 /// Initializes a Korean CMap `Encoder` if `e.name` matches one.
 pub fn init_cjk_encoder_kr(mut e: Encoder) -> bool fails { Error } {
     match e.name {
         "KSCms-UHC-H" => {
-            e.init_cjk_cmap(
-                CMAP_ARRAY_KSCms_UHC_H,
-                [],
-                KSCMS_UHC_CSR,
-                CP949_UNICODE_ARRAY,
-                [],
-                CMapInitSpec {
-                    byte_rule: .KscUhc,
-                    writing_mode: .Horizontal,
-                    registry: "Adobe",
-                    ordering: "Korea1",
-                    supplement: 1,
-                    uid_offset: 430,
-                    xuid: [1, 10, 25409],
-                    notdef_range: CidRange { from: 0x00, to: 0x1F, cid: 1 },
-                },
-            )?
+            e.init_cjk_builtin(.KscMsUhcH, .KscUhc, .Horizontal, "Adobe", "Korea1", 1, 430, [1, 10, 25409])?
             true
         }
         "KSCms-UHC-HW-H" => {
-            e.init_cjk_cmap(
-                CMAP_ARRAY_KSCms_UHC_HW_H,
-                [],
-                KSCMS_UHC_CSR,
-                CP949_UNICODE_ARRAY,
-                [],
-                CMapInitSpec {
-                    byte_rule: .KscUhc,
-                    writing_mode: .Horizontal,
-                    registry: "Adobe",
-                    ordering: "Korea1",
-                    supplement: 1,
-                    uid_offset: -1,
-                    xuid: [1, 10, 25416],
-                    notdef_range: CidRange { from: 0x00, to: 0x1F, cid: 8094 },
-                },
-            )?
+            e.init_cjk_builtin(.KscMsUhcHwH, .KscUhc, .Horizontal, "Adobe", "Korea1", 1, -1, [1, 10, 25416])?
             true
         }
         "KSCms-UHC-HW-V" => {
-            e.init_cjk_cmap(
-                CMAP_ARRAY_KSCms_UHC_HW_H,
-                CMAP_ARRAY_KSCms_UHC_HW_V,
-                KSCMS_UHC_CSR,
-                CP949_UNICODE_ARRAY,
-                [],
-                CMapInitSpec {
-                    byte_rule: .KscUhc,
-                    writing_mode: .Vertical,
-                    registry: "Adobe",
-                    ordering: "Korea1",
-                    supplement: 1,
-                    uid_offset: -1,
-                    xuid: [1, 10, 25417],
-                    notdef_range: CidRange { from: 0x00, to: 0x1F, cid: 8094 },
-                },
-            )?
+            e.init_cjk_builtin(.KscMsUhcHwV, .KscUhc, .Vertical, "Adobe", "Korea1", 1, -1, [1, 10, 25417])?
             true
         }
         "KSC-EUC-H" => {
-            e.init_cjk_cmap(
-                CMAP_ARRAY_KSC_EUC_H,
-                [],
-                KSC_EUC_CSR,
-                KSC_EUC_UNICODE_ARRAY,
-                [],
-                CMapInitSpec {
-                    byte_rule: .KscEuc,
-                    writing_mode: .Horizontal,
-                    registry: "Adobe",
-                    ordering: "Korea1",
-                    supplement: 0,
-                    uid_offset: 100,
-                    xuid: [1, 10, 25400],
-                    notdef_range: CidRange { from: 0x00, to: 0x1F, cid: 8094 },
-                },
-            )?
+            e.init_cjk_builtin(.KscEucH, .KscEuc, .Horizontal, "Adobe", "Korea1", 0, 100, [1, 10, 25400])?
             true
         }
         "KSC-EUC-V" => {
-            e.init_cjk_cmap(
-                CMAP_ARRAY_KSC_EUC_H,
-                CMAP_ARRAY_KSCms_UHC_HW_V,
-                KSC_EUC_CSR,
-                KSC_EUC_UNICODE_ARRAY,
-                [],
-                CMapInitSpec {
-                    byte_rule: .KscEuc,
-                    writing_mode: .Vertical,
-                    registry: "Adobe",
-                    ordering: "Korea1",
-                    supplement: 0,
-                    uid_offset: 310,
-                    xuid: [1, 10, 25401],
-                    notdef_range: CidRange { from: 0x00, to: 0x1F, cid: 8094 },
-                },
-            )?
+            e.init_cjk_builtin(.KscEucV, .KscEuc, .Vertical, "Adobe", "Korea1", 0, 310, [1, 10, 25401])?
             true
         }
         _ => false,

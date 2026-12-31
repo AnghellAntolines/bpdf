@@ -130,17 +130,22 @@ pub fn push_itoa_padded(mut out: std.bytes.Bytes, val: u64, width: u64) {
     if width == 0 {
         return
     }
-    let digits: Vec<u8> = Vec.filled(width, 0x30)
+    let extra = if width > 20 { width - 20 } else { 0 }
+    for _i in 0..extra {
+        out.push_byte(0x30)
+    }
+    let w = width - extra
+    let digits: [u8; 20] = [0x30; 20]
     let max_val = LIMIT_MAX_INT.to_u64()
     let v = if val > max_val { max_val } else { val }
-    let idx = width
+    let idx = w
     while v > 0 && idx > 0 {
         idx -= 1
         let d = (v % 10).to_u8()
         digits[idx] = 0x30 + d
         v /= 10
     }
-    out.push_bytes(digits.view_of())
+    out.push_bytes(digits[0..w])
 }
 
 /// Appends a floating-point number formatted as PDF real text directly into `out`.
@@ -162,6 +167,40 @@ pub fn push_ftoa(mut out: std.bytes.Bytes, val: f32) {
 
     if v == 0.0 {
         out.push_byte(0x30) // '0'
+        return
+    }
+
+    // Fast path for non-negative values in [1.0, 1e12) that are exact integers or simple 5-digit decimals
+    if v >= 1.0 && v < 1000000000000.0 {
+        let int_part = v.to_u64()
+        out.push_u64(int_part)
+        let frac = v - int_part.to_f64()
+        if frac <= 0.0 {
+            return
+        }
+        let fbuf: [u8; 5] = [0; 5]
+        let f_rem = frac
+        for i in 0..5u64 {
+            f_rem *= 10.0
+            let d = f_rem.to_u64()
+            if d > 9 {
+                fbuf[i] = 9
+                f_rem -= 9.0
+            } else {
+                fbuf[i] = d.to_u8()
+                f_rem -= d.to_f64()
+            }
+        }
+        let last: u64 = 5
+        while last > 0 && fbuf[last - 1] == 0 {
+            last -= 1
+        }
+        if last > 0 {
+            out.push_byte(0x2E)
+            for i in 0..last {
+                out.push_byte(0x30 + fbuf[i])
+            }
+        }
         return
     }
 

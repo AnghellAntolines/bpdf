@@ -36011,87 +36011,91 @@ pub fn gb_euc_is_trail_byte(b: u8) -> bool {
     b >= 0xA1 && b <= 0xFE
 }
 
+priv const CNS_NOTDEF_7716: [CidRange; 1] = [CidRange { from: 0x00, to: 0x1F, cid: 7716 }]
+
+pub fn cns_cjk_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
+    match builtin {
+        .GbkEucH => bsearch_cmap_ranges_opt(CMAP_ARRAY_GBK_EUC_H, code) ?? 0,
+        .GbkEucV => {
+            if bsearch_cmap_ranges_opt(CMAP_ARRAY_GBK_EUC_V, code) is .Some(v) {
+                return v
+            }
+            bsearch_cmap_ranges_opt(CMAP_ARRAY_GBK_EUC_H, code) ?? 0
+        }
+        .GbEucH => bsearch_cmap_ranges_opt(CMAP_ARRAY_GB_EUC_H, code) ?? 0,
+        .GbEucV => {
+            if bsearch_cmap_ranges_opt(CMAP_ARRAY_GBK_EUC_V, code) is .Some(v) {
+                return v
+            }
+            bsearch_cmap_ranges_opt(CMAP_ARRAY_GB_EUC_H, code) ?? 0
+        }
+        _ => 0,
+    }
+}
+
+pub fn cns_cjk_to_unicode(builtin: CjkBuiltinCmap, code: u16) -> u16 {
+    match builtin {
+        .GbkEucH | .GbkEucV => bsearch_unicode_entries(CP936_UNICODE_ARRAY, code),
+        .GbEucH | .GbEucV => bsearch_unicode_entries(EUC_CN_UNICODE_ARRAY, code),
+        _ => 0,
+    }
+}
+
+pub fn cns_cjk_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) -> Option<u16> {
+    match builtin {
+        .GbkEucH | .GbkEucV => find_code_by_unicode(CP936_UNICODE_ARRAY, unicode),
+        .GbEucH | .GbEucV => find_code_by_unicode(EUC_CN_UNICODE_ARRAY, unicode),
+        _ => .None,
+    }
+}
+
+pub fn cns_cjk_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
+    match builtin {
+        .GbkEucH => write_cmap_sections_from_slices(GBK_EUC_CSR, CNS_NOTDEF_7716, CMAP_ARRAY_GBK_EUC_H, [], mut s),
+        .GbkEucV => write_cmap_sections_from_slices(GBK_EUC_CSR, CNS_NOTDEF_7716, CMAP_ARRAY_GBK_EUC_H, CMAP_ARRAY_GBK_EUC_V, mut s),
+        .GbEucH => write_cmap_sections_from_slices(GB_EUC_CSR, CNS_NOTDEF_7716, CMAP_ARRAY_GB_EUC_H, [], mut s),
+        .GbEucV => write_cmap_sections_from_slices(GB_EUC_CSR, CNS_NOTDEF_7716, CMAP_ARRAY_GB_EUC_H, CMAP_ARRAY_GBK_EUC_V, mut s),
+        _ => {}
+    }
+}
+
+pub fn cns_cjk_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp_map: Vec<u16>) -> u32 {
+    match builtin {
+        .GbkEucH => fill_cid_to_gid_from_slices(CMAP_ARRAY_GBK_EUC_H, [], CP936_UNICODE_ARRAY, fontdef, mut tmp_map),
+        .GbkEucV => fill_cid_to_gid_from_slices(CMAP_ARRAY_GBK_EUC_H, CMAP_ARRAY_GBK_EUC_V, CP936_UNICODE_ARRAY, fontdef, mut tmp_map),
+        .GbEucH => fill_cid_to_gid_from_slices(CMAP_ARRAY_GB_EUC_H, [], EUC_CN_UNICODE_ARRAY, fontdef, mut tmp_map),
+        .GbEucV => fill_cid_to_gid_from_slices(CMAP_ARRAY_GB_EUC_H, CMAP_ARRAY_GBK_EUC_V, EUC_CN_UNICODE_ARRAY, fontdef, mut tmp_map),
+        _ => 0,
+    }
+}
+
+pub fn cns_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
+    match builtin {
+        .GbkEucH => materialize_builtin_cmap(mut cm, GBK_EUC_CSR, CNS_NOTDEF_7716, CMAP_ARRAY_GBK_EUC_H, [], CP936_UNICODE_ARRAY, []),
+        .GbkEucV => materialize_builtin_cmap(mut cm, GBK_EUC_CSR, CNS_NOTDEF_7716, CMAP_ARRAY_GBK_EUC_H, CMAP_ARRAY_GBK_EUC_V, CP936_UNICODE_ARRAY, []),
+        .GbEucH => materialize_builtin_cmap(mut cm, GB_EUC_CSR, CNS_NOTDEF_7716, CMAP_ARRAY_GB_EUC_H, [], EUC_CN_UNICODE_ARRAY, []),
+        .GbEucV => materialize_builtin_cmap(mut cm, GB_EUC_CSR, CNS_NOTDEF_7716, CMAP_ARRAY_GB_EUC_H, CMAP_ARRAY_GBK_EUC_V, EUC_CN_UNICODE_ARRAY, []),
+        _ => {}
+    }
+}
+
 /// Initializes a Simplified Chinese CMap `Encoder` if `e.name` matches one.
 pub fn init_cjk_encoder_cns(mut e: Encoder) -> bool fails { Error } {
     match e.name {
         "GBK-EUC-H" => {
-            e.init_cjk_cmap(
-                CMAP_ARRAY_GBK_EUC_H,
-                [],
-                GBK_EUC_CSR,
-                CP936_UNICODE_ARRAY,
-                [],
-                CMapInitSpec {
-                    byte_rule: .GbkEuc,
-                    writing_mode: .Horizontal,
-                    registry: "Adobe",
-                    ordering: "GB1",
-                    supplement: 2,
-                    uid_offset: -1,
-                    xuid: [1, 10, 25377],
-                    notdef_range: CidRange { from: 0x00, to: 0x1F, cid: 7716 },
-                },
-            )?
+            e.init_cjk_builtin(.GbkEucH, .GbkEuc, .Horizontal, "Adobe", "GB1", 2, -1, [1, 10, 25377])?
             true
         }
         "GBK-EUC-V" => {
-            e.init_cjk_cmap(
-                CMAP_ARRAY_GBK_EUC_H,
-                CMAP_ARRAY_GBK_EUC_V,
-                GBK_EUC_CSR,
-                CP936_UNICODE_ARRAY,
-                [],
-                CMapInitSpec {
-                    byte_rule: .GbkEuc,
-                    writing_mode: .Vertical,
-                    registry: "Adobe",
-                    ordering: "GB1",
-                    supplement: 2,
-                    uid_offset: -1,
-                    xuid: [1, 10, 25378],
-                    notdef_range: CidRange { from: 0x00, to: 0x1F, cid: 7716 },
-                },
-            )?
+            e.init_cjk_builtin(.GbkEucV, .GbkEuc, .Vertical, "Adobe", "GB1", 2, -1, [1, 10, 25378])?
             true
         }
         "GB-EUC-H" => {
-            e.init_cjk_cmap(
-                CMAP_ARRAY_GB_EUC_H,
-                [],
-                GB_EUC_CSR,
-                EUC_CN_UNICODE_ARRAY,
-                [],
-                CMapInitSpec {
-                    byte_rule: .GbEuc,
-                    writing_mode: .Horizontal,
-                    registry: "Adobe",
-                    ordering: "GB1",
-                    supplement: 0,
-                    uid_offset: 100,
-                    xuid: [1, 10, 25360],
-                    notdef_range: CidRange { from: 0x00, to: 0x1F, cid: 7716 },
-                },
-            )?
+            e.init_cjk_builtin(.GbEucH, .GbEuc, .Horizontal, "Adobe", "GB1", 0, 100, [1, 10, 25360])?
             true
         }
         "GB-EUC-V" => {
-            e.init_cjk_cmap(
-                CMAP_ARRAY_GB_EUC_H,
-                CMAP_ARRAY_GBK_EUC_V,
-                GB_EUC_CSR,
-                EUC_CN_UNICODE_ARRAY,
-                [],
-                CMapInitSpec {
-                    byte_rule: .GbEuc,
-                    writing_mode: .Vertical,
-                    registry: "Adobe",
-                    ordering: "GB1",
-                    supplement: 0,
-                    uid_offset: 310,
-                    xuid: [1, 10, 25361],
-                    notdef_range: CidRange { from: 0x00, to: 0x1F, cid: 7716 },
-                },
-            )?
+            e.init_cjk_builtin(.GbEucV, .GbEuc, .Vertical, "Adobe", "GB1", 0, 310, [1, 10, 25361])?
             true
         }
         _ => false,

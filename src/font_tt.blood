@@ -18,6 +18,10 @@ pub fn Font.new_tt(
 
     let widths: Vec<i16> = Vec.filled(256, 0)
     let used: Vec<u8> = Vec.filled(256, 0)
+    for i in 0..256u64 {
+        let u = encoder.to_unicode(i.to_u16())
+        widths[i] = fontdef.tt_get_char_width_pure(u)
+    }
 
     let base_font = if fontdef.tt is .Some(tt) {
         if !tt.base_font.is_empty() { tt.base_font.clone() } else { fontdef.base_font.clone() }
@@ -57,11 +61,10 @@ pub fn Font.new_tt(
 
 priv fn tt_char_width_pure(f: Font, code: u8) -> i16 {
     let idx = code.to_u64()
-    if idx < f.used.len() && f.used[idx] != 0 && idx < f.widths.len() {
+    if idx < f.widths.len() {
         return f.widths[idx]
     }
-    let u = f.encoder.to_unicode(code.to_u16())
-    f.fontdef.tt_get_char_width_pure(u)
+    0
 }
 
 /// Marks single-byte `code` used in both `f` and `fontdef`, caching its width.
@@ -69,11 +72,8 @@ pub fn Font.tt_mark_code_used(mut f: Font, mut fontdef: FontDef, code: u8) {
     let idx = code.to_u64()
     if idx < f.used.len() && f.used[idx] == 0 {
         let u = f.encoder.to_unicode(code.to_u16())
-        let w = fontdef.tt_get_char_width(u)
+        fontdef.tt_mark_unicode_used(u)
         f.used[idx] = 1
-        if idx < f.widths.len() {
-            f.widths[idx] = w
-        }
     }
 }
 
@@ -161,9 +161,7 @@ pub fn Font.tt_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xref) 
         let last = be.last_char.to_u64()
         let warr = PdfArray.new()
         for i in first..=last {
-            // Match libharu's OnWrite, which reports real glyph metrics for every
-            // code in [FirstChar, LastChar], not only the lazily cached used ones.
-            let w: i32 = if i < f.used.len() && f.used[i] != 0 && i < f.widths.len() {
+            let w: i32 = if i < f.widths.len() {
                 f.widths[i].to_i32()
             } else {
                 let u = f.encoder.to_unicode(i.to_u16())

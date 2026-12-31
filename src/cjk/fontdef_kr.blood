@@ -1013,9 +1013,27 @@ priv const BATANG_W_ARRAY: [CidWidth; 393] = [
     CidWidth { cid: 0xFFFF, width: 0 },
 ]
 
+pub fn kr_cid_get_width(builtin: CidBuiltinWidths, cid: u16, dw: i16) -> i16 {
+    match builtin {
+        .DotumChe => bsearch_cid_width(DOTUMCHE_W_ARRAY, cid, dw),
+        .Dotum => bsearch_cid_width(DOTUM_W_ARRAY, cid, dw),
+        .Batang => bsearch_cid_width(BATANG_W_ARRAY, cid, dw),
+        _ => dw,
+    }
+}
+
+pub fn kr_cid_write_w(builtin: CidBuiltinWidths, mut w_arr: PdfArray) fails { Error } {
+    match builtin {
+        .DotumChe => cid_write_w_from_slice(DOTUMCHE_W_ARRAY, mut w_arr)?,
+        .Dotum => cid_write_w_from_slice(DOTUM_W_ARRAY, mut w_arr)?,
+        .Batang => cid_write_w_from_slice(BATANG_W_ARRAY, mut w_arr)?,
+        _ => {}
+    }
+}
+
 priv fn init_dotumche(mut fd: FontDef, style: CidFontStyle) fails { Error } {
-    fd.init_cid_with_widths(
-        DOTUMCHE_W_ARRAY,
+    fd.init_cid_builtin(
+        .DotumChe,
         858,
         -141,
         679,
@@ -1027,8 +1045,8 @@ priv fn init_dotumche(mut fd: FontDef, style: CidFontStyle) fails { Error } {
 }
 
 priv fn init_dotum(mut fd: FontDef, style: CidFontStyle) fails { Error } {
-    fd.init_cid_with_widths(
-        DOTUM_W_ARRAY,
+    fd.init_cid_builtin(
+        .Dotum,
         858,
         -141,
         679,
@@ -1040,8 +1058,8 @@ priv fn init_dotum(mut fd: FontDef, style: CidFontStyle) fails { Error } {
 }
 
 priv fn init_batangche(mut fd: FontDef, style: CidFontStyle) fails { Error } {
-    fd.init_cid_with_widths(
-        DOTUMCHE_W_ARRAY,
+    fd.init_cid_builtin(
+        .DotumChe,
         858,
         -141,
         769,
@@ -1053,8 +1071,8 @@ priv fn init_batangche(mut fd: FontDef, style: CidFontStyle) fails { Error } {
 }
 
 priv fn init_batang(mut fd: FontDef, style: CidFontStyle) fails { Error } {
-    fd.init_cid_with_widths(
-        BATANG_W_ARRAY,
+    fd.init_cid_builtin(
+        .Batang,
         858,
         -141,
         679,

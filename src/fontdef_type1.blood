@@ -23,6 +23,7 @@ pub fn FontDef.new_type1() -> FontDef {
         descriptor_ref: .None,
         valid: false,
         type1: .Some(Type1FontDefAttr {
+            base14_id: .None,
             first_char: 0,
             last_char: 0,
             widths: Vec.new(),
@@ -270,6 +271,7 @@ pub fn FontDef.type1_set_widths(mut fd: FontDef, widths: [CharData]) fails { Err
                 }
                 dst.push(cd)
             }
+            t1.base14_id = .None
             t1.widths = move dst
             fd.type1 = .Some(move t1)
         }
@@ -280,6 +282,9 @@ pub fn FontDef.type1_set_widths(mut fd: FontDef, widths: [CharData]) fails { Err
 /// Looks up the width of a Unicode character in a Type1 `FontDef` (`HPDF_Type1FontDef_GetWidth`).
 pub fn FontDef.type1_get_width(fd: FontDef, unicode: u16) -> i16 {
     if fd.type1 is .Some(t1) {
+        if t1.base14_id != .None {
+            return base14_get_width(t1.base14_id, unicode, fd.missing_width)
+        }
         for i in 0..t1.widths.len() {
             if t1.widths[i].unicode == unicode {
                 return t1.widths[i].width

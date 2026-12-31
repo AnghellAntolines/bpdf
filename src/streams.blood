@@ -202,56 +202,86 @@ pub fn MemStream.write_real(mut s: MemStream, val: f32) {
     push_ftoa(mut s.buf, val)
 }
 
+priv const HEX_UPPER_TABLE: [u8; 16] = [
+    0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37,
+    0x38, 0x39, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46,
+]
+
 fn hex_upper(nibble: u8) -> u8 {
-    let n = nibble & 0x0F
-    if n <= 9 { 0x30 + n } else { 0x41 + (n - 10) }
+    HEX_UPPER_TABLE[(nibble & 0x0F).to_u64()]
 }
 
 /// Writes a PDF name (`/Name`), escaping special bytes as `#XX` (up to `LIMIT_MAX_NAME_LEN`).
 pub fn MemStream.write_escape_name(mut s: MemStream, name: str) {
-    let bytes = std.bytes.of_str(name)
+    let bytes: [u8] = name
     let len = if bytes.len() > LIMIT_MAX_NAME_LEN { LIMIT_MAX_NAME_LEN } else { bytes.len() }
     s.buf.push_byte(0x2F) // '/'
+    let start: u64 = 0
     for i in 0..len {
         let c = bytes[i]
         if c == 0x20 || needs_escape(c) {
+            if i > start {
+                s.buf.push_bytes(bytes[start..i])
+            }
             s.buf.push_byte(0x23) // '#'
             s.buf.push_byte(hex_upper(c >> 4))
             s.buf.push_byte(hex_upper(c & 0x0F))
-        } else {
-            s.buf.push_byte(c)
+            start = i + 1
         }
+    }
+    if len > start {
+        s.buf.push_bytes(bytes[start..len])
     }
 }
 
 /// Writes a PDF literal string `(...)`, escaping special bytes as `\OOO` octal.
 pub fn MemStream.write_escape_text(mut s: MemStream, text: [u8]) {
     s.buf.push_byte(0x28) // '('
-    for i in 0..text.len() {
+    let n = text.len()
+    let start: u64 = 0
+    for i in 0..n {
         let c = text[i]
         if needs_escape(c) {
+            if i > start {
+                s.buf.push_bytes(text[start..i])
+            }
             s.buf.push_byte(0x5C) // '\'
             s.buf.push_byte(0x30 + ((c >> 6) & 0x07))
             s.buf.push_byte(0x30 + ((c >> 3) & 0x07))
             s.buf.push_byte(0x30 + (c & 0x07))
-        } else {
-            s.buf.push_byte(c)
+            start = i + 1
         }
+    }
+    if n > start {
+        s.buf.push_bytes(text[start..n])
     }
     s.buf.push_byte(0x29) // ')'
 }
 
 pub fn MemStream.write_escape_str(mut s: MemStream, text: str) {
-    let bytes = std.bytes.of_str(text)
-    s.write_escape_text(bytes.view_of())
+    let bytes: [u8] = text
+    s.write_escape_text(bytes)
 }
 
 /// Writes raw bytes as uppercase hexadecimal pairs (without `<` / `>` delimiters).
 pub fn MemStream.write_binary(mut s: MemStream, data: [u8]) {
-    for i in 0..data.len() {
-        let c = data[i]
-        s.buf.push_byte(hex_upper(c >> 4))
-        s.buf.push_byte(hex_upper(c & 0x0F))
+    let n = data.len()
+    if n == 0 {
+        return
+    }
+    let hex_buf: [u8; 256] = [0; 256]
+    let i: u64 = 0
+    while i < n {
+        let chunk = if n - i < 128 { n - i } else { 128 }
+        let out_pos: u64 = 0
+        for j in 0..chunk {
+            let c = data[i + j]
+            hex_buf[out_pos] = HEX_UPPER_TABLE[(c >> 4).to_u64()]
+            hex_buf[out_pos + 1] = HEX_UPPER_TABLE[(c & 0x0F).to_u64()]
+            out_pos += 2
+        }
+        s.buf.push_bytes(hex_buf[0..out_pos])
+        i += chunk
     }
 }
 
@@ -262,9 +292,7 @@ pub fn MemStream.write_binary_encrypted(
     data: [u8],
     mut enc: Option<Encrypt>
 ) {
-    if encrypt_crypt_opt(mut enc, data) is .Some(ct) {
-        s.write_binary(ct.view_of())
-    } else {
+    if !encrypt_write_hex_opt(mut enc, mut s.buf, data) {
         s.write_binary(data)
     }
 }

@@ -435,23 +435,17 @@ pub fn PdfDict.write_encrypted(
         return
     }
 
-    // Prepare stream payload if this dict has a stream
+    // Prepare stream payload length and Flate buffer if this dict has a stream
     let has_stream = d.stream.is_some()
-    let payload = MemStream.new()
+    let has_flate = has_stream && (d.filter & STREAM_FILTER_FLATE_DECODE) != 0
+    let flate_buf: Vec<u8> = Vec.new()
+    let stream_len: u64 = 0
     if d.stream is .Some(st) {
-        if d.is_encrypt_dict {
-            st.write_to_stream(mut payload, d.filter)
+        if has_flate {
+            flate_buf = std.compress.deflate.deflate_zlib(st.view_of())
+            stream_len = flate_buf.len()
         } else {
-            let taken_enc = std.mem.replace(mut enc, .None)
-            match move taken_enc {
-                .Some(e) => {
-                    e.reset()
-                    let some_e: Option<Encrypt> = .Some(move e)
-                    st.write_to_stream_encrypted(mut payload, d.filter, mut some_e)
-                    enc = move some_e
-                }
-                .None => st.write_to_stream(mut payload, d.filter),
-            }
+            stream_len = st.len()
         }
     }
 
@@ -507,7 +501,7 @@ pub fn PdfDict.write_encrypted(
         if entry.key == "Length" && has_stream {
             out.write_escape_name("Length")
             out.write_byte(0x20)
-            out.write_uint(payload.len().to_u32())
+            out.write_uint(stream_len.to_u32())
             out.write_byte(0x0A)
             wrote_length = true
             continue
@@ -525,7 +519,7 @@ pub fn PdfDict.write_encrypted(
     if has_stream && !wrote_length {
         out.write_escape_name("Length")
         out.write_byte(0x20)
-        out.write_uint(payload.len().to_u32())
+        out.write_uint(stream_len.to_u32())
         out.write_byte(0x0A)
     }
 
@@ -533,7 +527,15 @@ pub fn PdfDict.write_encrypted(
 
     if has_stream {
         out.write_str("\nstream\n")
-        out.write(payload.view_of())
+        if has_flate {
+            if d.is_encrypt_dict || !encrypt_reset_and_crypt_into(mut enc, mut out.buf, flate_buf.view_of()) {
+                out.write(flate_buf.view_of())
+            }
+        } else if d.stream is .Some(st) {
+            if d.is_encrypt_dict || !encrypt_reset_and_crypt_into(mut enc, mut out.buf, st.view_of()) {
+                out.write(st.view_of())
+            }
+        }
         out.write_str("\nendstream")
     }
 }
@@ -563,9 +565,9 @@ pub fn PdfObj.write_encrypted(
         .Real(v) => out.write_real(v),
         .Name(s) => out.write_escape_name(s),
         .String(b) => {
-            if encrypt_reset_and_crypt_opt(mut enc, b.view_of()) is .Some(ct) {
+            if enc.is_some() {
                 out.write_byte(0x3C) // '<'
-                out.write_binary(ct.view_of())
+                let _ = encrypt_reset_and_write_hex_into(mut enc, mut out.buf, b.view_of())
                 out.write_byte(0x3E) // '>'
             } else {
                 out.write_escape_text(b.view_of())
@@ -573,9 +575,7 @@ pub fn PdfObj.write_encrypted(
         }
         .StringEncoded(_, encoded) => {
             out.write_byte(0x3C) // '<'
-            if encrypt_reset_and_crypt_opt(mut enc, encoded.view_of()) is .Some(ct) {
-                out.write_binary(ct.view_of())
-            } else {
+            if !encrypt_reset_and_write_hex_into(mut enc, mut out.buf, encoded.view_of()) {
                 out.write_binary(encoded.view_of())
             }
             out.write_byte(0x3E) // '>'
@@ -585,9 +585,7 @@ pub fn PdfObj.write_encrypted(
                 out.write_str("<>")
             } else {
                 out.write_byte(0x3C) // '<'
-                if encrypt_reset_and_crypt_opt(mut enc, b.view_of()) is .Some(ct) {
-                    out.write_binary(ct.view_of())
-                } else {
+                if !encrypt_reset_and_write_hex_into(mut enc, mut out.buf, b.view_of()) {
                     out.write_binary(b.view_of())
                 }
                 out.write_byte(0x3E) // '>'

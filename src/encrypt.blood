@@ -313,6 +313,67 @@ pub fn Arc4Ctx.init(key: [u8]) -> Arc4Ctx {
     }
 }
 
+/// Encrypts/decrypts `src` bytes via ARC4 and appends directly into `out`.
+pub fn Arc4Ctx.crypt_into_bytes(mut ctx: Arc4Ctx, mut out: std.bytes.Bytes, src: [u8]) {
+    let n = src.len()
+    if n == 0 {
+        return
+    }
+    let chunk_buf: [u8; 256] = [0; 256]
+    let i: u64 = 0
+    while i < n {
+        let chunk = if n - i < 256 { n - i } else { 256 }
+        for j in 0..chunk {
+            ctx.idx1 = ((ctx.idx1.to_u64() + 1) & 0xFF).to_u8()
+            let i1 = ctx.idx1.to_u64()
+            ctx.idx2 = ((ctx.idx2.to_u64() + ctx.state[i1].to_u64()) & 0xFF).to_u8()
+            let i2 = ctx.idx2.to_u64()
+
+            let tmp = ctx.state[i1]
+            ctx.state[i1] = ctx.state[i2]
+            ctx.state[i2] = tmp
+
+            let t = (ctx.state[i1].to_u64() + ctx.state[i2].to_u64()) & 0xFF
+            let k = ctx.state[t]
+            chunk_buf[j] = src[i + j] ^ k
+        }
+        out.push_bytes(chunk_buf[0..chunk])
+        i += chunk
+    }
+}
+
+/// Encrypts `src` bytes via ARC4 and appends uppercase hex directly into `out`.
+pub fn Arc4Ctx.write_encrypted_hex_into(mut ctx: Arc4Ctx, mut out: std.bytes.Bytes, src: [u8]) {
+    let n = src.len()
+    if n == 0 {
+        return
+    }
+    let hex_buf: [u8; 256] = [0; 256]
+    let i: u64 = 0
+    while i < n {
+        let chunk = if n - i < 128 { n - i } else { 128 }
+        let out_pos: u64 = 0
+        for j in 0..chunk {
+            ctx.idx1 = ((ctx.idx1.to_u64() + 1) & 0xFF).to_u8()
+            let i1 = ctx.idx1.to_u64()
+            ctx.idx2 = ((ctx.idx2.to_u64() + ctx.state[i1].to_u64()) & 0xFF).to_u8()
+            let i2 = ctx.idx2.to_u64()
+
+            let tmp = ctx.state[i1]
+            ctx.state[i1] = ctx.state[i2]
+            ctx.state[i2] = tmp
+
+            let t = (ctx.state[i1].to_u64() + ctx.state[i2].to_u64()) & 0xFF
+            let b = src[i + j] ^ ctx.state[t]
+            hex_buf[out_pos] = HEX_UPPER_TABLE[(b >> 4).to_u64()]
+            hex_buf[out_pos + 1] = HEX_UPPER_TABLE[(b & 0x0F).to_u64()]
+            out_pos += 2
+        }
+        out.push_bytes(hex_buf[0..out_pos])
+        i += chunk
+    }
+}
+
 /// Encrypts/decrypts `src` bytes via ARC4 and returns the transformed buffer (`ARC4CryptBuf`).
 pub fn Arc4Ctx.crypt_buf(mut ctx: Arc4Ctx, src: [u8]) -> Vec<u8> {
     let out: Vec<u8> = Vec.with_capacity(src.len())
@@ -356,8 +417,8 @@ pub fn pad_or_truncate_passwd_bytes(pwd: [u8]) -> [u8; 32] {
 
 /// String wrapper of `pad_or_truncate_passwd_bytes` (`HPDF_PadOrTruncatePasswd`).
 pub fn pad_or_truncate_passwd(pwd: str) -> [u8; 32] {
-    let b = std.bytes.of_str(pwd)
-    pad_or_truncate_passwd_bytes(b.view_of())
+    let b: [u8] = pwd
+    pad_or_truncate_passwd_bytes(b)
 }
 
 /// PDF Standard Security Handler encryption state (`HPDF_Encrypt_Rec`).
@@ -616,8 +677,8 @@ priv fn feed_u64_le(mut ctx: Md5Ctx, v: u64) {
 priv fn feed_info_attr(mut ctx: Md5Ctx, info: Info, info_type: InfoType) {
     if info.get_attr(info_type) is .Some(s) {
         if !s.is_empty() {
-            let b = std.bytes.of_str(s)
-            ctx.update(b.view_of())
+            let b: [u8] = s
+            ctx.update(b)
         }
     }
 }
@@ -705,6 +766,56 @@ pub fn encrypt_crypt_opt(mut enc: Option<Encrypt>, data: [u8]) -> Option<Vec<u8>
             .Some(out)
         }
         .None => .None,
+    }
+}
+
+pub fn encrypt_reset_and_crypt_into(
+    mut enc: Option<Encrypt>,
+    mut out: std.bytes.Bytes,
+    data: [u8]
+) -> bool {
+    let taken = std.mem.replace(mut enc, .None)
+    match move taken {
+        .Some(e) => {
+            e.reset()
+            e.arc4ctx.crypt_into_bytes(mut out, data)
+            enc = .Some(move e)
+            true
+        }
+        .None => false,
+    }
+}
+
+pub fn encrypt_reset_and_write_hex_into(
+    mut enc: Option<Encrypt>,
+    mut out: std.bytes.Bytes,
+    data: [u8]
+) -> bool {
+    let taken = std.mem.replace(mut enc, .None)
+    match move taken {
+        .Some(e) => {
+            e.reset()
+            e.arc4ctx.write_encrypted_hex_into(mut out, data)
+            enc = .Some(move e)
+            true
+        }
+        .None => false,
+    }
+}
+
+pub fn encrypt_write_hex_opt(
+    mut enc: Option<Encrypt>,
+    mut out: std.bytes.Bytes,
+    data: [u8]
+) -> bool {
+    let taken = std.mem.replace(mut enc, .None)
+    match move taken {
+        .Some(e) => {
+            e.arc4ctx.write_encrypted_hex_into(mut out, data)
+            enc = .Some(move e)
+            true
+        }
+        .None => false,
     }
 }
 

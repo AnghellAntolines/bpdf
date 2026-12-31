@@ -41,7 +41,40 @@ pub struct CidWidth {
     pub width: i16,
 }
 
+@derive(Copy, Eq, Show)
+pub enum Base14Id {
+    None,
+    Courier,
+    CourierBold,
+    CourierOblique,
+    CourierBoldOblique,
+    Helvetica,
+    HelveticaBold,
+    HelveticaOblique,
+    HelveticaBoldOblique,
+    TimesRoman,
+    TimesBold,
+    TimesItalic,
+    TimesBoldItalic,
+    Symbol,
+    ZapfDingbats,
+}
+
+@derive(Copy, Eq, Show)
+pub enum CidBuiltinWidths {
+    Custom,
+    MsGothic,
+    MsPGothic,
+    MsPMincho,
+    DotumChe,
+    Dotum,
+    Batang,
+    SimSun,
+    MingLiu,
+}
+
 pub struct Type1FontDefAttr {
+    pub base14_id: Base14Id,
     pub first_char: u8,
     pub last_char: u8,
     pub widths: Vec<CharData>,
@@ -166,6 +199,7 @@ pub struct TTFontDefAttr {
 }
 
 pub struct CIDFontDefAttr {
+    pub builtin: CidBuiltinWidths,
     pub widths: Vec<CidWidth>,
     pub dw: i16,
     pub dw2: [i16; 2],
@@ -236,9 +270,10 @@ pub fn FontDef.free(mut fd: FontDef) {
 pub fn FontDef.clone_lightweight(fd: FontDef) -> FontDef {
     let type1_light: Option<Type1FontDefAttr> = match fd.type1 {
         .Some(t1) => .Some(Type1FontDefAttr {
+            base14_id: t1.base14_id,
             first_char: t1.first_char,
             last_char: t1.last_char,
-            widths: t1.widths.clone(),
+            widths: if t1.base14_id != .None { Vec.new() } else { t1.widths.clone() },
             leading: t1.leading,
             char_set: t1.char_set.clone(),
             encoding_scheme: t1.encoding_scheme.clone(),

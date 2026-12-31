@@ -82,13 +82,26 @@ pub fn PagesNode.validate(node: PagesNode) -> bool {
     false
 }
 
-/// Tracks a glyph/character code rendered on a `Page` so embedded/subset fonts
-/// include every used glyph at document serialization time.
-@derive(Copy, Eq, Show)
-pub struct UsedFontCode {
-    pub font_ref: ObjRef,
-    pub code: u16,
-    pub is_unicode: bool,
+/// Lightweight per-page cached font metadata and O(1) glyph usage bitsets.
+pub struct PageFontEntry {
+    pub self_ref: ObjRef,
+    pub local_name: str,
+    pub font_type: FontType,
+    pub writing_mode: WritingMode,
+    pub font_bbox: Rect,
+    pub valid: bool,
+    pub widths: Vec<i16>,
+    pub used_bytes: [u64; 4],
+    pub cid_builtin: CidBuiltinWidths,
+    pub cid_dw: i16,
+    pub cid_dw2_diff: i32,
+    pub cmap_builtin: CjkBuiltinCmap,
+    pub byte_rule: CMapByteRule,
+    pub is_utf8: bool,
+    pub custom_font: Option<Font>,
+    pub api_font: Option<Font>,
+    pub used_unicodes: Vec<u16>,
+    pub used_unicode_bits: Vec<u64>,
 }
 
 /// Single PDF `/Page` object, its `/Resources`, graphics state stack, and active content stream.
@@ -102,8 +115,7 @@ pub struct Page {
     pub xobjects_res: PdfDict,
     pub ext_gstates_res: PdfDict,
     pub shadings_res: PdfDict,
-    pub page_fonts: Vec<Font>,
-    pub used_font_codes: Vec<UsedFontCode>,
+    pub page_fonts: Vec<PageFontEntry>,
     pub gstate: GStateStack,
     pub gmode: u32,
     pub str_pos: Point,
@@ -155,7 +167,6 @@ pub fn Page.new(self_ref: ObjRef, contents_ref: ObjRef) -> Page fails { Error } 
         ext_gstates_res: PdfDict.new(),
         shadings_res: PdfDict.new(),
         page_fonts: Vec.new(),
-        used_font_codes: Vec.new(),
         gstate: GStateStack.new(),
         gmode: GMODE_PAGE_DESCRIPTION,
         str_pos: Point.new(0.0, 0.0),
@@ -175,15 +186,7 @@ pub fn Page.new(self_ref: ObjRef, contents_ref: ObjRef) -> Page fails { Error } 
 
 /// Validates that `page` is an active `/Page` object.
 pub fn Page.validate(p: Page) -> bool {
-    if !p.valid || p.removed {
-        return false
-    }
-    if p.dict.get_view("Type") is .Some(v) {
-        if v is .Name(s) {
-            return s == "Page"
-        }
-    }
-    false
+    p.valid && !p.removed
 }
 
 /// Verifies `p` is valid and that `(p.gmode & mode_mask) != 0`.
@@ -377,33 +380,458 @@ pub fn Page.get_shading_name(mut p: Page, shading_ref: ObjRef) -> str fails { Er
     register_resource_ref(mut p.shadings_res, "Sh", shading_ref, false)?
 }
 
+priv fn PageFontEntry.from_font(font: Font, local_name: str) -> PageFontEntry {
+    let cid_builtin: CidBuiltinWidths = .Custom
+    let cid_dw: i16 = 1000
+    let cid_dw2_diff: i32 = (font.fontdef.font_bbox.bottom - font.fontdef.font_bbox.top).to_i32()
+    if font.fontdef.def_type == .Cid {
+        if font.fontdef.cid is .Some(c) {
+            cid_builtin = c.builtin
+            cid_dw = c.dw
+            cid_dw2_diff = c.dw2[1].to_i32()
+        }
+    }
+    let cmap_builtin: CjkBuiltinCmap = .Custom
+    let byte_rule: CMapByteRule = .CodeSpace
+    if font.encoder.cmap is .Some(cm) {
+        cmap_builtin = cm.builtin
+        byte_rule = cm.byte_rule
+    }
+    let is_fast = match font.font_type {
+        .Type1 | .TrueType => true,
+        .Type0Cid => cid_builtin != .Custom && cmap_builtin != .Custom && byte_rule != .CodeSpace,
+        _ => false,
+    }
+    let widths: Vec<i16> = match font.font_type {
+        .Type1 | .TrueType => font.widths.clone(),
+        _ => Vec.new(),
+    }
+    let custom_font: Option<Font> = if is_fast {
+        .None
+    } else {
+        .Some(font.clone_lightweight())
+    }
+    let api_font: Option<Font> = if is_fast {
+        .Some(font.clone_lightweight())
+    } else {
+        .None
+    }
+    PageFontEntry {
+        self_ref: font.self_ref,
+        local_name: local_name.clone(),
+        font_type: font.font_type,
+        writing_mode: font.writing_mode,
+        font_bbox: font.fontdef.font_bbox,
+        valid: font.valid,
+        widths: move widths,
+        used_bytes: [0, 0, 0, 0],
+        cid_builtin: cid_builtin,
+        cid_dw: cid_dw,
+        cid_dw2_diff: cid_dw2_diff,
+        cmap_builtin: cmap_builtin,
+        byte_rule: byte_rule,
+        is_utf8: font.encoder.is_utf8,
+        custom_font: move custom_font,
+        api_font: move api_font,
+        used_unicodes: Vec.new(),
+        used_unicode_bits: Vec.new(),
+    }
+}
+
+priv fn PageFontEntry.to_font(e: PageFontEntry) -> Font {
+    if e.api_font is .Some(af) {
+        return af.clone_lightweight()
+    }
+    if e.custom_font is .Some(cf) {
+        return cf.clone_lightweight()
+    }
+    let def_type: FontDefType = match e.font_type {
+        .Type1 => .Type1,
+        .TrueType => .TrueType,
+        _ => .Cid,
+    }
+    let cid_attr: Option<CIDFontDefAttr> = if def_type == .Cid {
+        .Some(CIDFontDefAttr {
+            builtin: e.cid_builtin,
+            widths: Vec.new(),
+            dw: e.cid_dw,
+            dw2: [0, e.cid_dw2_diff.to_i16()],
+        })
+    } else {
+        .None
+    }
+    let fd = FontDef {
+        sig_bytes: FONTDEF_SIG_BYTES,
+        base_font: "",
+        def_type: def_type,
+        ascent: 0,
+        descent: 0,
+        flags: 0,
+        font_bbox: e.font_bbox,
+        italic_angle: 0,
+        stemv: 0,
+        avg_width: 0,
+        max_width: 0,
+        missing_width: 0,
+        stemh: 0,
+        x_height: 0,
+        cap_height: 0,
+        descriptor_ref: .None,
+        valid: true,
+        type1: .None,
+        tt: .None,
+        cid: move cid_attr,
+    }
+    let enc_type: EncoderType = if def_type == .Cid { .DoubleByte } else { .SingleByte }
+    let cmap_attr: Option<CMapEncoderAttr> = if def_type == .Cid {
+        .Some(CMapEncoderAttr {
+            is_utf8: e.is_utf8,
+            builtin: e.cmap_builtin,
+            byte_rule: e.byte_rule,
+            unicode_map: Vec.new(),
+            cid_map: Vec.new(),
+            jww_line_head: Vec.new(),
+            cmap_range: Vec.new(),
+            notdef_range: Vec.new(),
+            code_space_range: Vec.new(),
+            writing_mode: e.writing_mode,
+            registry: "",
+            ordering: "",
+            supplement: 0,
+            uid_offset: -1,
+            xuid: [0, 0, 0],
+        })
+    } else {
+        .None
+    }
+    let enc = Encoder {
+        sig_bytes: ENCODER_SIG_BYTES,
+        name: "",
+        encoder_type: enc_type,
+        is_utf8: e.is_utf8,
+        basic: .None,
+        cmap: move cmap_attr,
+    }
+    Font {
+        self_ref: e.self_ref,
+        font_type: e.font_type,
+        writing_mode: e.writing_mode,
+        fontdef: move fd,
+        encoder: move enc,
+        widths: e.widths.clone(),
+        used: Vec.new(),
+        filter: STREAM_FILTER_NONE,
+        dict: PdfDict.new(),
+        descendant_ref: .None,
+        map_stream_ref: .None,
+        cmap_stream_ref: .None,
+        valid: e.valid,
+    }
+}
+
+priv fn widths_slice_text_width(widths: [i16], text: [u8]) -> TextWidth fails { Error } {
+    if widths.len() < 256 {
+        fail .FontInvalidWidthsTable
+    }
+    let tw = TextWidth { numchars: 0, numwords: 0, width: 0, numspace: 0 }
+    let b: u8 = 0
+    for i in 0..text.len() {
+        b = text[i]
+        tw.numchars += 1
+        let w = widths[b.to_u64()]
+        if w > 0 {
+            tw.width += w.to_u32()
+        }
+        if is_white_space(b) {
+            tw.numspace += 1
+            tw.numwords += 1
+        }
+    }
+    if !is_white_space(b) {
+        tw.numwords += 1
+    }
+    tw
+}
+
+priv fn type1_widths_measure_text(
+    widths: [i16],
+    text: [u8],
+    width: f32,
+    font_size: f32,
+    char_space: f32,
+    word_space: f32,
+    wordwrap: bool
+) -> (u64, f32) {
+    let w: f32 = 0.0
+    let tmp_len: u64 = 0
+    let real_w: f32 = 0.0
+    for i in 0..text.len() {
+        let b = text[i]
+        if is_white_space(b) {
+            tmp_len = i + 1
+            real_w = w
+            w += word_space
+        } else if !wordwrap {
+            tmp_len = i
+            real_w = w
+        }
+        let cw = if b.to_u64() < widths.len() { widths[b.to_u64()].to_f32() } else { 0.0 }
+        w += cw * font_size / 1000.0
+        if w > width || b == 0x0A {
+            return (tmp_len, real_w)
+        }
+        if i > 0 {
+            w += char_space
+        }
+    }
+    (text.len(), w)
+}
+
+priv fn tt_widths_measure_text(
+    widths: [i16],
+    text: [u8],
+    width: f32,
+    font_size: f32,
+    char_space: f32,
+    word_space: f32,
+    wordwrap: bool
+) -> (u64, f32) {
+    let w: f64 = 0.0
+    let tmp_len: u64 = 0
+    let real_w: f32 = 0.0
+    let fs = font_size.to_f64()
+    let cs = char_space.to_f64()
+    let ws = word_space.to_f64()
+    let limit = width.to_f64()
+
+    for i in 0..text.len() {
+        let b = text[i]
+        if is_white_space(b) {
+            tmp_len = i + 1
+            real_w = w.to_f32()
+            w += ws
+        } else if !wordwrap {
+            tmp_len = i
+            real_w = w.to_f32()
+        }
+        let cw = if b.to_u64() < widths.len() { widths[b.to_u64()].to_f64() } else { 0.0 }
+        w += cw * fs / 1000.0
+        if w > limit || b == 0x0A {
+            return (tmp_len, real_w)
+        }
+        if i > 0 {
+            w += cs
+        }
+    }
+    (text.len(), w.to_f32())
+}
+
+priv fn cjk_entry_text_width(e: PageFontEntry, text: [u8]) -> TextWidth {
+    let tw = TextWidth { numchars: 0, numwords: 0, width: 0, numspace: 0 }
+    let b: u8 = 0
+    let prev_lead = false
+    for i in 0..text.len() {
+        b = text[i]
+        let btype: ByteType = if prev_lead {
+            prev_lead = false
+            if cmap_byte_rule_is_trail(e.byte_rule, b) { .Trail } else { .Unknown }
+        } else if cmap_byte_rule_is_lead(e.byte_rule, b) {
+            prev_lead = true
+            .Lead
+        } else {
+            .Single
+        }
+        if btype != .Trail {
+            let code: u16 = if btype == .Lead && i + 1 < text.len() {
+                (b.to_u16() << 8) | text[i + 1].to_u16()
+            } else {
+                b.to_u16()
+            }
+            let w: i32 = if e.writing_mode == .Horizontal {
+                let cid = cjk_builtin_to_cid(e.cmap_builtin, code)
+                cid_builtin_get_width(e.cid_builtin, cid, e.cid_dw).to_i32()
+            } else {
+                -e.cid_dw2_diff
+            }
+            if w > 0 {
+                tw.width += w.to_u32()
+            }
+            tw.numchars += 1
+        }
+        if is_white_space(b) {
+            tw.numwords += 1
+            tw.numspace += 1
+        }
+    }
+    if !is_white_space(b) {
+        tw.numwords += 1
+    }
+    tw
+}
+
+priv fn cjk_entry_measure_text(
+    e: PageFontEntry,
+    text: [u8],
+    width: f32,
+    font_size: f32,
+    char_space: f32,
+    word_space: f32,
+    wordwrap: bool
+) -> (u64, f32) {
+    let w: f32 = 0.0
+    let tmp_len: u64 = 0
+    let real_w: f32 = 0.0
+    let prev_lead = false
+    for i in 0..text.len() {
+        let b = text[i]
+        let btype: ByteType = if prev_lead {
+            prev_lead = false
+            if cmap_byte_rule_is_trail(e.byte_rule, b) { .Trail } else { .Unknown }
+        } else if cmap_byte_rule_is_lead(e.byte_rule, b) {
+            prev_lead = true
+            .Lead
+        } else {
+            .Single
+        }
+        if !wordwrap {
+            if is_white_space(b) {
+                tmp_len = i + 1
+                real_w = w
+            } else if btype == .Single || btype == .Lead {
+                tmp_len = i
+                real_w = w
+            }
+        } else if is_white_space(b) {
+            tmp_len = i + 1
+            real_w = w
+        }
+        if is_white_space(b) {
+            w += word_space
+        }
+        if btype != .Trail {
+            let code: u16 = if btype == .Lead && i + 1 < text.len() {
+                (b.to_u16() << 8) | text[i + 1].to_u16()
+            } else {
+                b.to_u16()
+            }
+            let tmp_w: i32 = if e.writing_mode == .Horizontal {
+                let cid = cjk_builtin_to_cid(e.cmap_builtin, code)
+                cid_builtin_get_width(e.cid_builtin, cid, e.cid_dw).to_i32()
+            } else {
+                -e.cid_dw2_diff
+            }
+            if i > 0 {
+                w += char_space
+            }
+            w += (tmp_w.to_f64() * font_size.to_f64() / 1000.0).to_f32()
+        }
+        if w > width || b == 0x0A {
+            return (tmp_len, real_w)
+        }
+    }
+    (text.len(), w)
+}
+
+pub fn PageFontEntry.text_width(e: PageFontEntry, text: [u8]) -> TextWidth fails { Error } {
+    if !e.valid {
+        return TextWidth { numchars: 0, numwords: 0, width: 0, numspace: 0 }
+    }
+    if text.len() > LIMIT_MAX_STRING_LEN {
+        fail .StringOutOfRange
+    }
+    if e.custom_font is .Some(cf) {
+        return cf.text_width(text)?
+    }
+    match e.font_type {
+        .Type1 | .TrueType => widths_slice_text_width(e.widths.view_of(), text)?,
+        .Type0Cid => cjk_entry_text_width(e, text),
+        _ => fail .InvalidObject,
+    }
+}
+
+pub fn PageFontEntry.measure_text(
+    e: PageFontEntry,
+    text: [u8],
+    width: f32,
+    font_size: f32,
+    char_space: f32,
+    word_space: f32,
+    wordwrap: bool
+) -> (u64, f32) fails { Error } {
+    if !e.valid {
+        return (0, 0.0)
+    }
+    if text.len() > LIMIT_MAX_STRING_LEN {
+        fail .StringOutOfRange
+    }
+    if e.custom_font is .Some(cf) {
+        return cf.measure_text(text, width, font_size, char_space, word_space, wordwrap)?
+    }
+    match e.font_type {
+        .Type1 => type1_widths_measure_text(e.widths.view_of(), text, width, font_size, char_space, word_space, wordwrap),
+        .TrueType => tt_widths_measure_text(e.widths.view_of(), text, width, font_size, char_space, word_space, wordwrap),
+        .Type0Cid => cjk_entry_measure_text(e, text, width, font_size, char_space, word_space, wordwrap),
+        _ => fail .InvalidObject,
+    }
+}
+
+priv fn PageFontEntry.mark_unicode_used(mut e: PageFontEntry, u: u16) {
+    if e.used_unicode_bits.is_empty() {
+        e.used_unicode_bits = Vec.filled(1024, 0u64)
+    }
+    let idx = u.to_u64()
+    let word = idx >> 6
+    let bit = 1u64 << (idx & 63)
+    if (e.used_unicode_bits[word] & bit) == 0 {
+        e.used_unicode_bits[word] |= bit
+        e.used_unicodes.push(u)
+    }
+}
+
+priv fn PageFontEntry.record_type0_tt_bytes(mut e: PageFontEntry, text: [u8]) {
+    let .Some(cf) = e.custom_font else { return }
+    if e.is_utf8 {
+        let state = cf.encoder.set_parse_text(text.len())
+        for i in 0..text.len() {
+            let btype = cf.encoder.byte_type_step(text, mut state)
+            if btype != .Trail {
+                let u = cf.encoder.to_unicode_with_state(text[i].to_u16(), state)
+                e.mark_unicode_used(u)
+            }
+        }
+    } else {
+        let state = cf.encoder.set_parse_text(text.len())
+        for i in 0..text.len() {
+            let b = text[i]
+            let btype = cf.encoder.byte_type_step(text, mut state)
+            let code: u16 = if btype == .Lead && i + 1 < text.len() {
+                (b.to_u16() << 8) | text[i + 1].to_u16()
+            } else if btype == .Trail {
+                0
+            } else {
+                b.to_u16()
+            }
+            if btype != .Trail {
+                let u = cf.encoder.to_unicode(code)
+                e.mark_unicode_used(u)
+            }
+        }
+    }
+}
+
 // --- Page state & font metric getters ---
 
-/// Registers (or reuses) a lightweight copy of `font` inside `p.page_fonts`,
+/// Registers (or reuses) lightweight font metadata inside `p.page_fonts`,
 /// returning its local index.
-pub fn Page.register_page_font(mut p: Page, font: Font) -> u64 {
+pub fn Page.register_page_font(mut p: Page, font: Font) -> u64 fails { Error } {
     for i in 0..p.page_fonts.len() {
         if p.page_fonts[i].self_ref == font.self_ref {
             return i
         }
     }
-    p.page_fonts.push(font.clone_lightweight())
+    let local_name = p.get_local_font_name(font.self_ref)?
+    p.page_fonts.push(PageFontEntry.from_font(font, local_name))
     p.page_fonts.len() - 1
-}
-
-/// Records a character or Unicode code as used for subsetted/embedded TTF generation.
-pub fn Page.record_used_code(mut p: Page, font_ref: ObjRef, code: u16, is_unicode: bool) {
-    for i in 0..p.used_font_codes.len() {
-        let entry = p.used_font_codes[i]
-        if entry.font_ref == font_ref && entry.code == code && entry.is_unicode == is_unicode {
-            return
-        }
-    }
-    p.used_font_codes.push(UsedFontCode {
-        font_ref: font_ref,
-        code: code,
-        is_unicode: is_unicode,
-    })
 }
 
 /// Records all character/Unicode codes in `text` for font index `font_idx`.
@@ -411,42 +839,16 @@ pub fn Page.record_rendered_bytes(mut p: Page, font_idx: u64, text: [u8]) {
     if font_idx >= p.page_fonts.len() || text.is_empty() {
         return
     }
-    let f = p.page_fonts[font_idx].clone_lightweight()
-    match f.font_type {
+    match p.page_fonts[font_idx].font_type {
         .TrueType => {
             for i in 0..text.len() {
-                p.record_used_code(f.self_ref, text[i].to_u16(), false)
+                let b = text[i].to_u64()
+                let w = b >> 6
+                let mask = 1u64 << (b & 63)
+                p.page_fonts[font_idx].used_bytes[w] |= mask
             }
         }
-        .Type0Tt => {
-            if f.encoder.is_utf8 {
-                let state = f.encoder.set_parse_text(text.len())
-                for i in 0..text.len() {
-                    let btype = f.encoder.byte_type_step(text, mut state)
-                    if btype != .Trail {
-                        let u = f.encoder.to_unicode_with_state(text[i].to_u16(), state)
-                        p.record_used_code(f.self_ref, u, true)
-                    }
-                }
-            } else {
-                let state = f.encoder.set_parse_text(text.len())
-                for i in 0..text.len() {
-                    let b = text[i]
-                    let btype = f.encoder.byte_type_step(text, mut state)
-                    let code: u16 = if btype == .Lead && i + 1 < text.len() {
-                        (b.to_u16() << 8) | text[i + 1].to_u16()
-                    } else if btype == .Trail {
-                        0
-                    } else {
-                        b.to_u16()
-                    }
-                    if btype != .Trail {
-                        let u = f.encoder.to_unicode(code)
-                        p.record_used_code(f.self_ref, u, true)
-                    }
-                }
-            }
-        }
+        .Type0Tt => p.page_fonts[font_idx].record_type0_tt_bytes(text),
         _ => {}
     }
 }
@@ -458,7 +860,7 @@ pub fn Page.get_current_font(p: Page) -> Option<Font> {
     }
     if p.gstate.current().font_idx is .Some(idx) {
         if idx < p.page_fonts.len() {
-            return .Some(p.page_fonts[idx].clone_lightweight())
+            return .Some(p.page_fonts[idx].to_font())
         }
     }
     .None
@@ -499,8 +901,8 @@ pub fn Page.text_width_bytes(p: Page, text: [u8]) -> f32 fails { Error } {
 
 /// Computes the rendered width of UTF-8/ASCII `text` in user units (`HPDF_Page_TextWidth`).
 pub fn Page.text_width(p: Page, text: str) -> f32 fails { Error } {
-    let bytes = std.bytes.of_str(text)
-    p.text_width_bytes(bytes.view_of())?
+    let bytes: [u8] = text
+    p.text_width_bytes(bytes)?
 }
 
 /// Measures how many bytes of `text` fit within `width` (`HPDF_Page_MeasureText`),
@@ -534,8 +936,8 @@ pub fn Page.measure_text_bytes(
 
 /// String wrapper around `Page.measure_text_bytes` (`HPDF_Page_MeasureText`).
 pub fn Page.measure_text(p: Page, text: str, width: f32, wordwrap: bool) -> (u64, f32) fails { Error } {
-    let bytes = std.bytes.of_str(text)
-    p.measure_text_bytes(bytes.view_of(), width, wordwrap)?
+    let bytes: [u8] = text
+    p.measure_text_bytes(bytes, width, wordwrap)?
 }
 
 pub fn Page.get_trans_matrix(p: Page) -> TransMatrix {

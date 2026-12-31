@@ -8089,6 +8089,69 @@ priv const EUC_UNICODE_ARRAY: [UnicodeMapEntry; 7104] = [
     UnicodeMapEntry { code: 0x9D, unicode: 0x009D },
     UnicodeMapEntry { code: 0x9E, unicode: 0x009E },
     UnicodeMapEntry { code: 0x9F, unicode: 0x009F },
+    UnicodeMapEntry { code: 0x8EA1, unicode: 0xFF61 },
+    UnicodeMapEntry { code: 0x8EA2, unicode: 0xFF62 },
+    UnicodeMapEntry { code: 0x8EA3, unicode: 0xFF63 },
+    UnicodeMapEntry { code: 0x8EA4, unicode: 0xFF64 },
+    UnicodeMapEntry { code: 0x8EA5, unicode: 0xFF65 },
+    UnicodeMapEntry { code: 0x8EA6, unicode: 0xFF66 },
+    UnicodeMapEntry { code: 0x8EA7, unicode: 0xFF67 },
+    UnicodeMapEntry { code: 0x8EA8, unicode: 0xFF68 },
+    UnicodeMapEntry { code: 0x8EA9, unicode: 0xFF69 },
+    UnicodeMapEntry { code: 0x8EAA, unicode: 0xFF6A },
+    UnicodeMapEntry { code: 0x8EAB, unicode: 0xFF6B },
+    UnicodeMapEntry { code: 0x8EAC, unicode: 0xFF6C },
+    UnicodeMapEntry { code: 0x8EAD, unicode: 0xFF6D },
+    UnicodeMapEntry { code: 0x8EAE, unicode: 0xFF6E },
+    UnicodeMapEntry { code: 0x8EAF, unicode: 0xFF6F },
+    UnicodeMapEntry { code: 0x8EB0, unicode: 0xFF70 },
+    UnicodeMapEntry { code: 0x8EB1, unicode: 0xFF71 },
+    UnicodeMapEntry { code: 0x8EB2, unicode: 0xFF72 },
+    UnicodeMapEntry { code: 0x8EB3, unicode: 0xFF73 },
+    UnicodeMapEntry { code: 0x8EB4, unicode: 0xFF74 },
+    UnicodeMapEntry { code: 0x8EB5, unicode: 0xFF75 },
+    UnicodeMapEntry { code: 0x8EB6, unicode: 0xFF76 },
+    UnicodeMapEntry { code: 0x8EB7, unicode: 0xFF77 },
+    UnicodeMapEntry { code: 0x8EB8, unicode: 0xFF78 },
+    UnicodeMapEntry { code: 0x8EB9, unicode: 0xFF79 },
+    UnicodeMapEntry { code: 0x8EBA, unicode: 0xFF7A },
+    UnicodeMapEntry { code: 0x8EBB, unicode: 0xFF7B },
+    UnicodeMapEntry { code: 0x8EBC, unicode: 0xFF7C },
+    UnicodeMapEntry { code: 0x8EBD, unicode: 0xFF7D },
+    UnicodeMapEntry { code: 0x8EBE, unicode: 0xFF7E },
+    UnicodeMapEntry { code: 0x8EBF, unicode: 0xFF7F },
+    UnicodeMapEntry { code: 0x8EC0, unicode: 0xFF80 },
+    UnicodeMapEntry { code: 0x8EC1, unicode: 0xFF81 },
+    UnicodeMapEntry { code: 0x8EC2, unicode: 0xFF82 },
+    UnicodeMapEntry { code: 0x8EC3, unicode: 0xFF83 },
+    UnicodeMapEntry { code: 0x8EC4, unicode: 0xFF84 },
+    UnicodeMapEntry { code: 0x8EC5, unicode: 0xFF85 },
+    UnicodeMapEntry { code: 0x8EC6, unicode: 0xFF86 },
+    UnicodeMapEntry { code: 0x8EC7, unicode: 0xFF87 },
+    UnicodeMapEntry { code: 0x8EC8, unicode: 0xFF88 },
+    UnicodeMapEntry { code: 0x8EC9, unicode: 0xFF89 },
+    UnicodeMapEntry { code: 0x8ECA, unicode: 0xFF8A },
+    UnicodeMapEntry { code: 0x8ECB, unicode: 0xFF8B },
+    UnicodeMapEntry { code: 0x8ECC, unicode: 0xFF8C },
+    UnicodeMapEntry { code: 0x8ECD, unicode: 0xFF8D },
+    UnicodeMapEntry { code: 0x8ECE, unicode: 0xFF8E },
+    UnicodeMapEntry { code: 0x8ECF, unicode: 0xFF8F },
+    UnicodeMapEntry { code: 0x8ED0, unicode: 0xFF90 },
+    UnicodeMapEntry { code: 0x8ED1, unicode: 0xFF91 },
+    UnicodeMapEntry { code: 0x8ED2, unicode: 0xFF92 },
+    UnicodeMapEntry { code: 0x8ED3, unicode: 0xFF93 },
+    UnicodeMapEntry { code: 0x8ED4, unicode: 0xFF94 },
+    UnicodeMapEntry { code: 0x8ED5, unicode: 0xFF95 },
+    UnicodeMapEntry { code: 0x8ED6, unicode: 0xFF96 },
+    UnicodeMapEntry { code: 0x8ED7, unicode: 0xFF97 },
+    UnicodeMapEntry { code: 0x8ED8, unicode: 0xFF98 },
+    UnicodeMapEntry { code: 0x8ED9, unicode: 0xFF99 },
+    UnicodeMapEntry { code: 0x8EDA, unicode: 0xFF9A },
+    UnicodeMapEntry { code: 0x8EDB, unicode: 0xFF9B },
+    UnicodeMapEntry { code: 0x8EDC, unicode: 0xFF9C },
+    UnicodeMapEntry { code: 0x8EDD, unicode: 0xFF9D },
+    UnicodeMapEntry { code: 0x8EDE, unicode: 0xFF9E },
+    UnicodeMapEntry { code: 0x8EDF, unicode: 0xFF9F },
     UnicodeMapEntry { code: 0xA1A1, unicode: 0x3000 },
     UnicodeMapEntry { code: 0xA1A2, unicode: 0x3001 },
     UnicodeMapEntry { code: 0xA1A3, unicode: 0x3002 },
@@ -14969,75 +15032,13 @@ priv const EUC_UNICODE_ARRAY: [UnicodeMapEntry; 7104] = [
     UnicodeMapEntry { code: 0xF4A4, unicode: 0x7464 },
     UnicodeMapEntry { code: 0xF4A5, unicode: 0x51DC },
     UnicodeMapEntry { code: 0xF4A6, unicode: 0x7199 },
-    UnicodeMapEntry { code: 0x8EA1, unicode: 0xFF61 },
-    UnicodeMapEntry { code: 0x8EA2, unicode: 0xFF62 },
-    UnicodeMapEntry { code: 0x8EA3, unicode: 0xFF63 },
-    UnicodeMapEntry { code: 0x8EA4, unicode: 0xFF64 },
-    UnicodeMapEntry { code: 0x8EA5, unicode: 0xFF65 },
-    UnicodeMapEntry { code: 0x8EA6, unicode: 0xFF66 },
-    UnicodeMapEntry { code: 0x8EA7, unicode: 0xFF67 },
-    UnicodeMapEntry { code: 0x8EA8, unicode: 0xFF68 },
-    UnicodeMapEntry { code: 0x8EA9, unicode: 0xFF69 },
-    UnicodeMapEntry { code: 0x8EAA, unicode: 0xFF6A },
-    UnicodeMapEntry { code: 0x8EAB, unicode: 0xFF6B },
-    UnicodeMapEntry { code: 0x8EAC, unicode: 0xFF6C },
-    UnicodeMapEntry { code: 0x8EAD, unicode: 0xFF6D },
-    UnicodeMapEntry { code: 0x8EAE, unicode: 0xFF6E },
-    UnicodeMapEntry { code: 0x8EAF, unicode: 0xFF6F },
-    UnicodeMapEntry { code: 0x8EB0, unicode: 0xFF70 },
-    UnicodeMapEntry { code: 0x8EB1, unicode: 0xFF71 },
-    UnicodeMapEntry { code: 0x8EB2, unicode: 0xFF72 },
-    UnicodeMapEntry { code: 0x8EB3, unicode: 0xFF73 },
-    UnicodeMapEntry { code: 0x8EB4, unicode: 0xFF74 },
-    UnicodeMapEntry { code: 0x8EB5, unicode: 0xFF75 },
-    UnicodeMapEntry { code: 0x8EB6, unicode: 0xFF76 },
-    UnicodeMapEntry { code: 0x8EB7, unicode: 0xFF77 },
-    UnicodeMapEntry { code: 0x8EB8, unicode: 0xFF78 },
-    UnicodeMapEntry { code: 0x8EB9, unicode: 0xFF79 },
-    UnicodeMapEntry { code: 0x8EBA, unicode: 0xFF7A },
-    UnicodeMapEntry { code: 0x8EBB, unicode: 0xFF7B },
-    UnicodeMapEntry { code: 0x8EBC, unicode: 0xFF7C },
-    UnicodeMapEntry { code: 0x8EBD, unicode: 0xFF7D },
-    UnicodeMapEntry { code: 0x8EBE, unicode: 0xFF7E },
-    UnicodeMapEntry { code: 0x8EBF, unicode: 0xFF7F },
-    UnicodeMapEntry { code: 0x8EC0, unicode: 0xFF80 },
-    UnicodeMapEntry { code: 0x8EC1, unicode: 0xFF81 },
-    UnicodeMapEntry { code: 0x8EC2, unicode: 0xFF82 },
-    UnicodeMapEntry { code: 0x8EC3, unicode: 0xFF83 },
-    UnicodeMapEntry { code: 0x8EC4, unicode: 0xFF84 },
-    UnicodeMapEntry { code: 0x8EC5, unicode: 0xFF85 },
-    UnicodeMapEntry { code: 0x8EC6, unicode: 0xFF86 },
-    UnicodeMapEntry { code: 0x8EC7, unicode: 0xFF87 },
-    UnicodeMapEntry { code: 0x8EC8, unicode: 0xFF88 },
-    UnicodeMapEntry { code: 0x8EC9, unicode: 0xFF89 },
-    UnicodeMapEntry { code: 0x8ECA, unicode: 0xFF8A },
-    UnicodeMapEntry { code: 0x8ECB, unicode: 0xFF8B },
-    UnicodeMapEntry { code: 0x8ECC, unicode: 0xFF8C },
-    UnicodeMapEntry { code: 0x8ECD, unicode: 0xFF8D },
-    UnicodeMapEntry { code: 0x8ECE, unicode: 0xFF8E },
-    UnicodeMapEntry { code: 0x8ECF, unicode: 0xFF8F },
-    UnicodeMapEntry { code: 0x8ED0, unicode: 0xFF90 },
-    UnicodeMapEntry { code: 0x8ED1, unicode: 0xFF91 },
-    UnicodeMapEntry { code: 0x8ED2, unicode: 0xFF92 },
-    UnicodeMapEntry { code: 0x8ED3, unicode: 0xFF93 },
-    UnicodeMapEntry { code: 0x8ED4, unicode: 0xFF94 },
-    UnicodeMapEntry { code: 0x8ED5, unicode: 0xFF95 },
-    UnicodeMapEntry { code: 0x8ED6, unicode: 0xFF96 },
-    UnicodeMapEntry { code: 0x8ED7, unicode: 0xFF97 },
-    UnicodeMapEntry { code: 0x8ED8, unicode: 0xFF98 },
-    UnicodeMapEntry { code: 0x8ED9, unicode: 0xFF99 },
-    UnicodeMapEntry { code: 0x8EDA, unicode: 0xFF9A },
-    UnicodeMapEntry { code: 0x8EDB, unicode: 0xFF9B },
-    UnicodeMapEntry { code: 0x8EDC, unicode: 0xFF9C },
-    UnicodeMapEntry { code: 0x8EDD, unicode: 0xFF9D },
-    UnicodeMapEntry { code: 0x8EDE, unicode: 0xFF9E },
-    UnicodeMapEntry { code: 0x8EDF, unicode: 0xFF9F },
     UnicodeMapEntry { code: 0xFFFF, unicode: 0xFFFF },
 ]
 
 priv const CMAP_ARRAY_90ms_RKSJ_H: [CidRange; 172] = [
     CidRange { from: 0x20, to: 0x7D, cid: 231 },
     CidRange { from: 0x7E, to: 0x7E, cid: 631 },
+    CidRange { from: 0xA0, to: 0xDF, cid: 326 },
     CidRange { from: 0x8140, to: 0x817E, cid: 633 },
     CidRange { from: 0x8180, to: 0x81AC, cid: 696 },
     CidRange { from: 0x81B8, to: 0x81BF, cid: 741 },
@@ -15159,7 +15160,6 @@ priv const CMAP_ARRAY_90ms_RKSJ_H: [CidRange; 172] = [
     CidRange { from: 0x9E80, to: 0x9EFC, cid: 5187 },
     CidRange { from: 0x9F40, to: 0x9F7E, cid: 5312 },
     CidRange { from: 0x9F80, to: 0x9FFC, cid: 5375 },
-    CidRange { from: 0xA0, to: 0xDF, cid: 326 },
     CidRange { from: 0xE040, to: 0xE07E, cid: 5500 },
     CidRange { from: 0xE080, to: 0xE0FC, cid: 5563 },
     CidRange { from: 0xE140, to: 0xE17E, cid: 5688 },
@@ -15212,6 +15212,7 @@ priv const CMAP_ARRAY_90ms_RKSJ_H: [CidRange; 172] = [
 
 priv const CMAP_ARRAY_90msp_RKSJ_H: [CidRange; 171] = [
     CidRange { from: 0x20, to: 0x7e, cid: 1 },
+    CidRange { from: 0xa0, to: 0xdf, cid: 326 },
     CidRange { from: 0x8140, to: 0x817e, cid: 633 },
     CidRange { from: 0x8180, to: 0x81ac, cid: 696 },
     CidRange { from: 0x81b8, to: 0x81bf, cid: 741 },
@@ -15333,7 +15334,6 @@ priv const CMAP_ARRAY_90msp_RKSJ_H: [CidRange; 171] = [
     CidRange { from: 0x9e80, to: 0x9efc, cid: 5187 },
     CidRange { from: 0x9f40, to: 0x9f7e, cid: 5312 },
     CidRange { from: 0x9f80, to: 0x9ffc, cid: 5375 },
-    CidRange { from: 0xa0, to: 0xdf, cid: 326 },
     CidRange { from: 0xe040, to: 0xe07e, cid: 5500 },
     CidRange { from: 0xe080, to: 0xe0fc, cid: 5563 },
     CidRange { from: 0xe140, to: 0xe17e, cid: 5688 },
@@ -15726,107 +15726,108 @@ pub fn euc_jp_is_trail_byte(b: u8) -> bool {
     b >= 0xA0 && b <= 0xFE
 }
 
+priv const JP_NOTDEF_231: [CidRange; 1] = [CidRange { from: 0x00, to: 0x1F, cid: 231 }]
+priv const JP_NOTDEF_1: [CidRange; 1] = [CidRange { from: 0x00, to: 0x1F, cid: 1 }]
+
+pub fn jp_cjk_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
+    match builtin {
+        .Rksj90msH => bsearch_cmap_ranges_opt(CMAP_ARRAY_90ms_RKSJ_H, code) ?? 0,
+        .Rksj90msV => {
+            if bsearch_cmap_ranges_opt(CMAP_ARRAY_90ms_RKSJ_V, code) is .Some(v) {
+                return v
+            }
+            bsearch_cmap_ranges_opt(CMAP_ARRAY_90ms_RKSJ_H, code) ?? 0
+        }
+        .Rksj90mspH => bsearch_cmap_ranges_opt(CMAP_ARRAY_90msp_RKSJ_H, code) ?? 0,
+        .EucH => bsearch_cmap_ranges_opt(CMAP_ARRAY_EUC_H, code) ?? 0,
+        .EucV => {
+            if bsearch_cmap_ranges_opt(CMAP_ARRAY_EUC_V, code) is .Some(v) {
+                return v
+            }
+            bsearch_cmap_ranges_opt(CMAP_ARRAY_EUC_H, code) ?? 0
+        }
+        _ => 0,
+    }
+}
+
+pub fn jp_cjk_to_unicode(builtin: CjkBuiltinCmap, code: u16) -> u16 {
+    match builtin {
+        .Rksj90msH | .Rksj90msV | .Rksj90mspH => bsearch_unicode_entries(CP932_UNICODE_ARRAY, code),
+        .EucH | .EucV => bsearch_unicode_entries(EUC_UNICODE_ARRAY, code),
+        _ => 0,
+    }
+}
+
+pub fn jp_cjk_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) -> Option<u16> {
+    match builtin {
+        .Rksj90msH | .Rksj90msV | .Rksj90mspH => find_code_by_unicode(CP932_UNICODE_ARRAY, unicode),
+        .EucH | .EucV => find_code_by_unicode(EUC_UNICODE_ARRAY, unicode),
+        _ => .None,
+    }
+}
+
+pub fn jp_cjk_check_jww(builtin: CjkBuiltinCmap, code: u16) -> bool {
+    match builtin {
+        .Rksj90msH | .Rksj90msV | .Rksj90mspH => check_u16_list_nz(JWW_LINE_HEAD_SJIS, code),
+        .EucH | .EucV => check_u16_list_nz(JWW_LINE_HEAD_EUC, code),
+        _ => false,
+    }
+}
+
+pub fn jp_cjk_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
+    match builtin {
+        .Rksj90msH => write_cmap_sections_from_slices(RKSJ_CSR, JP_NOTDEF_231, CMAP_ARRAY_90ms_RKSJ_H, [], mut s),
+        .Rksj90msV => write_cmap_sections_from_slices(RKSJ_CSR, JP_NOTDEF_231, CMAP_ARRAY_90ms_RKSJ_H, CMAP_ARRAY_90ms_RKSJ_V, mut s),
+        .Rksj90mspH => write_cmap_sections_from_slices(RKSJ_CSR, JP_NOTDEF_1, CMAP_ARRAY_90msp_RKSJ_H, [], mut s),
+        .EucH => write_cmap_sections_from_slices(EUC_JP_CSR, JP_NOTDEF_231, CMAP_ARRAY_EUC_H, [], mut s),
+        .EucV => write_cmap_sections_from_slices(EUC_JP_CSR, JP_NOTDEF_231, CMAP_ARRAY_EUC_H, CMAP_ARRAY_EUC_V, mut s),
+        _ => {}
+    }
+}
+
+pub fn jp_cjk_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp_map: Vec<u16>) -> u32 {
+    match builtin {
+        .Rksj90msH => fill_cid_to_gid_from_slices(CMAP_ARRAY_90ms_RKSJ_H, [], CP932_UNICODE_ARRAY, fontdef, mut tmp_map),
+        .Rksj90msV => fill_cid_to_gid_from_slices(CMAP_ARRAY_90ms_RKSJ_H, CMAP_ARRAY_90ms_RKSJ_V, CP932_UNICODE_ARRAY, fontdef, mut tmp_map),
+        .Rksj90mspH => fill_cid_to_gid_from_slices(CMAP_ARRAY_90msp_RKSJ_H, [], CP932_UNICODE_ARRAY, fontdef, mut tmp_map),
+        .EucH => fill_cid_to_gid_from_slices(CMAP_ARRAY_EUC_H, [], EUC_UNICODE_ARRAY, fontdef, mut tmp_map),
+        .EucV => fill_cid_to_gid_from_slices(CMAP_ARRAY_EUC_H, CMAP_ARRAY_EUC_V, EUC_UNICODE_ARRAY, fontdef, mut tmp_map),
+        _ => 0,
+    }
+}
+
+pub fn jp_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
+    match builtin {
+        .Rksj90msH => materialize_builtin_cmap(mut cm, RKSJ_CSR, JP_NOTDEF_231, CMAP_ARRAY_90ms_RKSJ_H, [], CP932_UNICODE_ARRAY, JWW_LINE_HEAD_SJIS),
+        .Rksj90msV => materialize_builtin_cmap(mut cm, RKSJ_CSR, JP_NOTDEF_231, CMAP_ARRAY_90ms_RKSJ_H, CMAP_ARRAY_90ms_RKSJ_V, CP932_UNICODE_ARRAY, JWW_LINE_HEAD_SJIS),
+        .Rksj90mspH => materialize_builtin_cmap(mut cm, RKSJ_CSR, JP_NOTDEF_1, CMAP_ARRAY_90msp_RKSJ_H, [], CP932_UNICODE_ARRAY, JWW_LINE_HEAD_SJIS),
+        .EucH => materialize_builtin_cmap(mut cm, EUC_JP_CSR, JP_NOTDEF_231, CMAP_ARRAY_EUC_H, [], EUC_UNICODE_ARRAY, JWW_LINE_HEAD_EUC),
+        .EucV => materialize_builtin_cmap(mut cm, EUC_JP_CSR, JP_NOTDEF_231, CMAP_ARRAY_EUC_H, CMAP_ARRAY_EUC_V, EUC_UNICODE_ARRAY, JWW_LINE_HEAD_EUC),
+        _ => {}
+    }
+}
+
 /// Initializes a Japanese CMap `Encoder` if `e.name` matches one.
 pub fn init_cjk_encoder_jp(mut e: Encoder) -> bool fails { Error } {
     match e.name {
         "90ms-RKSJ-H" => {
-            e.init_cjk_cmap(
-                CMAP_ARRAY_90ms_RKSJ_H,
-                [],
-                RKSJ_CSR,
-                CP932_UNICODE_ARRAY,
-                JWW_LINE_HEAD_SJIS,
-                CMapInitSpec {
-                    byte_rule: .Rksj,
-                    writing_mode: .Horizontal,
-                    registry: "Adobe",
-                    ordering: "Japan1",
-                    supplement: 2,
-                    uid_offset: 950,
-                    xuid: [1, 10, 25343],
-                    notdef_range: CidRange { from: 0x00, to: 0x1F, cid: 231 },
-                },
-            )?
+            e.init_cjk_builtin(.Rksj90msH, .Rksj, .Horizontal, "Adobe", "Japan1", 2, 950, [1, 10, 25343])?
             true
         }
         "90ms-RKSJ-V" => {
-            e.init_cjk_cmap(
-                CMAP_ARRAY_90ms_RKSJ_H,
-                CMAP_ARRAY_90ms_RKSJ_V,
-                RKSJ_CSR,
-                CP932_UNICODE_ARRAY,
-                JWW_LINE_HEAD_SJIS,
-                CMapInitSpec {
-                    byte_rule: .Rksj,
-                    writing_mode: .Vertical,
-                    registry: "Adobe",
-                    ordering: "Japan1",
-                    supplement: 2,
-                    uid_offset: 1020,
-                    xuid: [1, 10, 25344],
-                    notdef_range: CidRange { from: 0x00, to: 0x1F, cid: 231 },
-                },
-            )?
+            e.init_cjk_builtin(.Rksj90msV, .Rksj, .Vertical, "Adobe", "Japan1", 2, 1020, [1, 10, 25344])?
             true
         }
         "90msp-RKSJ-H" => {
-            e.init_cjk_cmap(
-                CMAP_ARRAY_90msp_RKSJ_H,
-                [],
-                RKSJ_CSR,
-                CP932_UNICODE_ARRAY,
-                JWW_LINE_HEAD_SJIS,
-                CMapInitSpec {
-                    byte_rule: .Rksj,
-                    writing_mode: .Horizontal,
-                    registry: "Adobe",
-                    ordering: "Japan1",
-                    supplement: 2,
-                    uid_offset: 950,
-                    xuid: [1, 10, 25445],
-                    notdef_range: CidRange { from: 0x00, to: 0x1F, cid: 1 },
-                },
-            )?
+            e.init_cjk_builtin(.Rksj90mspH, .Rksj, .Horizontal, "Adobe", "Japan1", 2, 950, [1, 10, 25445])?
             true
         }
         "EUC-H" => {
-            e.init_cjk_cmap(
-                CMAP_ARRAY_EUC_H,
-                [],
-                EUC_JP_CSR,
-                EUC_UNICODE_ARRAY,
-                JWW_LINE_HEAD_EUC,
-                CMapInitSpec {
-                    byte_rule: .EucJp,
-                    writing_mode: .Horizontal,
-                    registry: "Adobe",
-                    ordering: "Japan1",
-                    supplement: 1,
-                    uid_offset: 680,
-                    xuid: [1, 10, 25329],
-                    notdef_range: CidRange { from: 0x00, to: 0x1F, cid: 231 },
-                },
-            )?
+            e.init_cjk_builtin(.EucH, .EucJp, .Horizontal, "Adobe", "Japan1", 1, 680, [1, 10, 25329])?
             true
         }
         "EUC-V" => {
-            e.init_cjk_cmap(
-                CMAP_ARRAY_EUC_H,
-                CMAP_ARRAY_EUC_V,
-                EUC_JP_CSR,
-                EUC_UNICODE_ARRAY,
-                JWW_LINE_HEAD_EUC,
-                CMapInitSpec {
-                    byte_rule: .EucJp,
-                    writing_mode: .Vertical,
-                    registry: "Adobe",
-                    ordering: "Japan1",
-                    supplement: 1,
-                    uid_offset: 800,
-                    xuid: [1, 10, 25330],
-                    notdef_range: CidRange { from: 0x00, to: 0x1F, cid: 231 },
-                },
-            )?
+            e.init_cjk_builtin(.EucV, .EucJp, .Vertical, "Adobe", "Japan1", 1, 800, [1, 10, 25330])?
             true
         }
         _ => false,

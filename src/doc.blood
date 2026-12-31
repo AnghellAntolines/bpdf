@@ -2388,19 +2388,63 @@ priv fn find_doc_font_idx_by_ref(doc: Document, font_ref: ObjRef) -> Option<u64>
 }
 
 priv fn sync_used_font_codes(mut doc: Document) {
+    let nfonts = doc.fonts.len()
+    if nfonts == 0 {
+        return
+    }
+    let has_tt = for fi in 0..nfonts {
+        if doc.fonts[fi].font_type is .TrueType | .Type0Tt {
+            break true
+        }
+    } else {
+        false
+    }
+    if !has_tt {
+        return
+    }
+    let doc_used_bytes: Vec<u64> = Vec.filled(nfonts * 4, 0u64)
     for p_idx in 0..doc.pages_tree.pages.len() {
         if doc.pages_tree.pages[p_idx].removed {
             continue
         }
-        let used_len = doc.pages_tree.pages[p_idx].used_font_codes.len()
-        for u_idx in 0..used_len {
-            let entry = doc.pages_tree.pages[p_idx].used_font_codes[u_idx]
-            if find_doc_font_idx_by_ref(doc, entry.font_ref) is .Some(fi) {
-                let fdi = doc.font_def_indices[fi]
-                if entry.is_unicode {
-                    doc.fontdefs[fdi].tt_mark_unicode_used(entry.code)
-                } else {
-                    doc.fonts[fi].tt_mark_code_used(mut doc.fontdefs[fdi], (entry.code & 0xFF).to_u8())
+        let pf_len = doc.pages_tree.pages[p_idx].page_fonts.len()
+        for j in 0..pf_len {
+            let fref = doc.pages_tree.pages[p_idx].page_fonts[j].self_ref
+            if find_doc_font_idx_by_ref(doc, fref) is .Some(fi) {
+                let ftype = doc.fonts[fi].font_type
+                if ftype == .TrueType {
+                    let base = fi * 4
+                    for w in 0..4u64 {
+                        doc_used_bytes[base + w] |= doc.pages_tree.pages[p_idx].page_fonts[j].used_bytes[w]
+                    }
+                } else if ftype == .Type0Tt {
+                    let fdi = doc.font_def_indices[fi]
+                    let ulen = doc.pages_tree.pages[p_idx].page_fonts[j].used_unicodes.len()
+                    for u_idx in 0..ulen {
+                        let u = doc.pages_tree.pages[p_idx].page_fonts[j].used_unicodes[u_idx]
+                        doc.fontdefs[fdi].tt_mark_unicode_used(u)
+                    }
+                }
+            }
+        }
+    }
+    for fi in 0..nfonts {
+        if doc.fonts[fi].font_type != .TrueType {
+            continue
+        }
+        let base = fi * 4
+        if (doc_used_bytes[base] | doc_used_bytes[base + 1] | doc_used_bytes[base + 2] | doc_used_bytes[base + 3]) == 0 {
+            continue
+        }
+        let fdi = doc.font_def_indices[fi]
+        for w in 0..4u64 {
+            let mask = doc_used_bytes[base + w]
+            if mask != 0 {
+                for b in 0..64u64 {
+                    if (mask & (1u64 << b)) != 0 {
+                        let code = (w * 64 + b).to_u8()
+                        doc.fonts[fi].tt_mark_code_used(mut doc.fontdefs[fdi], code)
+                    }
                 }
             }
         }
@@ -2507,10 +2551,23 @@ priv fn internal_save_to_stream(mut doc: Document, mut out: MemStream) fails { E
     }
 }
 
+priv fn estimate_pdf_size(doc: Document) -> u64 {
+    let est: u64 = 16384 + doc.pages_tree.pages.len() * 1024
+    for i in 0..doc.pages_tree.pages.len() {
+        est += doc.pages_tree.pages[i].active_stream.len()
+    }
+    for i in 0..doc.images.len() {
+        if doc.images[i].dict.stream is .Some(st) {
+            est += st.len()
+        }
+    }
+    est
+}
+
 /// Serializes the document into `doc.stream` (`HPDF_SaveToStream`).
 pub fn Document.save_to_stream(mut doc: Document) fails { Error } {
     ensure_doc(doc)?
-    let out = MemStream.new()
+    let out = MemStream.with_capacity(estimate_pdf_size(doc))
     internal_save_to_stream(mut doc, mut out)?
     out.r_pos = 0
     doc.stream = move out
@@ -2519,7 +2576,7 @@ pub fn Document.save_to_stream(mut doc: Document) fails { Error } {
 /// Serializes the document and returns the raw PDF bytes (`HPDF_GetContents`).
 pub fn Document.get_contents(mut doc: Document) -> Vec<u8> fails { Error } {
     ensure_doc(doc)?
-    let tmp = MemStream.new()
+    let tmp = MemStream.with_capacity(estimate_pdf_size(doc))
     internal_save_to_stream(mut doc, mut tmp)?
     std.bytes.Bytes.into_vec(move tmp.buf)
 }
@@ -2562,9 +2619,12 @@ pub fn Document.save_to_file(mut doc: Document, path: str) needs { std.sys.Fs } 
             png_before_write_from_fs(mut doc.images[i])?
         }
     }
-    let out = MemStream.new()
+    let out = MemStream.with_capacity(estimate_pdf_size(doc))
     internal_save_to_stream(mut doc, mut out)?
-    out.save_to_file(path)?
+    let raw = std.bytes.Bytes.into_vec(move out.buf)
+    std.sys.Fs.write(path, raw) catch {
+        std.sys.IoError { .. } => fail .FileIoError
+    }
 }
 
 priv fn bytes_contain_str(hay: [u8], needle: str) -> bool {

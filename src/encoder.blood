@@ -83,7 +83,41 @@ pub struct UnicodeGlyphPair {
     pub glyph_name: str,
 }
 
+@derive(Copy, Eq, Show)
+pub enum BasicEncId {
+    Custom,
+    Standard,
+    WinAnsi,
+    MacRoman,
+    FontSpecific,
+    Iso8859_2,
+    Iso8859_3,
+    Iso8859_4,
+    Iso8859_5,
+    Iso8859_6,
+    Iso8859_7,
+    Iso8859_8,
+    Iso8859_9,
+    Iso8859_10,
+    Iso8859_11,
+    Iso8859_13,
+    Iso8859_14,
+    Iso8859_15,
+    Iso8859_16,
+    Cp1250,
+    Cp1251,
+    Cp1252,
+    Cp1253,
+    Cp1254,
+    Cp1255,
+    Cp1256,
+    Cp1257,
+    Cp1258,
+    Koi8R,
+}
+
 pub struct BasicEncoderAttr {
+    pub builtin_id: BasicEncId,
     pub base_encoding: str,
     pub first_char: u8,
     pub last_char: u8,
@@ -115,8 +149,30 @@ pub struct CMapInitSpec {
     pub notdef_range: CidRange,
 }
 
+@derive(Copy, Eq, Show)
+pub enum CjkBuiltinCmap {
+    Custom,
+    Rksj90msH,
+    Rksj90msV,
+    Rksj90mspH,
+    EucH,
+    EucV,
+    KscMsUhcH,
+    KscMsUhcHwH,
+    KscMsUhcHwV,
+    KscEucH,
+    KscEucV,
+    GbkEucH,
+    GbkEucV,
+    GbEucH,
+    GbEucV,
+    EtenB5H,
+    EtenB5V,
+}
+
 pub struct CMapEncoderAttr {
     pub is_utf8: bool,
+    pub builtin: CjkBuiltinCmap,
     pub byte_rule: CMapByteRule,
     pub unicode_map: Vec<u16>,
     pub cid_map: Vec<u16>,
@@ -2069,97 +2125,90 @@ pub fn glyph_name_to_unicode(glyph_name: str) -> u16 {
     0
 }
 
-priv fn find_builtin_encoding(encoding_name: str) -> Option<(BaseEncodings, Option<[u16; 224]>)> {
+pub fn basic_builtin_unicode(id: BasicEncId, code: u8) -> u16 {
+    if code < BASIC_ENCODER_FIRST_CHAR {
+        return 0
+    }
+    let idx = (code - BASIC_ENCODER_FIRST_CHAR).to_u64()
+    match id {
+        .Standard => UNICODE_MAP_STANDARD[idx],
+        .WinAnsi => UNICODE_MAP_WIN_ANSI[idx],
+        .MacRoman => UNICODE_MAP_MAC_ROMAN[idx],
+        .FontSpecific => UNICODE_MAP_FONT_SPECIFIC[idx],
+        .Iso8859_2 => UNICODE_MAP_ISO8859_2[idx],
+        .Iso8859_3 => UNICODE_MAP_ISO8859_3[idx],
+        .Iso8859_4 => UNICODE_MAP_ISO8859_4[idx],
+        .Iso8859_5 => UNICODE_MAP_ISO8859_5[idx],
+        .Iso8859_6 => UNICODE_MAP_ISO8859_6[idx],
+        .Iso8859_7 => UNICODE_MAP_ISO8859_7[idx],
+        .Iso8859_8 => UNICODE_MAP_ISO8859_8[idx],
+        .Iso8859_9 => UNICODE_MAP_ISO8859_9[idx],
+        .Iso8859_10 => UNICODE_MAP_ISO8859_10[idx],
+        .Iso8859_11 => UNICODE_MAP_ISO8859_11[idx],
+        .Iso8859_13 => UNICODE_MAP_ISO8859_13[idx],
+        .Iso8859_14 => UNICODE_MAP_ISO8859_14[idx],
+        .Iso8859_15 => UNICODE_MAP_ISO8859_15[idx],
+        .Iso8859_16 => UNICODE_MAP_ISO8859_16[idx],
+        .Cp1250 => UNICODE_MAP_CP1250[idx],
+        .Cp1251 => UNICODE_MAP_CP1251[idx],
+        .Cp1252 => UNICODE_MAP_CP1252[idx],
+        .Cp1253 => UNICODE_MAP_CP1253[idx],
+        .Cp1254 => UNICODE_MAP_CP1254[idx],
+        .Cp1255 => UNICODE_MAP_CP1255[idx],
+        .Cp1256 => UNICODE_MAP_CP1256[idx],
+        .Cp1257 => UNICODE_MAP_CP1257[idx],
+        .Cp1258 => UNICODE_MAP_CP1258[idx],
+        .Koi8R => UNICODE_MAP_KOI8_R[idx],
+        .Custom => 0,
+    }
+}
+
+priv fn find_builtin_encoding(encoding_name: str) -> Option<(BasicEncId, str, bool)> {
     match encoding_name {
-        "FontSpecific" => .Some((.FontSpecific, .None)),
-        "StandardEncoding" => .Some((.Standard, .None)),
-        "MacRomanEncoding" => .Some((.MacRoman, .None)),
-        "WinAnsiEncoding" => .Some((.WinAnsi, .None)),
-        "ISO8859-2" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_2))),
-        "ISO8859-3" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_3))),
-        "ISO8859-4" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_4))),
-        "ISO8859-5" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_5))),
-        "ISO8859-6" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_6))),
-        "ISO8859-7" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_7))),
-        "ISO8859-8" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_8))),
-        "ISO8859-9" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_9))),
-        "ISO8859-10" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_10))),
-        "ISO8859-11" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_11))),
-        "ISO8859-13" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_13))),
-        "ISO8859-14" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_14))),
-        "ISO8859-15" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_15))),
-        "ISO8859-16" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_16))),
-        "CP1250" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1250))),
-        "CP1251" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1251))),
-        "CP1252" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1252))),
-        "CP1253" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1253))),
-        "CP1254" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1254))),
-        "CP1255" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1255))),
-        "CP1256" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1256))),
-        "CP1257" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1257))),
-        "CP1258" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1258))),
-        "KOI8-R" => .Some((.WinAnsi, .Some(UNICODE_MAP_KOI8_R))),
+        "FontSpecific" => .Some((.FontSpecific, ENCODING_FONT_SPECIFIC, false)),
+        "StandardEncoding" => .Some((.Standard, ENCODING_STANDARD, false)),
+        "MacRomanEncoding" => .Some((.MacRoman, ENCODING_MAC_ROMAN, false)),
+        "WinAnsiEncoding" => .Some((.WinAnsi, ENCODING_WIN_ANSI, false)),
+        "ISO8859-2" => .Some((.Iso8859_2, ENCODING_WIN_ANSI, true)),
+        "ISO8859-3" => .Some((.Iso8859_3, ENCODING_WIN_ANSI, true)),
+        "ISO8859-4" => .Some((.Iso8859_4, ENCODING_WIN_ANSI, true)),
+        "ISO8859-5" => .Some((.Iso8859_5, ENCODING_WIN_ANSI, true)),
+        "ISO8859-6" => .Some((.Iso8859_6, ENCODING_WIN_ANSI, true)),
+        "ISO8859-7" => .Some((.Iso8859_7, ENCODING_WIN_ANSI, true)),
+        "ISO8859-8" => .Some((.Iso8859_8, ENCODING_WIN_ANSI, true)),
+        "ISO8859-9" => .Some((.Iso8859_9, ENCODING_WIN_ANSI, true)),
+        "ISO8859-10" => .Some((.Iso8859_10, ENCODING_WIN_ANSI, true)),
+        "ISO8859-11" => .Some((.Iso8859_11, ENCODING_WIN_ANSI, true)),
+        "ISO8859-13" => .Some((.Iso8859_13, ENCODING_WIN_ANSI, true)),
+        "ISO8859-14" => .Some((.Iso8859_14, ENCODING_WIN_ANSI, true)),
+        "ISO8859-15" => .Some((.Iso8859_15, ENCODING_WIN_ANSI, true)),
+        "ISO8859-16" => .Some((.Iso8859_16, ENCODING_WIN_ANSI, true)),
+        "CP1250" => .Some((.Cp1250, ENCODING_WIN_ANSI, true)),
+        "CP1251" => .Some((.Cp1251, ENCODING_WIN_ANSI, true)),
+        "CP1252" => .Some((.Cp1252, ENCODING_WIN_ANSI, true)),
+        "CP1253" => .Some((.Cp1253, ENCODING_WIN_ANSI, true)),
+        "CP1254" => .Some((.Cp1254, ENCODING_WIN_ANSI, true)),
+        "CP1255" => .Some((.Cp1255, ENCODING_WIN_ANSI, true)),
+        "CP1256" => .Some((.Cp1256, ENCODING_WIN_ANSI, true)),
+        "CP1257" => .Some((.Cp1257, ENCODING_WIN_ANSI, true)),
+        "CP1258" => .Some((.Cp1258, ENCODING_WIN_ANSI, true)),
+        "KOI8-R" => .Some((.Koi8R, ENCODING_WIN_ANSI, true)),
         _ => .None,
     }
 }
 
-priv fn copy_basic_map(mut dst: Vec<u16>, src_map: [u16; 224]) {
-    let base = BASIC_ENCODER_FIRST_CHAR.to_u64()
-    for i in 0..224u64 {
-        dst[base + i] = src_map[i]
-    }
-}
-
-priv fn override_basic_map(mut attr: BasicEncoderAttr, ovr: [u16; 224]) fails { Error } {
-    if attr.has_differences {
-        fail .InvalidOperation
-    }
-    let base = BASIC_ENCODER_FIRST_CHAR.to_u64()
-    for i in 0..224u64 {
-        let idx = base + i
-        if ovr[i] != attr.unicode_map[idx] {
-            attr.unicode_map[idx] = ovr[i]
-            attr.differences[idx] = 1
-        }
-    }
-    attr.has_differences = true
-}
-
 /// Creates a built-in single-byte `Encoder` (`HPDF_BasicEncoder_New`).
 pub fn Encoder.new_basic(encoding_name: str) -> Encoder fails { Error } {
-    let (base_enc, ovr_opt) = find_builtin_encoding(encoding_name) ?? fail .InvalidEncodingName
-
-    let unicode_map: Vec<u16> = Vec.filled(256, 0)
-    let differences: Vec<u8> = Vec.filled(256, 0)
-    let base_name = match base_enc {
-        .Standard => {
-            copy_basic_map(mut unicode_map, UNICODE_MAP_STANDARD)
-            ENCODING_STANDARD
-        }
-        .WinAnsi => {
-            copy_basic_map(mut unicode_map, UNICODE_MAP_WIN_ANSI)
-            ENCODING_WIN_ANSI
-        }
-        .MacRoman => {
-            copy_basic_map(mut unicode_map, UNICODE_MAP_MAC_ROMAN)
-            ENCODING_MAC_ROMAN
-        }
-        .FontSpecific => {
-            copy_basic_map(mut unicode_map, UNICODE_MAP_FONT_SPECIFIC)
-            ENCODING_FONT_SPECIFIC
-        }
-    }
+    let (enc_id, base_name, has_diffs) = find_builtin_encoding(encoding_name) ?? fail .InvalidEncodingName
 
     let attr = BasicEncoderAttr {
+        builtin_id: enc_id,
         base_encoding: base_name,
         first_char: BASIC_ENCODER_FIRST_CHAR,
         last_char: BASIC_ENCODER_LAST_CHAR,
-        unicode_map: move unicode_map,
-        has_differences: false,
-        differences: move differences,
-    }
-    if ovr_opt is .Some(ovr) {
-        override_basic_map(mut attr, ovr)?
+        unicode_map: Vec.new(),
+        has_differences: has_diffs,
+        differences: Vec.new(),
     }
 
     Encoder {
@@ -2201,6 +2250,7 @@ pub fn Encoder.init_cmap_attr(mut e: Encoder) fails { Error } {
     }
     e.cmap = .Some(CMapEncoderAttr {
         is_utf8: e.is_utf8,
+        builtin: .Custom,
         byte_rule: .CodeSpace,
         unicode_map: move unicode_map,
         cid_map: move cid_map,
@@ -2215,6 +2265,290 @@ pub fn Encoder.init_cmap_attr(mut e: Encoder) fails { Error } {
         uid_offset: -1,
         xuid: [0, 0, 0],
     })
+}
+
+/// Initializes a builtin CJK CMap `Encoder` backed by static `.rodata` tables.
+pub fn Encoder.init_cjk_builtin(
+    mut e: Encoder,
+    builtin: CjkBuiltinCmap,
+    byte_rule: CMapByteRule,
+    writing_mode: WritingMode,
+    registry: str,
+    ordering: str,
+    supplement: i32,
+    uid_offset: i32,
+    xuid: [u32; 3]
+) fails { Error } {
+    if e.cmap.is_some() {
+        fail .InvalidEncoder
+    }
+    e.cmap = .Some(CMapEncoderAttr {
+        is_utf8: e.is_utf8,
+        builtin: builtin,
+        byte_rule: byte_rule,
+        unicode_map: Vec.new(),
+        cid_map: Vec.new(),
+        jww_line_head: Vec.new(),
+        cmap_range: Vec.new(),
+        notdef_range: Vec.new(),
+        code_space_range: Vec.new(),
+        writing_mode: writing_mode,
+        registry: registry.clone(),
+        ordering: ordering.clone(),
+        supplement: supplement,
+        uid_offset: uid_offset,
+        xuid: xuid,
+    })
+    e.encoder_type = .DoubleByte
+}
+
+pub fn cmap_effective_len(ranges: [CidRange]) -> u64 {
+    let n = ranges.len()
+    if n > 0 && ranges[n - 1].from == 0xFFFF && ranges[n - 1].to == 0xFFFF {
+        n - 1
+    } else {
+        n
+    }
+}
+
+pub fn bsearch_cmap_ranges_opt(ranges: [CidRange], code: u16) -> Option<u16> {
+    let lo: u64 = 0
+    let hi = cmap_effective_len(ranges)
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let r = ranges[mid]
+        if code < r.from {
+            hi = mid
+        } else if code > r.to {
+            lo = mid + 1
+        } else {
+            return .Some((r.cid.to_u32() + (code.to_u32() - r.from.to_u32())).to_u16())
+        }
+    }
+    .None
+}
+
+pub fn bsearch_unicode_entries(entries: [UnicodeMapEntry], code: u16) -> u16 {
+    let n = entries.len()
+    if n == 0 {
+        return 0x25A1
+    }
+    let hi = if entries[n - 1].unicode == 0xFFFF { n - 1 } else { n }
+    let lo: u64 = 0
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let c = entries[mid].code
+        if code < c {
+            hi = mid
+        } else if code > c {
+            lo = mid + 1
+        } else {
+            return entries[mid].unicode
+        }
+    }
+    0x25A1
+}
+
+pub fn find_code_by_unicode(entries: [UnicodeMapEntry], unicode: u16) -> Option<u16> {
+    let best: Option<u16> = .None
+    let best_flat: u32 = 0x10000
+    for i in 0..entries.len() {
+        let ent = entries[i]
+        if ent.unicode == 0xFFFF {
+            break
+        }
+        if ent.unicode == unicode {
+            let l = (ent.code & 0x00FF).to_u32()
+            let h = ((ent.code >> 8) & 0x00FF).to_u32()
+            let flat = l * 256 + h
+            if flat < best_flat {
+                best_flat = flat
+                best = .Some(ent.code)
+            }
+        }
+    }
+    best
+}
+
+pub fn check_u16_list_nz(codes: [u16], code: u16) -> bool {
+    for i in 0..codes.len() {
+        let c = codes[i]
+        if c == 0 {
+            break
+        }
+        if c == code {
+            return true
+        }
+    }
+    false
+}
+
+pub fn cjk_builtin_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
+    match builtin {
+        .Rksj90msH | .Rksj90msV | .Rksj90mspH | .EucH | .EucV => jp_cjk_to_cid(builtin, code),
+        .KscMsUhcH | .KscMsUhcHwH | .KscMsUhcHwV | .KscEucH | .KscEucV => kr_cjk_to_cid(builtin, code),
+        .GbkEucH | .GbkEucV | .GbEucH | .GbEucV => cns_cjk_to_cid(builtin, code),
+        .EtenB5H | .EtenB5V => cnt_cjk_to_cid(builtin, code),
+        .Custom => 0,
+    }
+}
+
+pub fn cjk_builtin_to_unicode(builtin: CjkBuiltinCmap, code: u16) -> u16 {
+    match builtin {
+        .Rksj90msH | .Rksj90msV | .Rksj90mspH | .EucH | .EucV => jp_cjk_to_unicode(builtin, code),
+        .KscMsUhcH | .KscMsUhcHwH | .KscMsUhcHwV | .KscEucH | .KscEucV => kr_cjk_to_unicode(builtin, code),
+        .GbkEucH | .GbkEucV | .GbEucH | .GbEucV => cns_cjk_to_unicode(builtin, code),
+        .EtenB5H | .EtenB5V => cnt_cjk_to_unicode(builtin, code),
+        .Custom => 0,
+    }
+}
+
+pub fn cjk_builtin_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) -> Option<u16> {
+    match builtin {
+        .Rksj90msH | .Rksj90msV | .Rksj90mspH | .EucH | .EucV => jp_cjk_find_code_by_unicode(builtin, unicode),
+        .KscMsUhcH | .KscMsUhcHwH | .KscMsUhcHwV | .KscEucH | .KscEucV => kr_cjk_find_code_by_unicode(builtin, unicode),
+        .GbkEucH | .GbkEucV | .GbEucH | .GbEucV => cns_cjk_find_code_by_unicode(builtin, unicode),
+        .EtenB5H | .EtenB5V => cnt_cjk_find_code_by_unicode(builtin, unicode),
+        .Custom => .None,
+    }
+}
+
+pub fn cjk_builtin_check_jww(builtin: CjkBuiltinCmap, code: u16) -> bool {
+    match builtin {
+        .Rksj90msH | .Rksj90msV | .Rksj90mspH | .EucH | .EucV => jp_cjk_check_jww(builtin, code),
+        _ => false,
+    }
+}
+
+pub fn cjk_builtin_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
+    match builtin {
+        .Rksj90msH | .Rksj90msV | .Rksj90mspH | .EucH | .EucV => jp_cjk_write_cmap_sections(builtin, mut s),
+        .KscMsUhcH | .KscMsUhcHwH | .KscMsUhcHwV | .KscEucH | .KscEucV => kr_cjk_write_cmap_sections(builtin, mut s),
+        .GbkEucH | .GbkEucV | .GbEucH | .GbEucV => cns_cjk_write_cmap_sections(builtin, mut s),
+        .EtenB5H | .EtenB5V => cnt_cjk_write_cmap_sections(builtin, mut s),
+        .Custom => {}
+    }
+}
+
+pub fn cjk_builtin_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp_map: Vec<u16>) -> u32 {
+    match builtin {
+        .Rksj90msH | .Rksj90msV | .Rksj90mspH | .EucH | .EucV => jp_cjk_fill_cid_to_gid(builtin, fontdef, mut tmp_map),
+        .KscMsUhcH | .KscMsUhcHwH | .KscMsUhcHwV | .KscEucH | .KscEucV => kr_cjk_fill_cid_to_gid(builtin, fontdef, mut tmp_map),
+        .GbkEucH | .GbkEucV | .GbEucH | .GbEucV => cns_cjk_fill_cid_to_gid(builtin, fontdef, mut tmp_map),
+        .EtenB5H | .EtenB5V => cnt_cjk_fill_cid_to_gid(builtin, fontdef, mut tmp_map),
+        .Custom => 0,
+    }
+}
+
+/// Materializes a builtin CJK CMap into the classic dense maps/ranges so that
+/// runtime customization (`add_cmap`, `set_unicode_array`, etc.) keeps working.
+pub fn materialize_builtin_cmap(
+    mut cm: CMapEncoderAttr,
+    csr: [CidRange],
+    notdef: [CidRange],
+    cmap_h: [CidRange],
+    cmap_v: [CidRange],
+    unicodes: [UnicodeMapEntry],
+    jww: [u16]
+) {
+    if !cm.is_utf8 {
+        if cm.unicode_map.is_empty() {
+            cm.unicode_map = Vec.filled(65536, 0x25A1)
+        }
+        for i in 0..unicodes.len() {
+            let ent = unicodes[i]
+            if ent.unicode == 0xFFFF {
+                break
+            }
+            cm.unicode_map[cmap_flat_index(ent.code)] = ent.unicode
+        }
+        if cm.cid_map.is_empty() {
+            cm.cid_map = Vec.filled(65536, 0)
+        }
+    }
+    for i in 0..cmap_h.len() {
+        let r = cmap_h[i]
+        if r.from == 0xFFFF && r.to == 0xFFFF {
+            break
+        }
+        if !cm.is_utf8 && cm.cid_map.len() == 65536 {
+            let code = r.from.to_u32()
+            let cid = r.cid.to_u32()
+            while code <= r.to.to_u32() {
+                cm.cid_map[cmap_flat_index(code.to_u16())] = cid.to_u16()
+                code += 1
+                cid += 1
+            }
+        }
+        cm.cmap_range.push(r)
+    }
+    for i in 0..cmap_v.len() {
+        let r = cmap_v[i]
+        if r.from == 0xFFFF && r.to == 0xFFFF {
+            break
+        }
+        if !cm.is_utf8 && cm.cid_map.len() == 65536 {
+            let code = r.from.to_u32()
+            let cid = r.cid.to_u32()
+            while code <= r.to.to_u32() {
+                cm.cid_map[cmap_flat_index(code.to_u16())] = cid.to_u16()
+                code += 1
+                cid += 1
+            }
+        }
+        cm.cmap_range.push(r)
+    }
+    for i in 0..csr.len() {
+        cm.code_space_range.push(csr[i])
+    }
+    for i in 0..notdef.len() {
+        cm.notdef_range.push(notdef[i])
+    }
+    for i in 0..jww.len() {
+        let c = jww[i]
+        if c == 0 {
+            break
+        }
+        let found = for j in 0..cm.jww_line_head.len() {
+            if cm.jww_line_head[j] == c {
+                break true
+            }
+        } else {
+            false
+        }
+        if !found {
+            cm.jww_line_head.push(c)
+        }
+    }
+}
+
+/// Converts a builtin static-table CMap encoder into a mutable custom CMap.
+pub fn Encoder.materialize_cjk_builtin(mut e: Encoder) {
+    let taken = std.mem.replace(mut e.cmap, .None)
+    match move taken {
+        .Some(cm) => {
+            let b = cm.builtin
+            if b != .Custom {
+                match b {
+                    .Rksj90msH | .Rksj90msV | .Rksj90mspH | .EucH | .EucV => jp_cjk_materialize(b, mut cm),
+                    .KscMsUhcH | .KscMsUhcHwH | .KscMsUhcHwV | .KscEucH | .KscEucV => kr_cjk_materialize(b, mut cm),
+                    .GbkEucH | .GbkEucV | .GbEucH | .GbEucV => cns_cjk_materialize(b, mut cm),
+                    .EtenB5H | .EtenB5V => cnt_cjk_materialize(b, mut cm),
+                    .Custom => {}
+                }
+                cm.builtin = .Custom
+            }
+            e.cmap = .Some(move cm)
+        }
+        .None => {}
+    }
+}
+
+priv fn Encoder.prepare_custom_cmap(mut e: Encoder) {
+    let needs = if e.cmap is .Some(cm) { cm.builtin != .Custom } else { false }
+    if needs {
+        e.materialize_cjk_builtin()
+    }
 }
 
 /// Initializes a CJK CMap `Encoder` with horizontal/vertical CID ranges, code space
@@ -2362,58 +2696,70 @@ pub fn Encoder.byte_type_step(e: Encoder, text: [u8], mut state: ParseTextRec) -
     state.byte_type
 }
 
+pub fn cmap_byte_rule_is_lead(rule: CMapByteRule, b: u8) -> bool {
+    match rule {
+        .Rksj => rksj_is_lead_byte(b),
+        .EucJp => euc_jp_is_lead_byte(b),
+        .KscUhc => ksc_ms_uhc_is_lead_byte(b),
+        .KscEuc => ksc_euc_is_lead_byte(b),
+        .GbkEuc => gbk_euc_is_lead_byte(b),
+        .GbEuc => gb_euc_is_lead_byte(b),
+        .EtenB5 => eten_b5_is_lead_byte(b),
+        .CodeSpace => false,
+    }
+}
+
+pub fn cmap_byte_rule_is_trail(rule: CMapByteRule, b: u8) -> bool {
+    match rule {
+        .Rksj => rksj_is_trail_byte(b),
+        .EucJp => euc_jp_is_trail_byte(b),
+        .KscUhc => ksc_ms_uhc_is_trail_byte(b),
+        .KscEuc => ksc_euc_is_trail_byte(b),
+        .GbkEuc => gbk_euc_is_trail_byte(b),
+        .GbEuc => gb_euc_is_trail_byte(b),
+        .EtenB5 => eten_b5_is_trail_byte(b),
+        .CodeSpace => false,
+    }
+}
+
 priv fn Encoder.cmap_is_lead_byte(e: Encoder, b: u8) -> bool {
     if e.cmap is .Some(cm) {
-        match cm.byte_rule {
-            .Rksj => return rksj_is_lead_byte(b),
-            .EucJp => return euc_jp_is_lead_byte(b),
-            .KscUhc => return ksc_ms_uhc_is_lead_byte(b),
-            .KscEuc => return ksc_euc_is_lead_byte(b),
-            .GbkEuc => return gbk_euc_is_lead_byte(b),
-            .GbEuc => return gb_euc_is_lead_byte(b),
-            .EtenB5 => return eten_b5_is_lead_byte(b),
-            .CodeSpace => {
-                let bv = b.to_u16()
-                for i in 0..cm.code_space_range.len() {
-                    let r = cm.code_space_range[i]
-                    if r.to > 0x00FF {
-                        let lo = r.from >> 8
-                        let hi = r.to >> 8
-                        if bv >= lo && bv <= hi {
-                            return true
-                        }
+        if cm.byte_rule == .CodeSpace {
+            let bv = b.to_u16()
+            for i in 0..cm.code_space_range.len() {
+                let r = cm.code_space_range[i]
+                if r.to > 0x00FF {
+                    let lo = r.from >> 8
+                    let hi = r.to >> 8
+                    if bv >= lo && bv <= hi {
+                        return true
                     }
                 }
             }
+            return false
         }
+        return cmap_byte_rule_is_lead(cm.byte_rule, b)
     }
     false
 }
 
 priv fn Encoder.cmap_is_trail_byte(e: Encoder, b: u8) -> bool {
     if e.cmap is .Some(cm) {
-        match cm.byte_rule {
-            .Rksj => return rksj_is_trail_byte(b),
-            .EucJp => return euc_jp_is_trail_byte(b),
-            .KscUhc => return ksc_ms_uhc_is_trail_byte(b),
-            .KscEuc => return ksc_euc_is_trail_byte(b),
-            .GbkEuc => return gbk_euc_is_trail_byte(b),
-            .GbEuc => return gb_euc_is_trail_byte(b),
-            .EtenB5 => return eten_b5_is_trail_byte(b),
-            .CodeSpace => {
-                let bv = b.to_u16()
-                for i in 0..cm.code_space_range.len() {
-                    let r = cm.code_space_range[i]
-                    if r.to > 0x00FF {
-                        let lo = r.from & 0x00FF
-                        let hi = r.to & 0x00FF
-                        if bv >= lo && bv <= hi {
-                            return true
-                        }
+        if cm.byte_rule == .CodeSpace {
+            let bv = b.to_u16()
+            for i in 0..cm.code_space_range.len() {
+                let r = cm.code_space_range[i]
+                if r.to > 0x00FF {
+                    let lo = r.from & 0x00FF
+                    let hi = r.to & 0x00FF
+                    if bv >= lo && bv <= hi {
+                        return true
                     }
                 }
             }
+            return false
         }
+        return cmap_byte_rule_is_trail(cm.byte_rule, b)
     }
     false
 }
@@ -2456,9 +2802,18 @@ pub fn Encoder.to_unicode(e: Encoder, code: u16) -> u16 {
         if code > 255 {
             return 0
         }
-        return b.unicode_map[code.to_u64()]
+        if b.builtin_id != .Custom {
+            return basic_builtin_unicode(b.builtin_id, code.to_u8())
+        }
+        if code.to_u64() < b.unicode_map.len() {
+            return b.unicode_map[code.to_u64()]
+        }
+        return 0
     }
     if e.cmap is .Some(cm) {
+        if cm.builtin != .Custom {
+            return cjk_builtin_to_unicode(cm.builtin, code)
+        }
         let idx = cmap_flat_index(code)
         if idx < cm.unicode_map.len() {
             return cm.unicode_map[idx]
@@ -2485,6 +2840,9 @@ pub fn Encoder.get_unicode(e: Encoder, code: u16) -> u16 {
 /// Maps a 1- or 2-byte code to a CID (`HPDF_CMapEncoder_ToCID`).
 pub fn Encoder.to_cid(e: Encoder, code: u16) -> u16 {
     if e.cmap is .Some(cm) {
+        if cm.builtin != .Custom {
+            return cjk_builtin_to_cid(cm.builtin, code)
+        }
         let idx = cmap_flat_index(code)
         if idx < cm.cid_map.len() {
             return cm.cid_map[idx]
@@ -2543,7 +2901,12 @@ pub fn Encoder.encode_pdf_string_text(e: Encoder, text: str) -> Vec<u8> {
                 let lo = basic.first_char.to_u64()
                 let hi = basic.last_char.to_u64()
                 let code: u8 = for i in lo..=hi {
-                    if basic.unicode_map[i].to_u32() == cp {
+                    let u = if basic.builtin_id != .Custom {
+                        basic_builtin_unicode(basic.builtin_id, i.to_u8())
+                    } else {
+                        basic.unicode_map[i]
+                    }
+                    if u.to_u32() == cp {
                         break i.to_u8()
                     }
                 } else {
@@ -2555,11 +2918,12 @@ pub fn Encoder.encode_pdf_string_text(e: Encoder, text: str) -> Vec<u8> {
             return e.encode_pdf_string(mapped.view_of())
         }
     }
-    let raw = std.bytes.of_str(text)
-    e.encode_pdf_string(raw.view_of())
+    let raw: [u8] = text
+    e.encode_pdf_string(raw)
 }
 
 pub fn Encoder.add_cmap(mut e: Encoder, ranges: [CidRange]) fails { Error } {
+    e.prepare_custom_cmap()
     let taken = std.mem.replace(mut e.cmap, .None)
     match move taken {
         .Some(cm) => {
@@ -2587,6 +2951,7 @@ pub fn Encoder.add_cmap(mut e: Encoder, ranges: [CidRange]) fails { Error } {
 }
 
 pub fn Encoder.add_notdef_range(mut e: Encoder, range: CidRange) fails { Error } {
+    e.prepare_custom_cmap()
     let taken = std.mem.replace(mut e.cmap, .None)
     match move taken {
         .Some(cm) => {
@@ -2598,6 +2963,7 @@ pub fn Encoder.add_notdef_range(mut e: Encoder, range: CidRange) fails { Error }
 }
 
 pub fn Encoder.add_code_space_range(mut e: Encoder, range: CidRange) fails { Error } {
+    e.prepare_custom_cmap()
     let taken = std.mem.replace(mut e.cmap, .None)
     match move taken {
         .Some(cm) => {
@@ -2609,6 +2975,7 @@ pub fn Encoder.add_code_space_range(mut e: Encoder, range: CidRange) fails { Err
 }
 
 pub fn Encoder.set_unicode_array(mut e: Encoder, entries: [UnicodeMapEntry]) fails { Error } {
+    e.prepare_custom_cmap()
     let taken = std.mem.replace(mut e.cmap, .None)
     match move taken {
         .Some(cm) => {
@@ -2629,6 +2996,7 @@ pub fn Encoder.set_unicode_array(mut e: Encoder, entries: [UnicodeMapEntry]) fai
 }
 
 pub fn Encoder.add_jww_line_head(mut e: Encoder, codes: [u16]) fails { Error } {
+    e.prepare_custom_cmap()
     let taken = std.mem.replace(mut e.cmap, .None)
     match move taken {
         .Some(cm) => {
@@ -2663,6 +3031,9 @@ pub fn Encoder.check_jww_line_head(e: Encoder, code: u16) -> bool {
         return false
     }
     if e.cmap is .Some(cm) {
+        if cm.builtin != .Custom {
+            return cjk_builtin_check_jww(cm.builtin, code)
+        }
         for j in 0..cm.jww_line_head.len() {
             if cm.jww_line_head[j] == code {
                 return true
@@ -2672,15 +3043,27 @@ pub fn Encoder.check_jww_line_head(e: Encoder, code: u16) -> bool {
     false
 }
 
+priv fn basic_attr_unicode_and_diff(b: BasicEncoderAttr, code: u8) -> (u16, bool) {
+    if b.builtin_id != .Custom {
+        let u = basic_builtin_unicode(b.builtin_id, code)
+        if code < BASIC_ENCODER_FIRST_CHAR {
+            return (0, false)
+        }
+        let idx = (code - BASIC_ENCODER_FIRST_CHAR).to_u64()
+        return (u, u != UNICODE_MAP_WIN_ANSI[idx])
+    }
+    let idx = code.to_u64()
+    let u = if idx < b.unicode_map.len() { b.unicode_map[idx] } else { 0 }
+    let is_diff = idx < b.differences.len() && b.differences[idx] == 1
+    (u, is_diff)
+}
+
 /// Applies `/Encoding` entry onto a font `PdfDict` (`HPDF_BasicEncoder_Write` equivalent).
 pub fn Encoder.write_to_dict(e: Encoder, mut font_dict: PdfDict) fails { Error } {
     if e.encoder_type != .SingleByte {
         return
     }
-    let b = match e.basic {
-        .Some(v) => v,
-        .None => return,
-    }
+    let .Some(b) = e.basic else { return }
     if b.base_encoding == ENCODING_FONT_SPECIFIC {
         return
     }
@@ -2693,9 +3076,10 @@ pub fn Encoder.write_to_dict(e: Encoder, mut font_dict: PdfDict) fails { Error }
     enc_dict.add_name("BaseEncoding", b.base_encoding)?
     let diffs = PdfArray.new()
     for i in b.first_char.to_u64()..=b.last_char.to_u64() {
-        if b.differences[i] == 1 {
+        let (u, is_diff) = basic_attr_unicode_and_diff(b, i.to_u8())
+        if is_diff {
             diffs.add_number(i.to_i32())?
-            let gname = unicode_to_glyph_name(b.unicode_map[i])
+            let gname = unicode_to_glyph_name(u)
             diffs.add_name(gname)?
         }
     }
@@ -2708,10 +3092,7 @@ pub fn Encoder.write(e: Encoder, mut out: MemStream) {
     if e.encoder_type != .SingleByte {
         return
     }
-    let b = match e.basic {
-        .Some(v) => v,
-        .None => return,
-    }
+    let .Some(b) = e.basic else { return }
     if b.base_encoding == ENCODING_FONT_SPECIFIC {
         return
     }
@@ -2727,10 +3108,11 @@ pub fn Encoder.write(e: Encoder, mut out: MemStream) {
     if b.has_differences {
         out.write_str("/Differences [")
         for i in b.first_char.to_u64()..=b.last_char.to_u64() {
-            if b.differences[i] == 1 {
+            let (u, is_diff) = basic_attr_unicode_and_diff(b, i.to_u8())
+            if is_diff {
                 out.write_uint(i.to_u32())
                 out.write_byte(0x20)
-                out.write_escape_name(unicode_to_glyph_name(b.unicode_map[i]))
+                out.write_escape_name(unicode_to_glyph_name(u))
                 out.write_byte(0x20)
             }
         }
@@ -2852,4 +3234,33 @@ test "encoder all 28 builtin encodings and cmap helpers" {
     assert cm.get_byte_type(db, 0) == .Lead
     assert cm.get_byte_type(db, 1) == .Trail
     assert cm.get_byte_type(db, 2) == .Single
+
+    // Runtime customization of a builtin CJK encoder must materialize the
+    // static tables into the mutable custom representation first.
+    let jp = Encoder.new_cmap("90ms-RKSJ-H", false)
+    jp.ensure_initialized()?
+    let base_cid = jp.to_cid(0x8140)
+    let base_uni = jp.to_unicode(0x8140)
+    assert base_cid != 0 && base_uni != 0
+    assert jp.check_jww_line_head(0x8142)
+    let extra_ranges: [CidRange; 2] = [
+        CidRange { from: 0x1234, to: 0x1234, cid: 999 },
+        CidRange { from: 0xFFFF, to: 0xFFFF, cid: 0 },
+    ]
+    jp.add_cmap(extra_ranges)?
+    assert jp.to_cid(0x1234) == 999
+    assert jp.to_cid(0x8140) == base_cid
+    assert jp.to_unicode(0x8140) == base_uni
+    let extra_unicode: [UnicodeMapEntry; 2] = [
+        UnicodeMapEntry { code: 0x1234, unicode: 0x5678 },
+        UnicodeMapEntry { code: 0xFFFF, unicode: 0xFFFF },
+    ]
+    jp.set_unicode_array(extra_unicode)?
+    assert jp.to_unicode(0x1234) == 0x5678
+    let extra_jww: [u16; 2] = [0x3456, 0]
+    jp.add_jww_line_head(extra_jww)?
+    assert jp.check_jww_line_head(0x3456)
+    assert jp.check_jww_line_head(0x8142)
+    let cmap_dict = build_cmap_dict(jp, STREAM_FILTER_NONE)?
+    assert cmap_dict.stream.is_some()
 }

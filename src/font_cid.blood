@@ -20,12 +20,124 @@ priv fn cid_range_to_hex_into(mut out: std.bytes.Bytes, from: u16, to: u16) {
     uint16_to_hex_into(mut out, to, width)
 }
 
+pub fn write_cmap_sections_from_slices(
+    csr: [CidRange],
+    notdef: [CidRange],
+    cmap_h: [CidRange],
+    cmap_v: [CidRange],
+    mut s: MemStream
+) {
+    s.write_uint(csr.len().to_u32())
+    s.write_str(" begincodespacerange\r\n")
+    for i in 0..csr.len() {
+        let r = csr[i]
+        cid_range_to_hex_into(mut s.buf, r.from, r.to)
+        s.write_str("\r\n")
+    }
+    s.write_str("endcodespacerange\r\n\r\n")
+
+    s.write_uint(notdef.len().to_u32())
+    s.write_str(" beginnotdefrange\r\n")
+    for i in 0..notdef.len() {
+        let r = notdef[i]
+        cid_range_to_hex_into(mut s.buf, r.from, r.to)
+        s.write_byte(0x20)
+        s.write_uint(r.cid.to_u32())
+        s.write_str("\r\n")
+    }
+    s.write_str("endnotdefrange\r\n\r\n")
+
+    let hlen = cmap_effective_len(cmap_h)
+    let vlen = cmap_effective_len(cmap_v)
+    let total = hlen + vlen
+    let phase = total / 100
+    let odd = total % 100
+    let first_hdr = if phase > 0 { 100 } else { odd }
+    s.write_uint(first_hdr.to_u32())
+    s.write_str(" begincidrange\r\n")
+    for i in 0..total {
+        let r = if i < hlen { cmap_h[i] } else { cmap_v[i - hlen] }
+        cid_range_to_hex_into(mut s.buf, r.from, r.to)
+        s.write_byte(0x20)
+        s.write_uint(r.cid.to_u32())
+        s.write_str("\r\n")
+        if (i + 1) % 100 == 0 {
+            phase -= 1
+            let next_cnt = if phase > 0 { 100 } else { odd }
+            s.write_str("endcidrange\r\n\r\n")
+            s.write_uint(next_cnt.to_u32())
+            s.write_str(" begincidrange\r\n")
+        }
+    }
+    if odd > 0 {
+        s.write_str("endcidrange\r\n")
+    }
+}
+
+pub fn fill_cid_to_gid_from_slices(
+    cmap_h: [CidRange],
+    cmap_v: [CidRange],
+    unicodes: [UnicodeMapEntry],
+    fontdef: FontDef,
+    mut tmp_map: Vec<u16>
+) -> u32 {
+    let max_cid: u32 = 0
+    // libharu iterates the flat [low_byte * 256 + high_byte] map so the last
+    // code in that order wins when several codes share a CID.
+    let best_flat: Vec<u32> = Vec.filled(65536, std.u32.MAX)
+    let hlen = cmap_effective_len(cmap_h)
+    let vlen = cmap_effective_len(cmap_v)
+    for i in 0..hlen {
+        let r = cmap_h[i]
+        for code in r.from.to_u32()..=r.to.to_u32() {
+            let cid = if vlen > 0 {
+                match bsearch_cmap_ranges_opt(cmap_v, code.to_u16()) {
+                    .Some(vc) => vc,
+                    .None => (r.cid.to_u32() + (code - r.from.to_u32())).to_u16(),
+                }
+            } else {
+                (r.cid.to_u32() + (code - r.from.to_u32())).to_u16()
+            }
+            if cid != 0 {
+                let flat = (code & 0xFF) * 256 + ((code >> 8) & 0xFF)
+                let cidx = cid.to_u64()
+                if flat < best_flat[cidx] {
+                    best_flat[cidx] = flat
+                    let u = bsearch_unicode_entries(unicodes, code.to_u16())
+                    tmp_map[cidx] = fontdef.tt_get_glyph_id(u)
+                }
+                if max_cid < cid.to_u32() {
+                    max_cid = cid.to_u32()
+                }
+            }
+        }
+    }
+    for i in 0..vlen {
+        let r = cmap_v[i]
+        for code in r.from.to_u32()..=r.to.to_u32() {
+            if bsearch_cmap_ranges_opt(cmap_h, code.to_u16()).is_none() {
+                let cid = (r.cid.to_u32() + (code - r.from.to_u32())).to_u16()
+                if cid != 0 {
+                    let flat = (code & 0xFF) * 256 + ((code >> 8) & 0xFF)
+                    let cidx = cid.to_u64()
+                    if flat < best_flat[cidx] {
+                        best_flat[cidx] = flat
+                        let u = bsearch_unicode_entries(unicodes, code.to_u16())
+                        tmp_map[cidx] = fontdef.tt_get_glyph_id(u)
+                    }
+                    if max_cid < cid.to_u32() {
+                        max_cid = cid.to_u32()
+                    }
+                }
+            }
+        }
+    }
+    max_cid
+}
+
 /// Builds a PDF `/CMap` stream object from `encoder` (`CreateCMap` in `hpdf_font_cid.c`).
 pub fn build_cmap_dict(encoder: Encoder, filter: u32) -> PdfDict fails { Error } {
-    let cm = match encoder.cmap {
-        .Some(v) => v,
-        .None => fail .InvalidEncoder,
-    }
+    let .Some(cm) = encoder.cmap else { fail .InvalidEncoder }
     let cmap = PdfDict.new_stream()
     cmap.filter = filter
     cmap.add_name("Type", "CMap")?
@@ -66,48 +178,16 @@ pub fn build_cmap_dict(encoder: Encoder, filter: u32) -> PdfDict fails { Error }
     s.write_str("/XUID [${cm.xuid[0]} ${cm.xuid[1]} ${cm.xuid[2]}] def\r\n\r\n")
     s.write_str("/WMode ${wmode_num} def\r\n\r\n")
 
-    s.write_uint(cm.code_space_range.len().to_u32())
-    s.write_str(" begincodespacerange\r\n")
-    for i in 0..cm.code_space_range.len() {
-        let r = cm.code_space_range[i]
-        cid_range_to_hex_into(mut s.buf, r.from, r.to)
-        s.write_str("\r\n")
-    }
-    s.write_str("endcodespacerange\r\n\r\n")
-
-    s.write_uint(cm.notdef_range.len().to_u32())
-    s.write_str(" beginnotdefrange\r\n")
-    for i in 0..cm.notdef_range.len() {
-        let r = cm.notdef_range[i]
-        cid_range_to_hex_into(mut s.buf, r.from, r.to)
-        s.write_byte(0x20)
-        s.write_uint(r.cid.to_u32())
-        s.write_str("\r\n")
-    }
-    s.write_str("endnotdefrange\r\n\r\n")
-
-    let total = cm.cmap_range.len()
-    let phase = total / 100
-    let odd = total % 100
-    let first_hdr = if phase > 0 { 100 } else { odd }
-    s.write_uint(first_hdr.to_u32())
-    s.write_str(" begincidrange\r\n")
-    for i in 0..total {
-        let r = cm.cmap_range[i]
-        cid_range_to_hex_into(mut s.buf, r.from, r.to)
-        s.write_byte(0x20)
-        s.write_uint(r.cid.to_u32())
-        s.write_str("\r\n")
-        if (i + 1) % 100 == 0 {
-            phase -= 1
-            let next_cnt = if phase > 0 { 100 } else { odd }
-            s.write_str("endcidrange\r\n\r\n")
-            s.write_uint(next_cnt.to_u32())
-            s.write_str(" begincidrange\r\n")
-        }
-    }
-    if odd > 0 {
-        s.write_str("endcidrange\r\n")
+    if cm.builtin != .Custom {
+        cjk_builtin_write_cmap_sections(cm.builtin, mut s)
+    } else {
+        write_cmap_sections_from_slices(
+            cm.code_space_range.view_of(),
+            cm.notdef_range.view_of(),
+            cm.cmap_range.view_of(),
+            [],
+            mut s
+        )
     }
     s.write_str("endcmap\r\n")
     s.write_str("CMapName currentdict /CMap defineresource pop\r\n")
@@ -320,10 +400,7 @@ priv fn build_cid_system_info(cm: CMapEncoderAttr) -> PdfDict fails { Error } {
 /// and FontDescriptor into `xref`.
 pub fn Font.type0_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xref) fails { Error } {
     let desc_ref = f.descendant_ref ?? fail .InvalidFont
-    let cm = match f.encoder.cmap {
-        .Some(v) => v,
-        .None => fail .InvalidEncoder,
-    }
+    let .Some(cm) = f.encoder.cmap else { fail .InvalidEncoder }
 
     if f.cmap_stream_ref is .Some(cref) {
         let cmap_dict = build_cmap_dict(f.encoder, f.filter)?
@@ -343,10 +420,7 @@ pub fn Font.type0_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xre
     cid_dict.add_name("BaseFont", base_font)?
 
     if fontdef.def_type == .Cid {
-        let c_attr = match fontdef.cid {
-            .Some(v) => v,
-            .None => fail .InvalidFontdefData,
-        }
+        let .Some(c_attr) = fontdef.cid else { fail .InvalidFontdefData }
         cid_dict.add_name("Subtype", "CIDFontType0")?
         cid_dict.add_number("DW", c_attr.dw.to_i32())?
 
@@ -356,24 +430,10 @@ pub fn Font.type0_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xre
         cid_dict.add("DW2", .Array(move dw2))?
 
         let w_arr = PdfArray.new()
-        let has_sub = false
-        let sub_arr = PdfArray.new()
-        let save_cid: u16 = 0
-        for i in 0..c_attr.widths.len() {
-            let cw = c_attr.widths[i]
-            if !has_sub || cw.cid != save_cid + 1 {
-                if has_sub {
-                    w_arr.add(.Array(move sub_arr))?
-                    sub_arr = PdfArray.new()
-                }
-                w_arr.add_number(cw.cid.to_i32())?
-                has_sub = true
-            }
-            sub_arr.add_number(cw.width.to_i32())?
-            save_cid = cw.cid
-        }
-        if has_sub {
-            w_arr.add(.Array(move sub_arr))?
+        if c_attr.builtin != .Custom {
+            cid_builtin_write_w(c_attr.builtin, mut w_arr)?
+        } else {
+            cid_write_w_from_slice(c_attr.widths.view_of(), mut w_arr)?
         }
         cid_dict.add("W", .Array(move w_arr))?
     } else {
@@ -390,16 +450,20 @@ pub fn Font.type0_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xre
         let tmp_map: Vec<u16> = Vec.filled(65536, 0)
         let max_cid: u32 = 0
         if !f.encoder.is_utf8 {
-            for i in 0..256u32 {
-                for j in 0..256u32 {
-                    let flat = (i * 256 + j).to_u64()
-                    let cid = if flat < cm.cid_map.len() { cm.cid_map[flat] } else { 0 }
-                    if cid != 0 {
-                        let u = if flat < cm.unicode_map.len() { cm.unicode_map[flat] } else { 0 }
-                        let gid = fontdef.tt_get_glyph_id(u)
-                        tmp_map[cid.to_u64()] = gid
-                        if max_cid < cid.to_u32() {
-                            max_cid = cid.to_u32()
+            if cm.builtin != .Custom {
+                max_cid = cjk_builtin_fill_cid_to_gid(cm.builtin, fontdef, mut tmp_map)
+            } else {
+                for i in 0..256u32 {
+                    for j in 0..256u32 {
+                        let flat = (i * 256 + j).to_u64()
+                        let cid = if flat < cm.cid_map.len() { cm.cid_map[flat] } else { 0 }
+                        if cid != 0 {
+                            let u = if flat < cm.unicode_map.len() { cm.unicode_map[flat] } else { 0 }
+                            let gid = fontdef.tt_get_glyph_id(u)
+                            tmp_map[cid.to_u64()] = gid
+                            if max_cid < cid.to_u32() {
+                                max_cid = cid.to_u32()
+                            }
                         }
                     }
                 }
