@@ -1,0 +1,116 @@
+namespace bpdf
+
+// Extended graphics state (`/ExtGState`) ported from `src/hpdf_ext_gstate.c` and
+// `include/hpdf_ext_gstate.h`.
+
+fn blend_mode_name(bmode: BlendMode) -> str {
+    match bmode {
+        .Normal => "Normal",
+        .Multiply => "Multiply",
+        .Screen => "Screen",
+        .Overlay => "Overlay",
+        .Darken => "Darken",
+        .Lighten => "Lighten",
+        .ColorDodge => "ColorDodge",
+        .ColorBurn => "ColorBurn",
+        .HardLight => "HardLight",
+        .SoftLight => "SoftLight",
+        .Difference => "Difference",
+        .Exclusion => "Exclusion",
+    }
+}
+
+/// PDF `/ExtGState` dictionary controlling stroke/fill alpha and blend mode.
+/// Becomes read-only once bound to a page via `gs`.
+pub struct ExtGState {
+    pub self_ref: ObjRef,
+    pub dict: PdfDict,
+    pub read_only: bool,
+}
+
+/// Creates a new `/ExtGState` dictionary bound to `self_ref`.
+pub fn ExtGState.new(self_ref: ObjRef) -> ExtGState fails { Error } {
+    let dict = PdfDict.new()
+    dict.add_name("Type", "ExtGState")?
+    ExtGState {
+        self_ref: self_ref,
+        dict: move dict,
+        read_only: false,
+    }
+}
+
+/// Validates that the dictionary represents an `/ExtGState`.
+pub fn ExtGState.validate(eg: ExtGState) -> bool {
+    if eg.dict.get_view("Type") is .Some(v) {
+        if v is .Name(s) {
+            return s == "ExtGState"
+        }
+    }
+    false
+}
+
+fn check_mutable(eg: ExtGState) fails { Error } {
+    if !eg.validate() {
+        fail .InvalidObject
+    }
+    if eg.read_only {
+        fail .ExtGstateReadOnly
+    }
+}
+
+/// Marks this extended graphics state as read-only (after binding via `gs`).
+pub fn ExtGState.mark_read_only(mut eg: ExtGState) {
+    eg.read_only = true
+}
+
+/// Sets stroking alpha (`CA`) in `[0.0, 1.0]`.
+pub fn ExtGState.set_alpha_stroke(mut eg: ExtGState, value: f32) fails { Error } {
+    check_mutable(eg)?
+    if value < 0.0 || value > 1.0 {
+        fail .ExtGstateOutOfRange
+    }
+    eg.dict.add_real("CA", value)?
+}
+
+/// Sets non-stroking (fill) alpha (`ca`) in `[0.0, 1.0]`.
+pub fn ExtGState.set_alpha_fill(mut eg: ExtGState, value: f32) fails { Error } {
+    check_mutable(eg)?
+    if value < 0.0 || value > 1.0 {
+        fail .ExtGstateOutOfRange
+    }
+    eg.dict.add_real("ca", value)?
+}
+
+/// Sets the PDF blend mode (`BM`).
+pub fn ExtGState.set_blend_mode(mut eg: ExtGState, bmode: BlendMode) fails { Error } {
+    check_mutable(eg)?
+    eg.dict.add_name("BM", blend_mode_name(bmode))?
+}
+
+/// Registers the `/ExtGState` dictionary into `xref` at `eg.self_ref`.
+pub fn ExtGState.write_to_xref(eg: ExtGState, mut xref: Xref) fails { Error } {
+    xref.set_obj(eg.self_ref, .Dict(eg.dict.clone()))?
+}
+
+test "ext_gstate alpha, blend mode, read-only and serialization" {
+    let eg = ExtGState.new(ObjRef.new(6, 0))?
+    assert eg.validate()
+    eg.set_alpha_stroke(0.5)?
+    eg.set_alpha_fill(0.25)?
+    eg.set_blend_mode(.Multiply)?
+
+    assert (try eg.set_alpha_stroke(-0.1)) == .Err(.ExtGstateOutOfRange)
+    assert (try eg.set_alpha_fill(1.5)) == .Err(.ExtGstateOutOfRange)
+
+    let ms = MemStream.new()
+    eg.dict.write(mut ms)?
+    let text = ms.buf.to_str()?
+    assert text.contains("/Type /ExtGState")
+    assert text.contains("/CA 0.5")
+    assert text.contains("/ca 0.25")
+    assert text.contains("/BM /Multiply")
+
+    eg.mark_read_only()
+    assert eg.validate()
+    assert (try eg.set_alpha_fill(0.8)) == .Err(.ExtGstateReadOnly)
+}

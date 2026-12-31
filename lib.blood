@@ -1,9 +1,996 @@
 namespace bpdf
 
-pub fn greet() -> str {
-    "hello from bpdf\n"
+// Public API and version constants ported from `include/hpdf_version.h` and `include/hpdf.h`.
+//
+// All core types (`Document`, `Page`, `PagesTree`, `Catalog`, `Info`, `GState`,
+// `GStateStack`, `ExtGState`, `PdfDict`, `PdfArray`, `PdfObj`, `ObjRef`, `Xref`,
+// `MemStream`, `Error`, `Rect`, `Point`, `RgbColor`, `CmykColor`, `Date`, etc.)
+// live in `namespace bpdf` and are directly exported from the `bpdf` package.
+//
+// Scope boundary (strictly F1 + F2):
+// - F3 (Fonts, Encoders, `TextWidth`, `MeasureText`, `TextOut`, `TextRect`) -> deferred.
+// - F4 (Images: PNG, JPEG, raw, CCITT, `Image` XObjects) -> deferred.
+// - F5 (Annotations, Destinations, Outlines, PageLabels, NameDict, Shading,
+//       Encryption, PDF/A, U3D) -> deferred.
+// - F6 (CJK fonts/encodings) -> deferred.
+
+// --- Version constants (`include/hpdf_version.h`) ---
+
+pub const MAJOR_VERSION: u32 = 2
+pub const MINOR_VERSION: u32 = 4
+pub const BUGFIX_VERSION: u32 = 6
+pub const EXTRA_VERSION: str = ""
+pub const VERSION_TEXT: str = "2.4.6"
+pub const VERSION_ID: u32 = MAJOR_VERSION * 10000 + MINOR_VERSION * 100 + BUGFIX_VERSION
+
+/// Returns the library version string (`HPDF_GetVersion`).
+pub fn get_version() -> str {
+    VERSION_TEXT
 }
 
-test "greets" {
-    assert greet() == "hello from bpdf\n"
+// --- Document lifecycle & serialization (`include/hpdf.h`) ---
+
+/// Creates a new initialized PDF document (`HPDF_New`).
+pub fn new_document() -> Document fails { Error } {
+    Document.new()?
+}
+
+/// Creates a new initialized PDF document with the given compression mode (`COMP_*`).
+pub fn new_document_with_compression(mode: u32) -> Document fails { Error } {
+    let doc = Document.new()?
+    doc.set_compression_mode(mode)?
+    doc
+}
+
+/// Reinitializes an existing `Document` to a fresh empty PDF (`HPDF_NewDoc`).
+pub fn new_doc(mut doc: Document) fails { Error } {
+    doc.new_doc()?
+}
+
+/// Resets document contents (`HPDF_FreeDoc`).
+pub fn free_doc(mut doc: Document) fails { Error } {
+    doc.free_doc()?
+}
+
+/// Returns true if `doc` is valid and has no pending error (`HPDF_HasDoc`).
+pub fn has_doc(doc: Document) -> bool {
+    doc.has_doc()
+}
+
+/// Saves the PDF into the document's internal stream (`HPDF_SaveToStream`).
+pub fn save_to_stream(mut doc: Document) fails { Error } {
+    doc.save_to_stream()?
+}
+
+/// Serializes the PDF and returns its raw bytes (`HPDF_GetContents`).
+pub fn get_contents(mut doc: Document) -> Vec<u8> fails { Error } {
+    doc.get_contents()?
+}
+
+/// Returns the byte length of the internal saved stream (`HPDF_GetStreamSize`).
+pub fn get_stream_size(doc: Document) -> u64 {
+    doc.get_stream_size()
+}
+
+/// Reads from the internal saved stream into `buf` (`HPDF_ReadFromStream`).
+pub fn read_from_stream(mut doc: Document, mut buf: [u8]) -> u64 fails { Error } {
+    doc.read_from_stream(mut buf)?
+}
+
+/// Resets the internal saved stream cursor to offset 0 (`HPDF_ResetStream`).
+pub fn reset_stream(mut doc: Document) fails { Error } {
+    doc.reset_stream()?
+}
+
+/// Writes the serialized PDF to `file_name` (`HPDF_SaveToFile`).
+pub fn save_to_file(mut doc: Document, file_name: str) needs { std.sys.Fs } fails { Error } {
+    doc.save_to_file(file_name)?
+}
+
+pub fn get_error(doc: Document) -> u32 {
+    doc.get_error()
+}
+
+pub fn get_error_detail(doc: Document) -> u32 {
+    doc.get_error_detail()
+}
+
+pub fn reset_error(mut doc: Document) {
+    doc.reset_error()
+}
+
+pub fn set_compression_mode(mut doc: Document, mode: u32) fails { Error } {
+    doc.set_compression_mode(mode)?
+}
+
+// --- Catalog & Info wrappers ---
+
+pub fn set_pages_configuration(mut doc: Document, page_per_pages: u32) fails { Error } {
+    doc.set_pages_configuration(page_per_pages)?
+}
+
+pub fn get_page_by_index(doc: Document, index: u64) -> u64 fails { Error } {
+    doc.get_page_by_index(index)?
+}
+
+pub fn get_page_layout(doc: Document) -> PageLayout {
+    doc.get_page_layout()
+}
+
+pub fn set_page_layout(mut doc: Document, layout: PageLayout) fails { Error } {
+    doc.set_page_layout(layout)?
+}
+
+pub fn get_page_mode(doc: Document) -> PageMode {
+    doc.get_page_mode()
+}
+
+pub fn set_page_mode(mut doc: Document, mode: PageMode) fails { Error } {
+    doc.set_page_mode(mode)?
+}
+
+pub fn get_viewer_preference(doc: Document) -> u32 {
+    doc.get_viewer_preference()
+}
+
+pub fn set_viewer_preference(mut doc: Document, value: u32) fails { Error } {
+    doc.set_viewer_preference(value)?
+}
+
+pub fn set_open_action(mut doc: Document, open_action: Option<ObjRef>) fails { Error } {
+    doc.set_open_action(open_action)?
+}
+
+pub fn set_info_attr(mut doc: Document, info_type: InfoType, value: str) fails { Error } {
+    doc.set_info_attr(info_type, value)?
+}
+
+pub fn get_info_attr(doc: Document, info_type: InfoType) -> Option<str> {
+    doc.get_info_attr(info_type)
+}
+
+pub fn set_info_date_attr(mut doc: Document, info_type: InfoType, value: Date) fails { Error } {
+    doc.set_info_date_attr(info_type, value)?
+}
+
+// --- Page creation & ExtGState wrappers ---
+
+pub fn get_current_page(doc: Document) -> Option<u64> {
+    doc.get_current_page_idx()
+}
+
+pub fn add_page(mut doc: Document) -> u64 fails { Error } {
+    doc.add_page()?
+}
+
+pub fn insert_page(mut doc: Document, target_page_idx: u64) -> u64 fails { Error } {
+    doc.insert_page(target_page_idx)?
+}
+
+pub fn create_ext_gstate(mut doc: Document) -> u64 fails { Error } {
+    doc.create_ext_gstate()?
+}
+
+pub fn ext_gstate_set_alpha_stroke(mut eg: ExtGState, value: f32) fails { Error } {
+    eg.set_alpha_stroke(value)?
+}
+
+pub fn ext_gstate_set_alpha_fill(mut eg: ExtGState, value: f32) fails { Error } {
+    eg.set_alpha_fill(value)?
+}
+
+pub fn ext_gstate_set_blend_mode(mut eg: ExtGState, mode: BlendMode) fails { Error } {
+    eg.set_blend_mode(mode)?
+}
+
+// --- Page configuration & graphics operator wrappers (`HPDF_Page_*`) ---
+
+pub fn page_set_width(mut page: Page, value: f32) fails { Error } {
+    page.set_width(value)?
+}
+
+pub fn page_set_height(mut page: Page, value: f32) fails { Error } {
+    page.set_height(value)?
+}
+
+pub fn page_set_boundary(
+    mut page: Page,
+    boundary: PageBoundary,
+    left: f32,
+    bottom: f32,
+    right: f32,
+    top: f32
+) fails { Error } {
+    page.set_boundary(boundary, left, bottom, right, top)?
+}
+
+pub fn page_set_size(mut page: Page, size: PageSize, direction: PageDirection) fails { Error } {
+    page.set_size(size, direction)?
+}
+
+pub fn page_set_rotate(mut page: Page, angle: u16) fails { Error } {
+    page.set_rotate(angle)?
+}
+
+pub fn page_set_zoom(mut page: Page, zoom: f32) fails { Error } {
+    page.set_zoom(zoom)?
+}
+
+pub fn page_set_slide_show(
+    mut page: Page,
+    style: TransitionStyle,
+    disp_time: f32,
+    trans_time: f32
+) fails { Error } {
+    page.set_slide_show(style, disp_time, trans_time)?
+}
+
+pub fn page_set_line_width(mut page: Page, line_width: f32) fails { Error } {
+    page.set_line_width(line_width)?
+}
+
+pub fn page_set_line_cap(mut page: Page, line_cap: LineCap) fails { Error } {
+    page.set_line_cap(line_cap)?
+}
+
+pub fn page_set_line_join(mut page: Page, line_join: LineJoin) fails { Error } {
+    page.set_line_join(line_join)?
+}
+
+pub fn page_set_miter_limit(mut page: Page, miter_limit: f32) fails { Error } {
+    page.set_miter_limit(miter_limit)?
+}
+
+pub fn page_set_dash(mut page: Page, dash_ptn: [f32], phase: f32) fails { Error } {
+    page.set_dash(dash_ptn, phase)?
+}
+
+pub fn page_set_flat(mut page: Page, flatness: f32) fails { Error } {
+    page.set_flat(flatness)?
+}
+
+pub fn page_set_ext_gstate(mut page: Page, mut eg: ExtGState) fails { Error } {
+    page.set_ext_gstate(mut eg)?
+}
+
+pub fn page_gsave(mut page: Page) fails { Error } {
+    page.gsave()?
+}
+
+pub fn page_grestore(mut page: Page) fails { Error } {
+    page.grestore()?
+}
+
+pub fn page_concat(mut page: Page, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32) fails { Error } {
+    page.concat(a, b, c, d, x, y)?
+}
+
+pub fn page_move_to(mut page: Page, x: f32, y: f32) fails { Error } {
+    page.move_to(x, y)?
+}
+
+pub fn page_line_to(mut page: Page, x: f32, y: f32) fails { Error } {
+    page.line_to(x, y)?
+}
+
+pub fn page_curve_to(
+    mut page: Page,
+    x1: f32,
+    y1: f32,
+    x2: f32,
+    y2: f32,
+    x3: f32,
+    y3: f32
+) fails { Error } {
+    page.curve_to(x1, y1, x2, y2, x3, y3)?
+}
+
+pub fn page_curve_to2(mut page: Page, x2: f32, y2: f32, x3: f32, y3: f32) fails { Error } {
+    page.curve_to2(x2, y2, x3, y3)?
+}
+
+pub fn page_curve_to3(mut page: Page, x1: f32, y1: f32, x3: f32, y3: f32) fails { Error } {
+    page.curve_to3(x1, y1, x3, y3)?
+}
+
+pub fn page_close_path(mut page: Page) fails { Error } {
+    page.close_path()?
+}
+
+pub fn page_rectangle(mut page: Page, x: f32, y: f32, width: f32, height: f32) fails { Error } {
+    page.rectangle(x, y, width, height)?
+}
+
+pub fn page_circle(mut page: Page, x: f32, y: f32, ray: f32) fails { Error } {
+    page.circle(x, y, ray)?
+}
+
+pub fn page_ellipse(mut page: Page, x: f32, y: f32, xray: f32, yray: f32) fails { Error } {
+    page.ellipse(x, y, xray, yray)?
+}
+
+pub fn page_arc(mut page: Page, x: f32, y: f32, ray: f32, ang1: f32, ang2: f32) fails { Error } {
+    page.arc(x, y, ray, ang1, ang2)?
+}
+
+pub fn page_stroke(mut page: Page) fails { Error } {
+    page.stroke()?
+}
+
+pub fn page_close_path_stroke(mut page: Page) fails { Error } {
+    page.close_path_stroke()?
+}
+
+pub fn page_fill(mut page: Page) fails { Error } {
+    page.fill()?
+}
+
+pub fn page_eofill(mut page: Page) fails { Error } {
+    page.eofill()?
+}
+
+pub fn page_fill_stroke(mut page: Page) fails { Error } {
+    page.fill_stroke()?
+}
+
+pub fn page_eofill_stroke(mut page: Page) fails { Error } {
+    page.eofill_stroke()?
+}
+
+pub fn page_close_path_fill_stroke(mut page: Page) fails { Error } {
+    page.close_path_fill_stroke()?
+}
+
+pub fn page_close_path_eofill_stroke(mut page: Page) fails { Error } {
+    page.close_path_eofill_stroke()?
+}
+
+pub fn page_end_path(mut page: Page) fails { Error } {
+    page.end_path()?
+}
+
+pub fn page_clip(mut page: Page) fails { Error } {
+    page.clip()?
+}
+
+pub fn page_eoclip(mut page: Page) fails { Error } {
+    page.eoclip()?
+}
+
+pub fn page_set_gray_fill(mut page: Page, gray: f32) fails { Error } {
+    page.set_gray_fill(gray)?
+}
+
+pub fn page_set_gray_stroke(mut page: Page, gray: f32) fails { Error } {
+    page.set_gray_stroke(gray)?
+}
+
+pub fn page_set_rgb_fill(mut page: Page, r: f32, g: f32, b: f32) fails { Error } {
+    page.set_rgb_fill(r, g, b)?
+}
+
+pub fn page_set_rgb_stroke(mut page: Page, r: f32, g: f32, b: f32) fails { Error } {
+    page.set_rgb_stroke(r, g, b)?
+}
+
+pub fn page_set_cmyk_fill(mut page: Page, c: f32, m: f32, y: f32, k: f32) fails { Error } {
+    page.set_cmyk_fill(c, m, y, k)?
+}
+
+pub fn page_set_cmyk_stroke(mut page: Page, c: f32, m: f32, y: f32, k: f32) fails { Error } {
+    page.set_cmyk_stroke(c, m, y, k)?
+}
+
+pub fn page_begin_text(mut page: Page) fails { Error } {
+    page.begin_text()?
+}
+
+pub fn page_end_text(mut page: Page) fails { Error } {
+    page.end_text()?
+}
+
+pub fn page_set_char_space(mut page: Page, value: f32) fails { Error } {
+    page.set_char_space(value)?
+}
+
+pub fn page_set_word_space(mut page: Page, value: f32) fails { Error } {
+    page.set_word_space(value)?
+}
+
+pub fn page_set_horizontal_scaling(mut page: Page, value: f32) fails { Error } {
+    page.set_horizontal_scaling(value)?
+}
+
+pub fn page_set_text_leading(mut page: Page, value: f32) fails { Error } {
+    page.set_text_leading(value)?
+}
+
+pub fn page_set_text_rendering_mode(mut page: Page, mode: TextRenderingMode) fails { Error } {
+    page.set_text_rendering_mode(mode)?
+}
+
+pub fn page_set_text_rise(mut page: Page, value: f32) fails { Error } {
+    page.set_text_rise(value)?
+}
+
+pub fn page_move_text_pos(mut page: Page, x: f32, y: f32) fails { Error } {
+    page.move_text_pos(x, y)?
+}
+
+pub fn page_move_text_pos2(mut page: Page, x: f32, y: f32) fails { Error } {
+    page.move_text_pos2(x, y)?
+}
+
+pub fn page_set_text_matrix(
+    mut page: Page,
+    a: f32,
+    b: f32,
+    c: f32,
+    d: f32,
+    x: f32,
+    y: f32
+) fails { Error } {
+    page.set_text_matrix(a, b, c, d, x, y)?
+}
+
+pub fn page_move_to_next_line(mut page: Page) fails { Error } {
+    page.move_to_next_line()?
+}
+
+pub fn page_show_text_raw(mut page: Page, text: str) fails { Error } {
+    page.show_text_raw(text)?
+}
+
+pub fn page_show_text_array_raw(mut page: Page, items: [TextArrayItem]) fails { Error } {
+    page.show_text_array_raw(items)?
+}
+
+pub fn page_show_text_next_line_raw(mut page: Page, text: str) fails { Error } {
+    page.show_text_next_line_raw(text)?
+}
+
+pub fn page_show_text_next_line_ex_raw(
+    mut page: Page,
+    word_space: f32,
+    char_space: f32,
+    text: str
+) fails { Error } {
+    page.show_text_next_line_ex_raw(word_space, char_space, text)?
+}
+
+pub fn page_text_out_raw(mut page: Page, xpos: f32, ypos: f32, text: str) fails { Error } {
+    page.text_out_raw(xpos, ypos, text)?
+}
+
+// --- Additional F2 public API wrappers (`include/hpdf.h`) ---
+
+/// Frees the active document and resets compression/error state (`HPDF_FreeDocAll`).
+pub fn free_doc_all(mut doc: Document) fails { Error } {
+    doc.free_doc_all()?
+}
+
+/// Closes and invalidates the document handle (`HPDF_Free`).
+pub fn close_document(mut doc: Document) {
+    doc.close()
+}
+
+pub fn get_pdf_version(doc: Document) -> PdfVer {
+    doc.get_pdf_version()
+}
+
+pub fn set_pdf_version(mut doc: Document, ver: PdfVer) {
+    doc.set_pdf_version(ver)
+}
+
+pub fn page_count(doc: Document) -> u64 {
+    doc.page_count()
+}
+
+pub fn remove_page(mut doc: Document, page_idx: u64) fails { Error } {
+    doc.remove_page(page_idx)?
+}
+
+pub fn get_current_pages_idx(doc: Document) -> u64 {
+    doc.get_current_pages_idx()
+}
+
+pub fn set_current_pages_idx(mut doc: Document, pages_idx: u64) fails { Error } {
+    doc.set_current_pages_idx(pages_idx)?
+}
+
+pub fn set_current_page(mut doc: Document, page_idx: u64) fails { Error } {
+    doc.set_current_page_idx(page_idx)?
+}
+
+pub fn add_pages_to(mut doc: Document, parent_idx: u64) -> u64 fails { Error } {
+    doc.add_pages_to(parent_idx)?
+}
+
+pub fn add_page_label(mut doc: Document, page_num: u32, move page_label: PdfDict) fails { Error } {
+    doc.add_page_label(page_num, move page_label)?
+}
+
+/// Creates and registers a white-rectangle Form XObject in the document xref
+/// (`HPDF_Page_CreateXObjectAsWhiteRect`, adapted to Blood ownership).
+pub fn page_create_xobject_as_white_rect(
+    mut doc: Document,
+    left: f32,
+    bottom: f32,
+    right: f32,
+    top: f32
+) -> ObjRef fails { Error } {
+    doc.create_xobject_as_white_rect(left, bottom, right, top)?
+}
+
+pub fn page_new_content_stream(mut doc: Document, page_idx: u64) -> ObjRef fails { Error } {
+    doc.page_new_content_stream(page_idx)?
+}
+
+pub fn page_insert_shared_content_stream(
+    mut doc: Document,
+    page_idx: u64,
+    shared_ref: ObjRef
+) fails { Error } {
+    doc.page_insert_shared_content_stream(page_idx, shared_ref)?
+}
+
+pub fn page_set_filter(mut page: Page, filter: u32) {
+    page.set_filter(filter)
+}
+
+pub fn page_set_rendering_intent(mut page: Page, intent: str) fails { Error } {
+    page.set_rendering_intent(intent)?
+}
+
+pub fn page_set_color_space_fill(mut page: Page, cs: ColorSpace) fails { Error } {
+    page.set_color_space_fill(cs)?
+}
+
+pub fn page_set_color_space_stroke(mut page: Page, cs: ColorSpace) fails { Error } {
+    page.set_color_space_stroke(cs)?
+}
+
+pub fn page_set_color_fill_sc(mut page: Page, comps: [f32]) fails { Error } {
+    page.set_color_fill_sc(comps)?
+}
+
+pub fn page_set_color_stroke_sc(mut page: Page, comps: [f32]) fails { Error } {
+    page.set_color_stroke_sc(comps)?
+}
+
+pub fn page_set_color_fill_scn(mut page: Page, comps: [f32], pattern_name: Option<str>) fails { Error } {
+    page.set_color_fill_scn(comps, pattern_name)?
+}
+
+pub fn page_set_color_stroke_scn(mut page: Page, comps: [f32], pattern_name: Option<str>) fails { Error } {
+    page.set_color_stroke_scn(comps, pattern_name)?
+}
+
+pub fn page_set_shading_ref(mut page: Page, shading_ref: ObjRef) fails { Error } {
+    page.set_shading_ref(shading_ref)?
+}
+
+pub fn page_execute_xobject_ref(mut page: Page, xobj_ref: ObjRef) fails { Error } {
+    page.execute_xobject_ref(xobj_ref)?
+}
+
+pub fn page_draw_image_ref(
+    mut page: Page,
+    image_ref: ObjRef,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32
+) fails { Error } {
+    page.draw_image_ref(image_ref, x, y, width, height)?
+}
+
+pub fn page_show_text_with_advance(mut page: Page, text: str, advance_width: f32) fails { Error } {
+    page.show_text_with_advance(text, advance_width)?
+}
+
+// Page state getters (`HPDF_Page_Get*`)
+pub fn page_get_media_box(page: Page) -> Rect {
+    page.get_media_box()
+}
+
+pub fn page_get_width(page: Page) -> f32 {
+    page.get_width()
+}
+
+pub fn page_get_height(page: Page) -> f32 {
+    page.get_height()
+}
+
+pub fn page_get_gmode(page: Page) -> u32 {
+    page.get_gmode()
+}
+
+pub fn page_get_current_pos(page: Page) -> Point {
+    page.get_current_pos()
+}
+
+pub fn page_get_current_text_pos(page: Page) -> Point {
+    page.get_current_text_pos()
+}
+
+pub fn page_get_current_font_ref(page: Page) -> Option<ObjRef> {
+    page.get_current_font_ref()
+}
+
+pub fn page_get_current_font_size(page: Page) -> f32 {
+    page.get_current_font_size()
+}
+
+pub fn page_get_trans_matrix(page: Page) -> TransMatrix {
+    page.get_trans_matrix()
+}
+
+pub fn page_get_line_width(page: Page) -> f32 {
+    page.get_line_width()
+}
+
+pub fn page_get_line_cap(page: Page) -> LineCap {
+    page.get_line_cap()
+}
+
+pub fn page_get_line_join(page: Page) -> LineJoin {
+    page.get_line_join()
+}
+
+pub fn page_get_miter_limit(page: Page) -> f32 {
+    page.get_miter_limit()
+}
+
+pub fn page_get_dash(page: Page) -> DashMode {
+    page.get_dash()
+}
+
+pub fn page_get_flat(page: Page) -> f32 {
+    page.get_flat()
+}
+
+pub fn page_get_char_space(page: Page) -> f32 {
+    page.get_char_space()
+}
+
+pub fn page_get_word_space(page: Page) -> f32 {
+    page.get_word_space()
+}
+
+pub fn page_get_horizontal_scalling(page: Page) -> f32 {
+    page.get_horizontal_scalling()
+}
+
+pub fn page_get_horizontal_scaling(page: Page) -> f32 {
+    page.get_horizontal_scaling()
+}
+
+pub fn page_get_text_leading(page: Page) -> f32 {
+    page.get_text_leading()
+}
+
+pub fn page_get_text_rendering_mode(page: Page) -> TextRenderingMode {
+    page.get_text_rendering_mode()
+}
+
+pub fn page_get_text_rise(page: Page) -> f32 {
+    page.get_text_rise()
+}
+
+pub fn page_get_text_raise(page: Page) -> f32 {
+    page.get_text_raise()
+}
+
+pub fn page_get_rgb_fill(page: Page) -> RgbColor {
+    page.get_rgb_fill()
+}
+
+pub fn page_get_rgb_stroke(page: Page) -> RgbColor {
+    page.get_rgb_stroke()
+}
+
+pub fn page_get_cmyk_fill(page: Page) -> CmykColor {
+    page.get_cmyk_fill()
+}
+
+pub fn page_get_cmyk_stroke(page: Page) -> CmykColor {
+    page.get_cmyk_stroke()
+}
+
+pub fn page_get_gray_fill(page: Page) -> f32 {
+    page.get_gray_fill()
+}
+
+pub fn page_get_gray_stroke(page: Page) -> f32 {
+    page.get_gray_stroke()
+}
+
+pub fn page_get_stroking_color_space(page: Page) -> Option<ColorSpace> {
+    page.get_stroking_color_space()
+}
+
+pub fn page_get_filling_color_space(page: Page) -> Option<ColorSpace> {
+    page.get_filling_color_space()
+}
+
+pub fn page_get_text_matrix(page: Page) -> TransMatrix {
+    page.get_text_matrix()
+}
+
+pub fn page_get_gstate_depth(page: Page) -> u32 {
+    page.get_gstate_depth()
+}
+
+priv fn has_bytes(hay: [u8], needle: str) -> bool {
+    let nb = std.bytes.of_str(needle)
+    if nb.len() == 0 {
+        return true
+    }
+    std.bytes.find(hay, 0, hay.len(), nb.view_of()) < hay.len()
+}
+
+priv fn build_milestone2_pdf(compress: bool) -> Vec<u8> fails { Error } {
+    let mode = if compress { COMP_TEXT } else { COMP_NONE }
+    let doc = new_document_with_compression(mode)?
+
+    set_page_layout(mut doc, .TwoColumnLeft)?
+    set_page_mode(mut doc, .UseThumbs)?
+    set_viewer_preference(mut doc, HIDE_TOOLBAR | FIT_WINDOW)?
+
+    set_info_attr(mut doc, .Title, "bpdf Milestone 2 Vector PDF")?
+    set_info_attr(mut doc, .Author, "bpdf test suite")?
+    set_info_attr(mut doc, .Subject, "Multipage vector graphics")?
+    set_info_attr(mut doc, .Creator, "bpdf ${get_version()}")?
+    set_info_date_attr(mut doc, .CreationDate, Date {
+        year: 2026, month: 12, day: 31,
+        hour: 15, minutes: 0, seconds: 0,
+        ind: 0x5A, off_hour: 0, off_minutes: 0,
+    })?
+
+    let eg0 = create_ext_gstate(mut doc)?
+    ext_gstate_set_alpha_fill(mut doc.ext_gstates[eg0], 0.6)?
+    ext_gstate_set_alpha_stroke(mut doc.ext_gstates[eg0], 0.9)?
+    ext_gstate_set_blend_mode(mut doc.ext_gstates[eg0], .Normal)?
+
+    // Page 1: A4 Portrait with vector graphics, Bezier, circle, ellipse, ExtGState
+    let p1 = add_page(mut doc)?
+    page_set_size(mut doc.pages_tree.pages[p1], .A4, .Portrait)?
+    page_gsave(mut doc.pages_tree.pages[p1])?
+    doc.page_set_ext_gstate(p1, eg0)?
+    page_set_rgb_fill(mut doc.pages_tree.pages[p1], 0.25, 0.5, 0.75)?
+    page_set_rgb_stroke(mut doc.pages_tree.pages[p1], 0.0, 0.25, 0.5)?
+    page_set_line_width(mut doc.pages_tree.pages[p1], 2.0)?
+    page_rectangle(mut doc.pages_tree.pages[p1], 50.0, 650.0, 200.0, 120.0)?
+    page_fill_stroke(mut doc.pages_tree.pages[p1])?
+    page_grestore(mut doc.pages_tree.pages[p1])?
+
+    let dash: [f32; 2] = [6.0, 3.0]
+    page_set_dash(mut doc.pages_tree.pages[p1], dash, 0.0)?
+    page_set_cmyk_stroke(mut doc.pages_tree.pages[p1], 0.0, 0.8, 0.8, 0.1)?
+    page_circle(mut doc.pages_tree.pages[p1], 400.0, 700.0, 50.0)?
+    page_stroke(mut doc.pages_tree.pages[p1])?
+
+    page_set_dash(mut doc.pages_tree.pages[p1], [], 0.0)?
+    page_ellipse(mut doc.pages_tree.pages[p1], 300.0, 450.0, 120.0, 60.0)?
+    page_stroke(mut doc.pages_tree.pages[p1])?
+
+    page_move_to(mut doc.pages_tree.pages[p1], 72.0, 300.0)?
+    page_curve_to(mut doc.pages_tree.pages[p1], 150.0, 380.0, 250.0, 220.0, 350.0, 300.0)?
+    page_stroke(mut doc.pages_tree.pages[p1])?
+
+    // Page 2: Letter Landscape with clipping, arc, gray fill and boundary
+    let p2 = add_page(mut doc)?
+    page_set_size(mut doc.pages_tree.pages[p2], .Letter, .Landscape)?
+    page_set_boundary(mut doc.pages_tree.pages[p2], .CropBox, 10.0, 10.0, 782.0, 602.0)?
+    page_gsave(mut doc.pages_tree.pages[p2])?
+    page_rectangle(mut doc.pages_tree.pages[p2], 60.0, 60.0, 400.0, 300.0)?
+    page_clip(mut doc.pages_tree.pages[p2])?
+    page_end_path(mut doc.pages_tree.pages[p2])?
+    page_set_gray_fill(mut doc.pages_tree.pages[p2], 0.75)?
+    page_rectangle(mut doc.pages_tree.pages[p2], 40.0, 40.0, 300.0, 200.0)?
+    page_fill(mut doc.pages_tree.pages[p2])?
+    page_set_rgb_stroke(mut doc.pages_tree.pages[p2], 0.9, 0.2, 0.1)?
+    page_arc(mut doc.pages_tree.pages[p2], 260.0, 210.0, 80.0, 0.0, 270.0)?
+    page_stroke(mut doc.pages_tree.pages[p2])?
+    page_grestore(mut doc.pages_tree.pages[p2])?
+
+    get_contents(mut doc)?
+}
+
+test "public API version and basic document workflow" {
+    assert get_version() == "2.4.6"
+    assert VERSION_ID == 20406
+    assert MAJOR_VERSION == 2 && MINOR_VERSION == 4 && BUGFIX_VERSION == 6
+
+    let doc = new_document()?
+    assert has_doc(doc)
+    let p = add_page(mut doc)?
+    assert get_current_page(doc) == .Some(p)
+    page_set_width(mut doc.pages_tree.pages[p], 400.0)?
+    page_set_height(mut doc.pages_tree.pages[p], 500.0)?
+    assert doc.pages_tree.pages[p].get_width() == 400.0
+    assert doc.pages_tree.pages[p].get_height() == 500.0
+}
+
+test "public API F2 getters, color spaces, content streams and lifecycle" {
+    let doc = new_document()?
+    let p = add_page(mut doc)?
+    page_set_size(mut doc.pages_tree.pages[p], .A4, .Portrait)?
+    assert page_get_width(doc.pages_tree.pages[p]) > 595.0
+    assert page_get_height(doc.pages_tree.pages[p]) > 841.0
+    assert page_get_gmode(doc.pages_tree.pages[p]) == GMODE_PAGE_DESCRIPTION
+    assert page_get_line_width(doc.pages_tree.pages[p]) == DEF_LINEWIDTH
+    assert page_get_line_cap(doc.pages_tree.pages[p]) == DEF_LINECAP
+    assert page_get_line_join(doc.pages_tree.pages[p]) == DEF_LINEJOIN
+    assert page_get_miter_limit(doc.pages_tree.pages[p]) == DEF_MITERLIMIT
+    assert page_get_flat(doc.pages_tree.pages[p]) == DEF_FLATNESS
+    assert page_get_gstate_depth(doc.pages_tree.pages[p]) == 1
+    assert page_get_current_font_ref(doc.pages_tree.pages[p]).is_none()
+    assert page_get_current_font_size(doc.pages_tree.pages[p]) == 0.0
+
+    page_gsave(mut doc.pages_tree.pages[p])?
+    assert page_get_gstate_depth(doc.pages_tree.pages[p]) == 2
+    page_set_rgb_fill(mut doc.pages_tree.pages[p], 0.1, 0.2, 0.3)?
+    assert page_get_rgb_fill(doc.pages_tree.pages[p]).r > 0.09
+    assert page_get_filling_color_space(doc.pages_tree.pages[p]) == .Some(.DeviceRgb)
+    page_set_cmyk_stroke(mut doc.pages_tree.pages[p], 0.1, 0.2, 0.3, 0.4)?
+    assert page_get_cmyk_stroke(doc.pages_tree.pages[p]).k > 0.39
+    page_set_gray_fill(mut doc.pages_tree.pages[p], 0.5)?
+    assert page_get_gray_fill(doc.pages_tree.pages[p]) == 0.5
+    page_set_color_space_fill(mut doc.pages_tree.pages[p], .DeviceRgb)?
+    page_set_color_fill_sc(mut doc.pages_tree.pages[p], [0.2, 0.3, 0.4])?
+    page_set_color_space_stroke(mut doc.pages_tree.pages[p], .DeviceGray)?
+    page_set_color_stroke_sc(mut doc.pages_tree.pages[p], [0.7])?
+    page_set_color_fill_scn(mut doc.pages_tree.pages[p], [0.1, 0.1, 0.1], .None)?
+    page_set_color_stroke_scn(mut doc.pages_tree.pages[p], [0.9, 0.9, 0.9], .None)?
+    page_set_rendering_intent(mut doc.pages_tree.pages[p], "RelativeColorimetric")?
+    page_set_line_width(mut doc.pages_tree.pages[p], 3.0)?
+    assert page_get_line_width(doc.pages_tree.pages[p]) == 3.0
+    page_set_dash(mut doc.pages_tree.pages[p], [4.0, 2.0], 0.0)?
+    assert page_get_dash(doc.pages_tree.pages[p]).num_ptn == 2
+    page_grestore(mut doc.pages_tree.pages[p])?
+    assert page_get_gstate_depth(doc.pages_tree.pages[p]) == 1
+
+    page_begin_text(mut doc.pages_tree.pages[p])?
+    page_set_text_rendering_mode(mut doc.pages_tree.pages[p], .Fill)?
+    assert page_get_text_rendering_mode(doc.pages_tree.pages[p]) == .Fill
+    page_set_text_rise(mut doc.pages_tree.pages[p], 1.0)?
+    assert page_get_text_rise(doc.pages_tree.pages[p]) == 1.0
+    assert page_get_text_raise(doc.pages_tree.pages[p]) == 1.0
+    page_set_text_matrix(mut doc.pages_tree.pages[p], 1.0, 0.0, 0.0, 1.0, 10.0, 20.0)?
+    assert page_get_text_matrix(doc.pages_tree.pages[p]).x == 10.0
+    page_end_text(mut doc.pages_tree.pages[p])?
+    page_move_to(mut doc.pages_tree.pages[p], 1.0, 2.0)?
+    assert page_get_current_pos(doc.pages_tree.pages[p]).x == 1.0
+    page_end_path(mut doc.pages_tree.pages[p])?
+    assert page_get_text_matrix(doc.pages_tree.pages[p]).a == 1.0
+    assert page_get_trans_matrix(doc.pages_tree.pages[p]).a == 1.0
+
+    let xref_ref = page_create_xobject_as_white_rect(mut doc, 0.0, 0.0, 20.0, 10.0)?
+    page_execute_xobject_ref(mut doc.pages_tree.pages[p], xref_ref)?
+    let first_stream = page_new_content_stream(mut doc, p)?
+    assert first_stream.id > 0
+    page_insert_shared_content_stream(mut doc, p, first_stream)?
+    page_rectangle(mut doc.pages_tree.pages[p], 1.0, 1.0, 5.0, 5.0)?
+    page_stroke(mut doc.pages_tree.pages[p])?
+
+    assert page_count(doc) == 1
+    let added_pages = get_current_pages_idx(doc)
+    assert added_pages == 0
+    let p2 = add_page(mut doc)?
+    assert page_count(doc) == 2
+    set_current_page(mut doc, p)?
+    remove_page(mut doc, p2)?
+    assert page_count(doc) == 1
+
+    let bytes = get_contents(mut doc)?
+    assert has_bytes(bytes.view_of(), "/XObject")
+    assert has_bytes(bytes.view_of(), "/Contents [")
+
+    free_doc(mut doc)?
+    assert !has_doc(doc)
+    new_doc(mut doc)?
+    assert has_doc(doc)
+    set_compression_mode(mut doc, COMP_TEXT)?
+    free_doc_all(mut doc)?
+    assert !has_doc(doc)
+    new_doc(mut doc)?
+    assert has_doc(doc)
+    close_document(mut doc)
+    assert !has_doc(doc)
+}
+
+test "milestone 2 multipage vector PDF with metadata and Flate" {
+    let raw_bytes = build_milestone2_pdf(false)?
+    let raw = raw_bytes.view_of()
+
+    // Header, Catalog, Pages, Page, Info, ExtGState, Vector ops, xref, trailer, EOF
+    assert has_bytes(raw, "%PDF-1.6\n")
+    assert has_bytes(raw, "/Type /Catalog")
+    assert has_bytes(raw, "/PageLayout /TwoColumnLeft")
+    assert has_bytes(raw, "/PageMode /UseThumbs")
+    assert has_bytes(raw, "/HideToolbar true")
+    assert has_bytes(raw, "/Type /Pages")
+    assert has_bytes(raw, "/Count 2")
+    assert has_bytes(raw, "/Type /Page")
+    assert has_bytes(raw, "/MediaBox [0 0 595.27")
+    assert has_bytes(raw, "/MediaBox [0 0 792 612]")
+    assert has_bytes(raw, "/CropBox [10 10 782 602]")
+    assert has_bytes(raw, "/Type /ExtGState")
+    assert has_bytes(raw, "/Title (bpdf Milestone 2 Vector PDF)")
+    assert has_bytes(raw, "/Author (bpdf test suite)")
+    assert has_bytes(raw, "/CreationDate (D:20261231150000Z00'00')")
+    assert has_bytes(raw, "0.25 0.5 0.75 rg\n")
+    assert has_bytes(raw, "50 650 200 120 re\nB\n")
+    assert has_bytes(raw, "W\nn\n")
+
+    // Exact xref & startxref verification
+    let xref_needle = std.bytes.of_str("xref\n")
+    let xref_pos = std.bytes.find(raw, 0, raw.len(), xref_needle.view_of())
+    assert xref_pos < raw.len()
+    assert has_bytes(raw, "trailer\n")
+    assert has_bytes(raw, "/Root 1 0 R")
+    assert has_bytes(raw, "/Info 3 0 R")
+    assert has_bytes(raw, "/Size ")
+    assert has_bytes(raw, "\nstartxref\n${xref_pos}\n%%EOF\n")
+
+    // Also verify Flate-compressed variant produces smaller valid PDF
+    let cmp_bytes = build_milestone2_pdf(true)?
+    let cmp = cmp_bytes.view_of()
+    assert cmp.len() < raw.len()
+    assert has_bytes(cmp, "/Filter [/FlateDecode]")
+    let cmp_xref_pos = std.bytes.find(cmp, 0, cmp.len(), xref_needle.view_of())
+    assert cmp_xref_pos < cmp.len()
+    assert has_bytes(cmp, "\nstartxref\n${cmp_xref_pos}\n%%EOF\n")
+}
+
+test "milestone 2 TempDir save_to_file and external pdfinfo/gs validation" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-m2-")?
+        defer dir.close_quiet()
+
+        let raw_path = dir.join("m2_raw.pdf")?
+        let flate_path = dir.join("m2_flate.pdf")?
+
+        let raw_bytes = build_milestone2_pdf(false)?
+        let flate_bytes = build_milestone2_pdf(true)?
+
+        std.sys.Fs.write(raw_path, raw_bytes)?
+        std.sys.Fs.write(flate_path, flate_bytes)?
+
+        // Also test Document.save_to_file directly on Host Fs
+        let doc_file = dir.join("m2_doc.pdf")?
+        let doc = new_document_with_compression(COMP_TEXT)?
+        let p = add_page(mut doc)?
+        page_rectangle(mut doc.pages_tree.pages[p], 50.0, 50.0, 200.0, 100.0)?
+        page_stroke(mut doc.pages_tree.pages[p])?
+        save_to_file(mut doc, doc_file)?
+        assert std.sys.Fs.exists(doc_file)?
+
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            let cmd1 = std.sys.command("/usr/bin/pdfinfo")
+            std.sys.arg(mut cmd1, raw_path)
+            let info_raw = std.sys.Process.run(cmd1)?
+            assert info_raw.stdout.contains("Title:")
+            assert info_raw.stdout.contains("bpdf Milestone 2 Vector PDF")
+            assert info_raw.stdout.contains("Pages:")
+            assert info_raw.stdout.contains("2")
+
+            let cmd2 = std.sys.command("/usr/bin/pdfinfo")
+            std.sys.arg(mut cmd2, flate_path)
+            let info_flate = std.sys.Process.run(cmd2)?
+            assert info_flate.stdout.contains("bpdf Milestone 2 Vector PDF")
+            assert info_flate.stdout.contains("1.6")
+        }
+
+        if std.sys.Fs.exists("/usr/bin/gs")? {
+            let g1 = std.sys.Process.run(std.sys.argv_command(["/usr/bin/gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=nullpage", raw_path.clone()]))?
+            assert g1.stderr.is_empty()
+            let g2 = std.sys.Process.run(std.sys.argv_command(["/usr/bin/gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=nullpage", flate_path.clone()]))?
+            assert g2.stderr.is_empty()
+            let g3 = std.sys.Process.run(std.sys.argv_command(["/usr/bin/gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=nullpage", doc_file.clone()]))?
+            assert g3.stderr.is_empty()
+        }
+    }
 }

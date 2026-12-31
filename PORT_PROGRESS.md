@@ -38,15 +38,15 @@ python3 scripts/port_status.py
 | [x] | F1-Núcleo | `src/hpdf_binary.c` | core | 120 | `src/objects.blood` | Objeto `binary` |
 | [x] | F1-Núcleo | `src/hpdf_direct.c` | core | 74 | `src/objects.blood` | Objetos directos |
 | [x] | F1-Núcleo | `src/hpdf_array.c` | core | 366 | `src/objects.blood` | `add/insert/from_box/clear/get_view/len`; referencias indirectas con `ObjRef` en vez de `Proxy` |
-| [x] | F1-Núcleo | `src/hpdf_dict.c` | core | 520 | `src/objects.blood` | `add/get_view/remove/find_index` y streams con `/Filter` array; hooks `before/write/after` y `DecodeParms` diferidos a módulos F2/F4 |
-| [x] | F1-Núcleo | `src/hpdf_xref.c` | core | 356 | `src/xref.blood` | Tabla `xref`, `startxref`, trailer `/Size` y cadena `/Prev`; cifrado diferido a F5 |
-| [ ] | F2-Documento | `src/hpdf_catalog.c` | core | 385 | `src/catalog.blood` | `/Catalog` raíz del PDF |
-| [ ] | F2-Documento | `src/hpdf_info.c` | core | 172 | `src/info.blood` | Metadatos `/Info` (título, autor, fechas) |
-| [ ] | F2-Documento | `src/hpdf_pages.c` | core | 2402 | `src/pages.blood` | Árbol `/Pages` y configuración de página |
-| [ ] | F2-Documento | `src/hpdf_page_operator.c` | core | 2930 | `src/page_ops.blood` | Operadores gráficos, texto, trazos, colores |
-| [ ] | F2-Documento | `src/hpdf_gstate.c` | core | 122 | `src/gstate.blood` | Estado gráfico (`q`/`Q`, matrices, fuentes) |
-| [ ] | F2-Documento | `src/hpdf_ext_gstate.c` | core | 153 | `src/ext_gstate.blood` | `ExtGState` (transparencia/alpha/blend) |
-| [ ] | F2-Documento | `src/hpdf_doc.c` | core | 2469 | `src/doc.blood` | API principal `Document` (estilo `HPDF_Doc`) |
+| [x] | F1-Núcleo | `src/hpdf_dict.c` | core | 520 | `src/objects.blood` | `add/get_view/remove/find_index/find_key_by_ref` y streams con `/Filter` array; hooks de escritura adaptados a métodos explícitos en F2; `DecodeParms` diferido a F4 |
+| [x] | F1-Núcleo | `src/hpdf_xref.c` | core | 356 | `src/xref.blood` | Tabla `xref`, `startxref`, trailer `/Size`, `/Prev`, `reserve`/`set_obj` para slots indirectos; cifrado diferido a F5 |
+| [x] | F2-Documento | `src/hpdf_catalog.c` | core | 385 | `src/catalog.blood` | `/Catalog`, `/Pages`, `PageLayout`, `PageMode`, `ViewerPreferences`, `OpenAction` ref, `PageLabels` `Nums`, `Names`/`Outlines` refs y tests; constructores F5 diferidos |
+| [x] | F2-Documento | `src/hpdf_info.c` | core | 172 | `src/info.blood` | Metadatos `/Info` (`Author`/`Creator`/`Producer`/`Title`/`Subject`/`Keywords`/`Trapped`/`GTS_PDFXVersion`), formateo/validación `Date` PDF y tests; encoding por `Encoder` diferido a F3 |
+| [x] | F2-Documento | `src/hpdf_pages.c` | core | 2402 | `src/pages.blood` | `PagesTree`/`PagesNode`/`Page`, `/Kids`/`/Count`/`/Parent`, cajas, herencia, rotación, zoom, `PageSize`/`PageDirection`, `create_xobject_as_white_rect` y tests; `TextWidth`/`MeasureText` diferidos a F3, imágenes a F4, anotaciones/destinos/3D a F5 |
+| [x] | F2-Documento | `src/hpdf_page_operator.c` | core | 2930 | `src/page_ops.blood` | Operadores gráficos (`w`/`J`/`j`/`M`/`d`/`i`/`ri`/`gs`/`sh`, `q`/`Q`/`cm`, `m`/`l`/`c`/`v`/`y`/`h`/`re`, pintado/clip, `circle`/`ellipse`/`arc`, color, texto bajo nivel `BT`/`ET`/`Tf`..`TJ`/`"`), `set_slide_show`, multi-stream y tests; métricas/encoding `ShowText`/`TextOut`/`TextRect` diferidos a F3 |
+| [x] | F2-Documento | `src/hpdf_gstate.c` | core | 122 | `src/gstate.blood` | `GState` y `GStateStack`, valores por defecto, `save`/`restore`, límite `LIMIT_MAX_GSTATE` y tests; `font_ref: Option<ObjRef>` hasta F3 |
+| [x] | F2-Documento | `src/hpdf_ext_gstate.c` | core | 153 | `src/ext_gstate.blood` | `/ExtGState` (`CA`, `ca`, `BM`), validación de rangos, bloqueo solo-lectura tras `gs` y tests |
+| [x] | F2-Documento | `src/hpdf_doc.c` | core | 2469 | `src/doc.blood` | `Document`: ciclo de vida (`new_doc`/`free_doc`/`free_doc_all`/`close` con semántica `HasDoc` de libharu), versión PDF auto-bump, compresión, `/Pages`, `add_page`/`insert_page`/`remove_page`, `Catalog`/`Info`/`ExtGState`, `save_to_stream`/`get_contents`/`read_from_stream`/`save_to_file`, XObject blanco registrado en xref y tests; fuentes F3, imágenes F4 y extras F5 diferidos |
 | [ ] | F3-Fuentes | `src/hpdf_fontdef.c` | core | 59 | `src/fontdef.blood` | Definición base de fuentes |
 | [ ] | F3-Fuentes | `src/hpdf_fontdef_base14.c` | core | 4508 | `src/fontdef_base14.blood` | Métricas estándar Base14 (Helvetica, Times, Courier...) |
 | [ ] | F3-Fuentes | `src/hpdf_fontdef_type1.c` | core | 521 | `src/fontdef_type1.blood` | Fuentes Type1 (`.afm`/`.pfb`) |
@@ -82,7 +82,7 @@ python3 scripts/port_status.py
 | [ ] | F6-CJK | `src/hpdf_encoder_cnt.c` | cjk | 15312 | `src/cjk/encoder_cnt.blood` | Tabla CMap CNT |
 | [ ] | F6-CJK | `src/hpdf_encoder_jp.c` | cjk | 16132 | `src/cjk/encoder_jp.blood` | Tabla CMap JP |
 | [ ] | F6-CJK | `src/hpdf_encoder_kr.c` | cjk | 27985 | `src/cjk/encoder_kr.blood` | Tabla CMap KR |
-| [ ] | F2-Documento | `include/hpdf.h` | header | 1674 | `lib.blood` | API pública principal |
+| [x] | F2-Documento | `include/hpdf.h` | header | 1674 | `lib.blood` | API pública F2 completa de documento, catálogo, info, páginas (operadores, getters, color spaces, content streams y XObject blanco), ext_gstate y versión + tests; superficie F3–F6 omitida hasta existir sus módulos sin stubs falsos |
 | [x] | F1-Núcleo | `include/hpdf_types.h` | header | 635 | `src/types.blood` | 34 enums y structs geométricos/colores (incluye `AnnotFlgs`, `AnnotIntent`, `LineAnnotEndingStyle`, `LineAnnotCapPosition`, `StampAnnotName`) |
 | [x] | F1-Núcleo | `include/hpdf_consts.h` | header | 549 | `src/consts.blood` | Constantes de formato/límites/permisos/flags + 238 códigos `COUNTRY_*` y 135 `LANG_*` |
 | [x] | F1-Núcleo | `include/hpdf_objects.h` | header | 644 | `src/objects.blood` | Modelo `PdfObj/PdfArray/PdfDict/ObjRef`; `Proxy` y hooks de escritura reemplazados por ownership/`ObjRef` explícito |
@@ -90,30 +90,30 @@ python3 scripts/port_status.py
 | [ ] | F3-Fuentes | `include/hpdf_encoder.h` | header | 318 | `src/encoder.blood` | Estructuras de codificación |
 | [x] | F1-Núcleo | `include/hpdf_streams.h` | header | 280 | `src/streams.blood` | `MemStream`, filtros y kinds; FileReader/Writer/Callback modelados con `Fs` save/load (limitación documentada) |
 | [x] | F1-Núcleo | `include/hpdf_error.h` | header | 219 | `src/error.blood` | Códigos de error |
-| [ ] | F2-Documento | `include/hpdf_doc.h` | header | 165 | `src/doc.blood` | Estructuras de documento |
+| [x] | F2-Documento | `include/hpdf_doc.h` | header | 165 | `src/doc.blood` | Estructuras y contratos de `Document`; campos de fuentes/cifrado/outlines/PDF-A diferidos a F3/F5 |
 | [x] | F1-Núcleo | `include/hpdf_utils.h` | header | 165 | `src/utils.blood` | Incluye `is_white_space`, `needs_escape`, conversiones numéricas y helpers de bytes/strings |
 | [ ] | F5-ExtrasPDF | `include/hpdf_encrypt.h` | header | 157 | `src/encrypt.blood` | Estructuras de cifrado |
-| [ ] | F2-Documento | `include/hpdf_pages.h` | header | 136 | `src/pages.blood` | Estructuras de páginas |
+| [x] | F2-Documento | `include/hpdf_pages.h` | header | 136 | `src/pages.blood` | `PagesTree`, `PagesNode`, `Page`, getters de estado y gestión de recursos; helpers dependientes de F3/F4/F5 diferidos |
 | [ ] | F3-Fuentes | `include/hpdf_font.h` | header | 115 | `src/font.blood` | Estructuras de fuente |
 | [ ] | F5-ExtrasPDF | `include/hpdf_annotation.h` | header | 102 | `src/annotation.blood` | Estructuras de anotaciones |
 | [ ] | F4-Imágenes | `include/hpdf_image.h` | header | 99 | `src/image.blood` | Estructuras de imagen |
-| [ ] | F2-Documento | `include/hpdf_catalog.h` | header | 93 | `src/catalog.blood` | Estructuras de catálogo |
+| [x] | F2-Documento | `include/hpdf_catalog.h` | header | 93 | `src/catalog.blood` | API completa de `Catalog` con `ObjRef` para tipos diferidos a F5 |
 | [-] | F1-Núcleo | `include/hpdf_list.h` | header | 88 | `N/A` | Estructuras de lista |
 | [x] | F1-Núcleo | `include/hpdf_conf.h` | header | 86 | `src/consts.blood` | Tamaños configurables portados; macros C de libc/librería (FOPEN/MALLOC/SIN/COS) sustituidas por `std` de Blood |
 | [-] | F1-Núcleo | `include/hpdf_mmgr.h` | header | 85 | `N/A` | Gestor de memoria |
-| [ ] | F2-Documento | `include/hpdf_gstate.h` | header | 83 | `src/gstate.blood` | Estado gráfico |
+| [x] | F2-Documento | `include/hpdf_gstate.h` | header | 83 | `src/gstate.blood` | `GState` y `GStateStack` con `font_ref: Option<ObjRef>` para F3 |
 | [ ] | F5-ExtrasPDF | `include/hpdf_namedict.h` | header | 80 | `src/namedict.blood` | Diccionario de nombres |
 | [ ] | F5-ExtrasPDF | `include/hpdf_outline.h` | header | 77 | `src/outline.blood` | Marcadores |
 | [ ] | F5-ExtrasPDF | `include/hpdf_encryptdict.h` | header | 69 | `src/encrypt.blood` | Diccionario de cifrado |
 | [ ] | F5-ExtrasPDF | `include/hpdf_u3d.h` | header | 61 | `src/u3d.blood` | U3D |
 | [ ] | F5-ExtrasPDF | `include/hpdf_3dmeasure.h` | header | 57 | `src/u3d.blood` | Medidas 3D |
 | [ ] | F5-ExtrasPDF | `include/hpdf_pdfa.h` | header | 54 | `src/pdfa.blood` | PDF/A |
-| [ ] | F2-Documento | `include/hpdf_info.h` | header | 51 | `src/info.blood` | Metadatos Info |
+| [x] | F2-Documento | `include/hpdf_info.h` | header | 51 | `src/info.blood` | API `Info` completa; encoding por `Encoder` diferido a F3 |
 | [ ] | F5-ExtrasPDF | `include/hpdf_destination.h` | header | 44 | `src/destination.blood` | Destinos |
 | [ ] | F5-ExtrasPDF | `include/hpdf_exdata.h` | header | 41 | `src/exdata.blood` | Datos extendidos |
-| [ ] | F2-Documento | `include/hpdf_ext_gstate.h` | header | 41 | `src/ext_gstate.blood` | ExtGState |
+| [x] | F2-Documento | `include/hpdf_ext_gstate.h` | header | 41 | `src/ext_gstate.blood` | `ExtGState` completo con validación y bloqueo solo-lectura |
 | [ ] | F5-ExtrasPDF | `include/hpdf_page_label.h` | header | 38 | `src/page_label.blood` | Etiquetas de página |
-| [ ] | F2-Documento | `include/hpdf_version.h` | header | 10 | `lib.blood` | Versión |
+| [x] | F2-Documento | `include/hpdf_version.h` | header | 10 | `lib.blood` | Constantes `MAJOR_VERSION`/`MINOR_VERSION`/`BUGFIX_VERSION`/`VERSION_TEXT`/`VERSION_ID` |
 
 ## Decisiones y limitaciones documentadas de F1
 
@@ -123,6 +123,20 @@ python3 scripts/port_status.py
 - **Objetos**: `PdfDict.write` escribe `Length` directo calculado (PDF válido) en lugar de exigir un objeto `Length` indirecto; `/Filter` se emite como array; hooks de diccionario y `DecodeParms` quedan para fases posteriores.
 - **Diferido a otras fases**: rama encoder/Unicode de strings (F3), cifrado RC4/AES (F5), hooks de dictionary write (F2/F4).
 - **Hito 1**: PDF mínimo validado estructuralmente en test y externamente con `pdfinfo` (A4, 1 página) y Ghostscript (`EXIT=0`).
+
+## Decisiones y limitaciones documentadas de F2
+
+- **Ownership y referencias indirectas sin punteros C:** `Catalog`, `Info`, `PagesTree` (`PagesNode`/`Page`) y `ExtGState` reservan sus `ObjRef` al crearse mediante `Xref.reserve` y materializan sus diccionarios/streams en `Xref` mediante `Xref.set_obj` al guardar (`save_to_stream`/`get_contents`/`save_to_file`). Esto evita punteros crudos y aliasing mutable manteniendo los mismos IDs deterministas que libharu.
+- **Hooks de diccionario (`before_write_fn`):** en lugar de callbacks C sobre `void* attr`, `PagesTree.prepare_and_write_to_xref` y `Page.before_write` ejecutan de forma explícita y tipada el cierre de trazos/texto/estados `q`/`Q` pendientes y el cálculo recursivo de `/Count` y `/Kids`.
+- **`GState` y `GStateStack`:** `GState` se almacena por valor en `Vec<GState>` sin `@derive(Copy)` (evita copias implícitas de 188B según `blood lint[large_copy_struct]`) y se consulta por vista (`view GState`).
+- **Operadores de página (`page_ops.blood`):** escriben directamente sobre `MemStream` (`std.bytes.Bytes`) sin buffers intermedios de 512B; incluye además helpers de bajo nivel para `TJ`, `ri`, `cs`/`CS`/`sc`/`SC`/`scn`/`SCN` y `set_font_and_size_ref` sin inventar fuentes/encoders de F3.
+- **Alcance diferido explícitamente (sin stubs ni módulos de F3–F6):**
+  - F3: `Font`, `Encoder`, `Page_TextWidth`, `Page_MeasureText`, `ShowText`/`TextOut`/`TextRect` con métricas y codificación, carga de fuentes Type1/TTF y encoding de `Info`.
+  - F4: `Image`, `Load*Image*`, `Page_CreateXObjectFromImage`, `DecodeParms`.
+  - F5: `Destination`, `Outline`, `Annotation`, `PageLabel`, `NameDict`, `Shading`, `Encrypt` (RC4/MD5), `PDF/A` y `U3D`.
+  - F6: fuentes y mapas CJK.
+- **Hito 2:** PDF multipágina (2 páginas: A4 Portrait + Letter Landscape con `CropBox`, `ExtGState`, curvas Bézier, círculo, elipse, arco, clipping `W`/`n`, patrones `d`, colores RGB/CMYK/Gray, metadatos `/Info` con fecha UTC y compresión Flate) validado estructuralmente (`xref`/`startxref`/`%%EOF`) y externamente con `pdfinfo` (`Pages: 2`, `PDF version: 1.6`, `Title`) y Ghostscript (`gs -sDEVICE=nullpage`, `EXIT=0`, `stderr` vacío).
+- **Ciclo de vida del documento:** `Document.has_doc()` exige handle válido + documento activo + catálogo válido + error limpio (como `HPDF_HasDoc`); `free_doc` deja el handle válido pero inactivo (`HPDF_FreeDoc`), `free_doc_all` además limpia compresión/error (`HPDF_FreeDocAll`) y `new_doc` preserva el modo de compresión como libharu.
 
 ## Extensión propia fuera de `upstream/libharu` (no cuenta en las 141.058 L)
 

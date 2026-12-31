@@ -1,0 +1,1007 @@
+namespace bpdf
+
+// Page tree (`/Pages`) and page (`/Page`) management ported from
+// `src/hpdf_pages.c` and `include/hpdf_pages.h`.
+//
+// Deferred items:
+// - `Page_TextWidth` and `Page_MeasureText` depend on `Font`/`FontDef` (F3).
+// - `Page_CreateXObjectFromImage` depends on `Image` (F4).
+// - `Page_CreateDestination`, `Page_Create*Annot`, `Page_Create3D*` depend on F5.
+
+/// Returns `(width, height)` in points for predefined `PageSize` and `PageDirection`.
+pub fn page_size_dimensions(size: PageSize, direction: PageDirection) -> (f32, f32) {
+    let base: (f32, f32) = match size {
+        .Letter => (612.0, 792.0),
+        .Legal => (612.0, 1008.0),
+        .A3 => (841.89, 1190.551),
+        .A4 => (595.276, 841.89),
+        .A5 => (419.528, 595.276),
+        .B4 => (708.661, 1000.63),
+        .B5 => (498.898, 708.661),
+        .Executive => (522.0, 756.0),
+        .Us4x6 => (288.0, 432.0),
+        .Us4x8 => (288.0, 576.0),
+        .Us5x7 => (360.0, 504.0),
+        .Comm10 => (297.0, 684.0),
+    }
+    match direction {
+        .Portrait => base,
+        .Landscape => (base.1, base.0),
+    }
+}
+
+/// A PDF content or form stream bound to an indirect object reference.
+pub struct ContentStream {
+    pub self_ref: ObjRef,
+    pub stream: MemStream,
+    pub filter: u32,
+}
+
+/// Builds a `PdfDict` stream object from `ContentStream`.
+pub fn ContentStream.to_pdf_dict(cs: ContentStream) -> PdfDict {
+    let d = PdfDict.new()
+    d.stream = .Some(cs.stream.clone())
+    d.filter = cs.filter
+    d
+}
+
+/// Child entry of a `/Pages` tree node.
+@derive(Copy, Eq, Show)
+pub enum PagesKid {
+    Node(u64),
+    Page(u64),
+}
+
+/// Intermediate or root `/Pages` node in the document page tree.
+pub struct PagesNode {
+    pub self_ref: ObjRef,
+    pub parent_idx: Option<u64>,
+    pub parent_ref: Option<ObjRef>,
+    pub kids: Vec<PagesKid>,
+    pub dict: PdfDict,
+}
+
+/// Creates a `/Pages` node bound to `self_ref`.
+pub fn PagesNode.new(self_ref: ObjRef, parent_idx: Option<u64>, parent_ref: Option<ObjRef>) -> PagesNode fails { Error } {
+    let dict = PdfDict.new()
+    dict.add_name("Type", "Pages")?
+    if parent_ref is .Some(pref) {
+        dict.add_ref("Parent", pref.id, pref.gen)?
+    }
+    PagesNode {
+        self_ref: self_ref,
+        parent_idx: parent_idx,
+        parent_ref: parent_ref,
+        kids: Vec.new(),
+        dict: move dict,
+    }
+}
+
+/// Validates that `node` represents a `/Pages` dictionary.
+pub fn PagesNode.validate(node: PagesNode) -> bool {
+    if node.dict.get_view("Type") is .Some(v) {
+        if v is .Name(s) {
+            return s == "Pages"
+        }
+    }
+    false
+}
+
+/// Single PDF `/Page` object, its `/Resources`, graphics state stack, and active content stream.
+pub struct Page {
+    pub self_ref: ObjRef,
+    pub parent_idx: Option<u64>,
+    pub parent_ref: Option<ObjRef>,
+    pub dict: PdfDict,
+    pub resources: PdfDict,
+    pub fonts_res: PdfDict,
+    pub xobjects_res: PdfDict,
+    pub ext_gstates_res: PdfDict,
+    pub shadings_res: PdfDict,
+    pub gstate: GStateStack,
+    pub gmode: u32,
+    pub str_pos: Point,
+    pub cur_pos: Point,
+    pub text_pos: Point,
+    pub text_matrix: TransMatrix,
+    pub contents_refs: Vec<ObjRef>,
+    pub active_stream: MemStream,
+    pub active_stream_ref: ObjRef,
+    pub active_filter: u32,
+    pub sealed_streams: Vec<ContentStream>,
+    pub removed: bool,
+    pub valid: bool,
+}
+
+fn build_default_resources() -> PdfDict fails { Error } {
+    let res = PdfDict.new()
+    let procset = PdfArray.new()
+    procset.add_name("PDF")?
+    procset.add_name("Text")?
+    procset.add_name("ImageB")?
+    procset.add_name("ImageC")?
+    procset.add_name("ImageI")?
+    res.add("ProcSet", .Array(move procset))?
+    res
+}
+
+/// Creates a new blank A4 `/Page` bound to `self_ref` with initial content stream `contents_ref`.
+pub fn Page.new(self_ref: ObjRef, contents_ref: ObjRef) -> Page fails { Error } {
+    let dict = PdfDict.new()
+    dict.add_name("Type", "Page")?
+    let media_box = PdfArray.from_box(Rect.new(0.0, 0.0, DEF_PAGE_WIDTH, DEF_PAGE_HEIGHT))?
+    dict.add("MediaBox", .Array(move media_box))?
+    dict.add_ref("Contents", contents_ref.id, contents_ref.gen)?
+
+    let resources = build_default_resources()?
+    let contents_refs: Vec<ObjRef> = Vec.with_capacity(2)
+    contents_refs.push(contents_ref)
+
+    Page {
+        self_ref: self_ref,
+        parent_idx: .None,
+        parent_ref: .None,
+        dict: move dict,
+        resources: move resources,
+        fonts_res: PdfDict.new(),
+        xobjects_res: PdfDict.new(),
+        ext_gstates_res: PdfDict.new(),
+        shadings_res: PdfDict.new(),
+        gstate: GStateStack.new(),
+        gmode: GMODE_PAGE_DESCRIPTION,
+        str_pos: Point.new(0.0, 0.0),
+        cur_pos: Point.new(0.0, 0.0),
+        text_pos: Point.new(0.0, 0.0),
+        text_matrix: TransMatrix.identity(),
+        contents_refs: move contents_refs,
+        active_stream: MemStream.new(),
+        active_stream_ref: contents_ref,
+        active_filter: STREAM_FILTER_NONE,
+        sealed_streams: Vec.new(),
+        removed: false,
+        valid: true,
+    }
+}
+
+/// Validates that `page` is an active `/Page` object.
+pub fn Page.validate(p: Page) -> bool {
+    if !p.valid || p.removed {
+        return false
+    }
+    if p.dict.get_view("Type") is .Some(v) {
+        if v is .Name(s) {
+            return s == "Page"
+        }
+    }
+    false
+}
+
+/// Verifies `p` is valid and that `(p.gmode & mode_mask) != 0`.
+pub fn Page.check_state(p: Page, mode_mask: u32) fails { Error } {
+    if !p.validate() {
+        fail .InvalidPage
+    }
+    if (p.gmode & mode_mask) == 0 {
+        fail .PageInvalidGmode
+    }
+}
+
+/// Sets the compression filter flags (e.g. `STREAM_FILTER_FLATE_DECODE`) for the active content stream.
+pub fn Page.set_filter(mut p: Page, filter: u32) {
+    p.active_filter = filter
+}
+
+fn read_box_from_array(arr: PdfArray) -> Rect {
+    let left: f32 = 0.0
+    let bottom: f32 = 0.0
+    let right: f32 = 0.0
+    let top: f32 = 0.0
+    if arr.get_view(0) is .Some(v0) {
+        if v0 is .Real(r) { left = r } else if v0 is .Number(n) { left = n.to_f32() }
+    }
+    if arr.get_view(1) is .Some(v1) {
+        if v1 is .Real(r) { bottom = r } else if v1 is .Number(n) { bottom = n.to_f32() }
+    }
+    if arr.get_view(2) is .Some(v2) {
+        if v2 is .Real(r) { right = r } else if v2 is .Number(n) { right = n.to_f32() }
+    }
+    if arr.get_view(3) is .Some(v3) {
+        if v3 is .Real(r) { top = r } else if v3 is .Number(n) { top = n.to_f32() }
+    }
+    Rect.new(left, bottom, right, top)
+}
+
+/// Reads `/MediaBox` directly from `p`.
+pub fn Page.get_media_box(p: Page) -> Rect {
+    if !p.validate() {
+        return Rect.new(0.0, 0.0, 0.0, 0.0)
+    }
+    if p.dict.get_view("MediaBox") is .Some(v) {
+        if v is .Array(arr) {
+            return read_box_from_array(arr)
+        }
+    }
+    Rect.new(0.0, 0.0, 0.0, 0.0)
+}
+
+/// Returns page width (`MediaBox.right`).
+pub fn Page.get_width(p: Page) -> f32 {
+    p.get_media_box().right
+}
+
+/// Returns page height (`MediaBox.top`).
+pub fn Page.get_height(p: Page) -> f32 {
+    p.get_media_box().top
+}
+
+/// Updates one component (`0..4`) of a page box array (`MediaBox`, `CropBox`, etc.).
+pub fn Page.set_box_value(mut p: Page, name: str, index: u64, value: f32) fails { Error } {
+    if !p.validate() {
+        fail .InvalidPage
+    }
+    if index >= 4 {
+        fail .PageInvalidIndex
+    }
+    let idx = p.dict.find_index(name) ?? fail .PageCannotFindObject
+    let taken = std.mem.replace(mut p.dict.entries[idx].value, .Null)
+    match move taken {
+        .Array(arr) => {
+            if index >= arr.items.len() {
+                p.dict.entries[idx].value = .Array(move arr)
+                fail .PageInvalidIndex
+            }
+            let r = PdfObj.real(value)?
+            arr.items[index] = move r
+            p.dict.entries[idx].value = .Array(move arr)
+        }
+        other => {
+            p.dict.entries[idx].value = move other
+            fail .PageCannotFindObject
+        }
+    }
+}
+
+/// Sets the page width (`MediaBox` right coordinate) within `[MIN_PAGE_WIDTH, MAX_PAGE_WIDTH]`.
+pub fn Page.set_width(mut p: Page, value: f32) fails { Error } {
+    if value < MIN_PAGE_WIDTH || value > MAX_PAGE_WIDTH {
+        fail .PageInvalidSize
+    }
+    p.set_box_value("MediaBox", 2, value)?
+}
+
+/// Sets the page height (`MediaBox` top coordinate) within `[MIN_PAGE_HEIGHT, MAX_PAGE_HEIGHT]`.
+pub fn Page.set_height(mut p: Page, value: f32) fails { Error } {
+    if value < MIN_PAGE_HEIGHT || value > MAX_PAGE_HEIGHT {
+        fail .PageInvalidSize
+    }
+    p.set_box_value("MediaBox", 3, value)?
+}
+
+/// Sets page dimensions from a predefined `PageSize` and `PageDirection`.
+pub fn Page.set_size(mut p: Page, size: PageSize, direction: PageDirection) fails { Error } {
+    if !p.validate() {
+        fail .InvalidPage
+    }
+    let dims = page_size_dimensions(size, direction)
+    p.set_width(dims.0)?
+    p.set_height(dims.1)?
+}
+
+/// Sets one of the page boundary boxes (`MediaBox`, `CropBox`, `BleedBox`, `TrimBox`, `ArtBox`).
+pub fn Page.set_boundary(
+    mut p: Page,
+    boundary: PageBoundary,
+    left: f32,
+    bottom: f32,
+    right: f32,
+    top: f32
+) fails { Error } {
+    if !p.validate() {
+        fail .InvalidPage
+    }
+    let key = match boundary {
+        .MediaBox => "MediaBox",
+        .CropBox => "CropBox",
+        .BleedBox => "BleedBox",
+        .TrimBox => "TrimBox",
+        .ArtBox => "ArtBox",
+    }
+    let arr = PdfArray.from_box(Rect.new(left, bottom, right, top))?
+    p.dict.add(key, .Array(move arr))?
+}
+
+/// Sets page `/Rotate` (must be a multiple of 90 degrees).
+pub fn Page.set_rotate(mut p: Page, angle: u16) fails { Error } {
+    if !p.validate() {
+        fail .InvalidPage
+    }
+    if angle % 90 != 0 {
+        fail .PageInvalidRotateValue
+    }
+    p.dict.add_number("Rotate", angle.to_i32())?
+}
+
+/// Sets page `/PZ` preferred zoom factor within `[0.08, 32.0]`.
+pub fn Page.set_zoom(mut p: Page, zoom: f32) fails { Error } {
+    if !p.validate() {
+        fail .InvalidPage
+    }
+    if zoom < 0.08 || zoom > 32.0 {
+        fail .InvalidParameter
+    }
+    p.dict.add_real("PZ", zoom)?
+}
+
+// --- Resource registration helpers ---
+
+priv fn register_resource_ref(mut dict: PdfDict, prefix: str, target_ref: ObjRef, one_based: bool) -> str fails { Error } {
+    if dict.find_key_by_ref(target_ref) is .Some(existing) {
+        return existing
+    }
+    let idx = if one_based { dict.len() + 1 } else { dict.len() }
+    let name_buf = std.bytes.Bytes.with_capacity(16)
+    name_buf.push_str(prefix)
+    name_buf.push_u64(idx)
+    let name = name_buf.to_str() catch { Malformed { .. } => fail .NameInvalidValue }
+    dict.add_ref(name, target_ref.id, target_ref.gen)?
+    name
+}
+
+/// Registers (or retrieves) the local `/Font` resource name (`F1`, `F2`, ...) for `font_ref`.
+pub fn Page.get_local_font_name(mut p: Page, font_ref: ObjRef) -> str fails { Error } {
+    register_resource_ref(mut p.fonts_res, "F", font_ref, true)?
+}
+
+/// Registers (or retrieves) the local `/XObject` resource name (`X1`, `X2`, ...) for `xobj_ref`.
+pub fn Page.get_xobject_name(mut p: Page, xobj_ref: ObjRef) -> str fails { Error } {
+    register_resource_ref(mut p.xobjects_res, "X", xobj_ref, true)?
+}
+
+/// Registers (or retrieves) the local `/ExtGState` resource name (`E1`, `E2`, ...) for `eg_ref`.
+pub fn Page.get_ext_gstate_name(mut p: Page, eg_ref: ObjRef) -> str fails { Error } {
+    register_resource_ref(mut p.ext_gstates_res, "E", eg_ref, true)?
+}
+
+/// Registers (or retrieves) the local `/Shading` resource name (`Sh0`, `Sh1`, ...) for `shading_ref`.
+pub fn Page.get_shading_name(mut p: Page, shading_ref: ObjRef) -> str fails { Error } {
+    register_resource_ref(mut p.shadings_res, "Sh", shading_ref, false)?
+}
+
+// --- Page state getters ---
+
+pub fn Page.get_current_font_ref(p: Page) -> Option<ObjRef> {
+    if p.validate() { return p.gstate.current().font_ref }
+    .None
+}
+
+pub fn Page.get_current_font_size(p: Page) -> f32 {
+    if p.validate() {
+        let cur = p.gstate.current()
+        if cur.font_ref.is_some() { return cur.font_size }
+    }
+    0.0
+}
+
+pub fn Page.get_trans_matrix(p: Page) -> TransMatrix {
+    if p.validate() { return p.gstate.current().trans_matrix }
+    TransMatrix.identity()
+}
+
+pub fn Page.get_line_width(p: Page) -> f32 {
+    if p.validate() { return p.gstate.current().line_width }
+    DEF_LINEWIDTH
+}
+
+pub fn Page.get_line_cap(p: Page) -> LineCap {
+    if p.validate() { return p.gstate.current().line_cap }
+    DEF_LINECAP
+}
+
+pub fn Page.get_line_join(p: Page) -> LineJoin {
+    if p.validate() { return p.gstate.current().line_join }
+    DEF_LINEJOIN
+}
+
+pub fn Page.get_miter_limit(p: Page) -> f32 {
+    if p.validate() { return p.gstate.current().miter_limit }
+    DEF_MITERLIMIT
+}
+
+pub fn Page.get_dash(p: Page) -> DashMode {
+    if p.validate() { return p.gstate.current().dash_mode }
+    DashMode {
+        ptn: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        num_ptn: 0,
+        phase: 0.0,
+    }
+}
+
+pub fn Page.get_flat(p: Page) -> f32 {
+    if p.validate() { return p.gstate.current().flatness }
+    DEF_FLATNESS
+}
+
+pub fn Page.get_word_space(p: Page) -> f32 {
+    if p.validate() { return p.gstate.current().word_space }
+    DEF_WORDSPACE
+}
+
+pub fn Page.get_char_space(p: Page) -> f32 {
+    if p.validate() { return p.gstate.current().char_space }
+    DEF_CHARSPACE
+}
+
+pub fn Page.get_horizontal_scalling(p: Page) -> f32 {
+    if p.validate() { return p.gstate.current().h_scalling }
+    DEF_HSCALING
+}
+
+pub fn Page.get_horizontal_scaling(p: Page) -> f32 {
+    p.get_horizontal_scalling()
+}
+
+pub fn Page.get_text_leading(p: Page) -> f32 {
+    if p.validate() { return p.gstate.current().text_leading }
+    DEF_LEADING
+}
+
+pub fn Page.get_text_rendering_mode(p: Page) -> TextRenderingMode {
+    if p.validate() { return p.gstate.current().rendering_mode }
+    DEF_RENDERING_MODE
+}
+
+pub fn Page.get_text_rise(p: Page) -> f32 {
+    if p.validate() { return p.gstate.current().text_rise }
+    DEF_RISE
+}
+
+pub fn Page.get_text_raise(p: Page) -> f32 {
+    p.get_text_rise()
+}
+
+pub fn Page.get_rgb_fill(p: Page) -> RgbColor {
+    if p.validate() {
+        let cur = p.gstate.current()
+        if cur.cs_fill == .DeviceRgb { return cur.rgb_fill }
+    }
+    RgbColor.new(0.0, 0.0, 0.0)
+}
+
+pub fn Page.get_rgb_stroke(p: Page) -> RgbColor {
+    if p.validate() {
+        let cur = p.gstate.current()
+        if cur.cs_stroke == .DeviceRgb { return cur.rgb_stroke }
+    }
+    RgbColor.new(0.0, 0.0, 0.0)
+}
+
+pub fn Page.get_cmyk_fill(p: Page) -> CmykColor {
+    if p.validate() {
+        let cur = p.gstate.current()
+        if cur.cs_fill == .DeviceCmyk { return cur.cmyk_fill }
+    }
+    CmykColor.new(0.0, 0.0, 0.0, 0.0)
+}
+
+pub fn Page.get_cmyk_stroke(p: Page) -> CmykColor {
+    if p.validate() {
+        let cur = p.gstate.current()
+        if cur.cs_stroke == .DeviceCmyk { return cur.cmyk_stroke }
+    }
+    CmykColor.new(0.0, 0.0, 0.0, 0.0)
+}
+
+pub fn Page.get_gray_fill(p: Page) -> f32 {
+    if p.validate() {
+        let cur = p.gstate.current()
+        if cur.cs_fill == .DeviceGray { return cur.gray_fill }
+    }
+    0.0
+}
+
+pub fn Page.get_gray_stroke(p: Page) -> f32 {
+    if p.validate() {
+        let cur = p.gstate.current()
+        if cur.cs_stroke == .DeviceGray { return cur.gray_stroke }
+    }
+    0.0
+}
+
+pub fn Page.get_stroking_color_space(p: Page) -> Option<ColorSpace> {
+    if p.validate() { return .Some(p.gstate.current().cs_stroke) }
+    .None
+}
+
+pub fn Page.get_filling_color_space(p: Page) -> Option<ColorSpace> {
+    if p.validate() { return .Some(p.gstate.current().cs_fill) }
+    .None
+}
+
+pub fn Page.get_text_matrix(p: Page) -> TransMatrix {
+    if p.validate() { return p.text_matrix }
+    TransMatrix.identity()
+}
+
+pub fn Page.get_gstate_depth(p: Page) -> u32 {
+    if p.validate() { return p.gstate.depth() }
+    0
+}
+
+pub fn Page.get_gmode(p: Page) -> u32 {
+    if p.validate() { return p.gmode }
+    0
+}
+
+pub fn Page.get_current_pos(p: Page) -> Point {
+    if p.validate() && (p.gmode & GMODE_PATH_OBJECT) != 0 {
+        return p.cur_pos
+    }
+    Point.new(0.0, 0.0)
+}
+
+pub fn Page.get_current_text_pos(p: Page) -> Point {
+    if p.validate() && (p.gmode & GMODE_TEXT_OBJECT) != 0 {
+        return p.text_pos
+    }
+    Point.new(0.0, 0.0)
+}
+
+/// Creates a Form XObject stream painted as a solid white rectangle (`HPDF_Page_CreateXObjectAsWhiteRect`).
+pub fn create_xobject_as_white_rect(xobj_ref: ObjRef, rect: Rect) -> PdfDict fails { Error } {
+    let bottom = if rect.top < rect.bottom { rect.top } else { rect.bottom }
+    let top = if rect.top < rect.bottom { rect.bottom } else { rect.top }
+    let w = rect.right - rect.left
+    let h = top - bottom
+
+    let xobj = PdfDict.new_stream()
+    xobj.filter = STREAM_FILTER_FLATE_DECODE
+
+    let res = PdfDict.new()
+    let procset = PdfArray.new()
+    procset.add_name("PDF")?
+    procset.add_name("ImageC")?
+    res.add("ProcSet", .Array(move procset))?
+    res.add("XObject", .Dict(PdfDict.new()))?
+    xobj.add("Resources", .Dict(move res))?
+
+    let bbox = PdfArray.from_box(Rect.new(0.0, 0.0, w, h))?
+    xobj.add("BBox", .Array(move bbox))?
+
+    let mat = PdfArray.new()
+    mat.add_real(1.0)?
+    mat.add_real(0.0)?
+    mat.add_real(0.0)?
+    mat.add_real(1.0)?
+    mat.add_real(0.0)?
+    mat.add_real(0.0)?
+    xobj.add("Matrix", .Array(move mat))?
+
+    xobj.add_number("FormType", 1)?
+    xobj.add_name("Subtype", "Form")?
+    xobj.add_name("Type", "XObject")?
+
+    let ms = MemStream.new()
+    ms.write_str("1 g\n0 0 ")
+    ms.write_real(w)
+    ms.write_byte(0x20)
+    ms.write_real(h)
+    ms.write_str(" re\nf")
+    xobj.stream = .Some(move ms)
+    let _ = xobj_ref
+    xobj
+}
+
+/// Closes any unclosed path/text block and restores unmatched `q` graphics states before serialization.
+pub fn Page.before_write(mut p: Page) fails { Error } {
+    if !p.validate() {
+        return
+    }
+    if p.gmode == GMODE_PATH_OBJECT || p.gmode == GMODE_CLIPPING_PATH {
+        p.end_path()?
+    }
+    if p.gmode == GMODE_TEXT_OBJECT {
+        p.end_text()?
+    }
+    while p.gstate.can_restore() {
+        p.grestore()?
+    }
+}
+
+/// Builds a complete `/Page` `PdfDict` including assembled `/Resources` and `/Contents`.
+pub fn Page.build_pdf_dict(p: Page) -> PdfDict fails { Error } {
+    let out = p.dict.clone()
+
+    // Assemble /Resources with any populated sub-dictionaries
+    let res = p.resources.clone()
+    if p.fonts_res.len() > 0 {
+        res.add("Font", .Dict(p.fonts_res.clone()))?
+    }
+    if p.xobjects_res.len() > 0 {
+        res.add("XObject", .Dict(p.xobjects_res.clone()))?
+    }
+    if p.ext_gstates_res.len() > 0 {
+        res.add("ExtGState", .Dict(p.ext_gstates_res.clone()))?
+    }
+    if p.shadings_res.len() > 0 {
+        res.add("Shading", .Dict(p.shadings_res.clone()))?
+    }
+    out.add("Resources", .Dict(move res))?
+
+    // Assemble /Contents as single indirect ref or array of indirect refs
+    if p.contents_refs.len() == 1 {
+        let cr = p.contents_refs[0]
+        out.add_ref("Contents", cr.id, cr.gen)?
+    } else if p.contents_refs.len() > 1 {
+        let arr = PdfArray.new()
+        for i in 0..p.contents_refs.len() {
+            let cr = p.contents_refs[i]
+            arr.add_ref(cr.id, cr.gen)?
+        }
+        out.add("Contents", .Array(move arr))?
+    }
+
+    out
+}
+
+/// Writes this page's dictionary and all its owned content streams into `xref`.
+pub fn Page.write_to_xref(p: Page, mut xref: Xref) fails { Error } {
+    let page_dict = p.build_pdf_dict()?
+    xref.set_obj(p.self_ref, .Dict(move page_dict))?
+
+    for i in 0..p.sealed_streams.len() {
+        let sd = p.sealed_streams[i].to_pdf_dict()
+        xref.set_obj(p.sealed_streams[i].self_ref, .Dict(move sd))?
+    }
+
+    let active_dict = PdfDict.new()
+    active_dict.stream = .Some(p.active_stream.clone())
+    active_dict.filter = p.active_filter
+    xref.set_obj(p.active_stream_ref, .Dict(move active_dict))?
+}
+
+// --- PagesTree: hierarchical /Pages management ---
+
+/// Hierarchical tree of `/Pages` nodes and `/Page` leaves.
+pub struct PagesTree {
+    pub nodes: Vec<PagesNode>,
+    pub pages: Vec<Page>,
+    pub page_order: Vec<u64>,
+}
+
+/// Creates a new `PagesTree` with a single root `/Pages` node at index `0`.
+pub fn PagesTree.new(root_ref: ObjRef) -> PagesTree fails { Error } {
+    let nodes: Vec<PagesNode> = Vec.with_capacity(4)
+    nodes.push(PagesNode.new(root_ref, .None, .None)?)
+    PagesTree {
+        nodes: move nodes,
+        pages: Vec.with_capacity(8),
+        page_order: Vec.with_capacity(8),
+    }
+}
+
+/// Appends a child `/Pages` node under `parent_idx` and returns its node index.
+pub fn PagesTree.add_pages_node(mut t: PagesTree, parent_idx: u64, node_ref: ObjRef) -> u64 fails { Error } {
+    if parent_idx >= t.nodes.len() {
+        fail .InvalidPages
+    }
+    let parent_ref = t.nodes[parent_idx].self_ref
+    let node_idx = t.nodes.len()
+    t.nodes.push(PagesNode.new(node_ref, .Some(parent_idx), .Some(parent_ref))?)
+    t.nodes[parent_idx].kids.push(.Node(node_idx))
+    node_idx
+}
+
+/// Registers an existing `Page` under `/Pages` node `parent_idx` and returns its stable `page_idx`.
+pub fn PagesTree.add_page(mut t: PagesTree, parent_idx: u64, move page: Page) -> u64 fails { Error } {
+    if parent_idx >= t.nodes.len() {
+        fail .InvalidPages
+    }
+    if page.parent_ref.is_some() || page.dict.get_view("Parent").is_some() {
+        fail .PageCannotSetParent
+    }
+    let parent_ref = t.nodes[parent_idx].self_ref
+    page.parent_idx = .Some(parent_idx)
+    page.parent_ref = .Some(parent_ref)
+    page.dict.add_ref("Parent", parent_ref.id, parent_ref.gen)?
+
+    let page_idx = t.pages.len()
+    t.pages.push(move page)
+    t.nodes[parent_idx].kids.push(.Page(page_idx))
+    t.page_order.push(page_idx)
+    page_idx
+}
+
+/// Inserts `page` immediately before `target_page_idx` in its parent `/Pages` node and document order.
+pub fn PagesTree.insert_page_before(mut t: PagesTree, target_page_idx: u64, move page: Page) -> u64 fails { Error } {
+    if target_page_idx >= t.pages.len() || t.pages[target_page_idx].removed {
+        fail .InvalidPage
+    }
+    let parent_idx = t.pages[target_page_idx].parent_idx ?? fail .PageCannotSetParent
+    if parent_idx >= t.nodes.len() {
+        fail .InvalidPages
+    }
+    if page.parent_ref.is_some() || page.dict.get_view("Parent").is_some() {
+        fail .PageCannotSetParent
+    }
+
+    let parent_ref = t.nodes[parent_idx].self_ref
+    page.parent_idx = .Some(parent_idx)
+    page.parent_ref = .Some(parent_ref)
+    page.dict.add_ref("Parent", parent_ref.id, parent_ref.gen)?
+
+    let new_idx = t.pages.len()
+    t.pages.push(move page)
+
+    // Insert into parent node's kids right before .Page(target_page_idx)
+    let kids = t.nodes[parent_idx].kids
+    let inserted_kid = false
+    let new_kids: Vec<PagesKid> = Vec.with_capacity(kids.len() + 1)
+    for i in 0..kids.len() {
+        let k = kids[i]
+        if !inserted_kid {
+            if k is .Page(pid) {
+                if pid == target_page_idx {
+                    new_kids.push(.Page(new_idx))
+                    inserted_kid = true
+                }
+            }
+        }
+        new_kids.push(k)
+    }
+    if !inserted_kid {
+        fail .PageCannotFindObject
+    }
+    t.nodes[parent_idx].kids = move new_kids
+
+    // Insert into document logical page_order right before target_page_idx
+    let new_order: Vec<u64> = Vec.with_capacity(t.page_order.len() + 1)
+    let inserted_order = false
+    for i in 0..t.page_order.len() {
+        let pid = t.page_order[i]
+        if !inserted_order && pid == target_page_idx {
+            new_order.push(new_idx)
+            inserted_order = true
+        }
+        new_order.push(pid)
+    }
+    if !inserted_order {
+        new_order.push(new_idx)
+    }
+    t.page_order = move new_order
+
+    new_idx
+}
+
+/// Removes `page_idx` from its parent `/Pages` node and logical page order.
+pub fn PagesTree.remove_page(mut t: PagesTree, page_idx: u64) fails { Error } {
+    if page_idx >= t.pages.len() || t.pages[page_idx].removed {
+        fail .InvalidPage
+    }
+    let parent_idx = t.pages[page_idx].parent_idx ?? fail .PageCannotSetParent
+    if parent_idx < t.nodes.len() {
+        let old_kids = t.nodes[parent_idx].kids
+        let filtered: Vec<PagesKid> = Vec.with_capacity(old_kids.len())
+        for i in 0..old_kids.len() {
+            let k = old_kids[i]
+            let drop_this = if k is .Page(pid) { pid == page_idx } else { false }
+            if !drop_this {
+                filtered.push(k)
+            }
+        }
+        t.nodes[parent_idx].kids = move filtered
+    }
+    let new_order: Vec<u64> = Vec.with_capacity(t.page_order.len())
+    for i in 0..t.page_order.len() {
+        if t.page_order[i] != page_idx {
+            new_order.push(t.page_order[i])
+        }
+    }
+    t.page_order = move new_order
+    t.pages[page_idx].removed = true
+    t.pages[page_idx].valid = false
+}
+
+/// Recursively counts non-removed pages under `/Pages` node `node_idx`.
+pub fn PagesTree.count_pages_in_node(t: PagesTree, node_idx: u64) -> u32 {
+    if node_idx >= t.nodes.len() {
+        return 0
+    }
+    let count: u32 = 0
+    let kids = t.nodes[node_idx].kids
+    for i in 0..kids.len() {
+        match kids[i] {
+            .Node(child_idx) => count += t.count_pages_in_node(child_idx),
+            .Page(page_idx) => {
+                if page_idx < t.pages.len() && !t.pages[page_idx].removed {
+                    count += 1
+                }
+            }
+        }
+    }
+    count
+}
+
+/// Total number of active pages in the tree.
+pub fn PagesTree.total_pages(t: PagesTree) -> u32 {
+    t.count_pages_in_node(0)
+}
+
+fn is_inheritable_key(key: str) -> bool {
+    key == "Resources" || key == "MediaBox" || key == "CropBox" || key == "Rotate"
+}
+
+/// Searches `page_idx` and then walks its ancestor `/Pages` nodes for an inheritable entry.
+pub fn PagesTree.get_inheritable_item(t: PagesTree, page_idx: u64, key: str) -> Option<view PdfObj> {
+    if page_idx >= t.pages.len() || t.pages[page_idx].removed {
+        return .None
+    }
+    if !is_inheritable_key(key) {
+        return .None
+    }
+    if t.pages[page_idx].dict.get_view(key) is .Some(v) {
+        return .Some(v)
+    }
+    let cur = t.pages[page_idx].parent_idx
+    while cur is .Some(nidx) {
+        if nidx >= t.nodes.len() {
+            break
+        }
+        if t.nodes[nidx].dict.get_view(key) is .Some(v) {
+            return .Some(v)
+        }
+        cur = t.nodes[nidx].parent_idx
+    }
+    .None
+}
+
+/// Resolves `/MediaBox` for `page_idx` (including inheritance from parent `/Pages` nodes).
+pub fn PagesTree.get_media_box(t: PagesTree, page_idx: u64) -> Rect {
+    if t.get_inheritable_item(page_idx, "MediaBox") is .Some(v) {
+        if v is .Array(arr) {
+            return read_box_from_array(arr)
+        }
+    }
+    Rect.new(0.0, 0.0, 0.0, 0.0)
+}
+
+/// Sets an inheritable boundary box on `/Pages` node `node_idx`.
+pub fn PagesTree.set_node_boundary(mut t: PagesTree, node_idx: u64, boundary: PageBoundary, rect: Rect) fails { Error } {
+    if node_idx >= t.nodes.len() {
+        fail .InvalidPages
+    }
+    let key = match boundary {
+        .MediaBox => "MediaBox",
+        .CropBox => "CropBox",
+        .BleedBox => "BleedBox",
+        .TrimBox => "TrimBox",
+        .ArtBox => "ArtBox",
+    }
+    let arr = PdfArray.from_box(rect)?
+    t.nodes[node_idx].dict.add(key, .Array(move arr))?
+}
+
+/// Runs `before_write` on all active pages, updates `/Kids` and `/Count` on all
+/// `/Pages` nodes, and writes all nodes, pages, and streams into `xref`.
+pub fn PagesTree.prepare_and_write_to_xref(mut t: PagesTree, mut xref: Xref) fails { Error } {
+    for i in 0..t.pages.len() {
+        if !t.pages[i].removed {
+            t.pages[i].before_write()?
+        }
+    }
+
+    for nidx in 0..t.nodes.len() {
+        let count = t.count_pages_in_node(nidx)
+        let kids_arr = PdfArray.new()
+        let kids = t.nodes[nidx].kids
+        for k in 0..kids.len() {
+            match kids[k] {
+                .Node(cidx) => {
+                    if cidx < t.nodes.len() {
+                        let r = t.nodes[cidx].self_ref
+                        kids_arr.add_ref(r.id, r.gen)?
+                    }
+                }
+                .Page(pidx) => {
+                    if pidx < t.pages.len() && !t.pages[pidx].removed {
+                        let r = t.pages[pidx].self_ref
+                        kids_arr.add_ref(r.id, r.gen)?
+                    }
+                }
+            }
+        }
+        let node_dict = t.nodes[nidx].dict.clone()
+        node_dict.add("Kids", .Array(move kids_arr))?
+        node_dict.add_number("Count", count.to_i32())?
+        xref.set_obj(t.nodes[nidx].self_ref, .Dict(move node_dict))?
+    }
+
+    for i in 0..t.pages.len() {
+        if !t.pages[i].removed {
+            t.pages[i].write_to_xref(mut xref)?
+        }
+    }
+}
+
+test "pages sizes, boundaries, rotation and zoom" {
+    let p = Page.new(ObjRef.new(3, 0), ObjRef.new(4, 0))?
+    assert p.validate()
+    assert p.get_width() > 595.0 && p.get_height() > 841.0
+
+    p.set_size(.Letter, .Landscape)?
+    assert p.get_width() == 792.0
+    assert p.get_height() == 612.0
+
+    p.set_boundary(.CropBox, 10.0, 20.0, 780.0, 600.0)?
+    p.set_boundary(.TrimBox, 15.0, 25.0, 775.0, 595.0)?
+    p.set_rotate(90)?
+    p.set_zoom(1.5)?
+
+    assert (try p.set_rotate(45)) == .Err(.PageInvalidRotateValue)
+    assert (try p.set_width(1.0)) == .Err(.PageInvalidSize)
+    assert (try p.set_zoom(0.01)) == .Err(.InvalidParameter)
+
+    let dict = p.build_pdf_dict()?
+    let ms = MemStream.new()
+    dict.write(mut ms)?
+    let text = ms.buf.to_str()?
+    assert text.contains("/Type /Page")
+    assert text.contains("/MediaBox [0 0 792 612]")
+    assert text.contains("/CropBox [10 20 780 600]")
+    assert text.contains("/TrimBox [15 25 775 595]")
+    assert text.contains("/Rotate 90")
+    assert text.contains("/PZ 1.5")
+    assert text.contains("/Contents 4 0 R")
+    assert text.contains("/ProcSet [/PDF /Text /ImageB /ImageC /ImageI]")
+}
+
+test "pages tree hierarchy, insert, remove, inheritance and xref write" {
+    let xref = Xref.new(0)
+    let root_ref = xref.reserve()?
+    let tree = PagesTree.new(root_ref)?
+
+    let sub_ref = xref.reserve()?
+    let sub_idx = tree.add_pages_node(0, sub_ref)?
+    tree.set_node_boundary(sub_idx, .CropBox, Rect.new(5.0, 5.0, 500.0, 700.0))?
+
+    let p1_ref = xref.reserve()?
+    let c1_ref = xref.reserve()?
+    let p1 = Page.new(p1_ref, c1_ref)?
+    p1.active_stream.write_str("q 0 0 50 50 re f Q\n")
+    let idx1 = tree.add_page(sub_idx, move p1)?
+
+    let p2_ref = xref.reserve()?
+    let c2_ref = xref.reserve()?
+    let p2 = Page.new(p2_ref, c2_ref)?
+    let idx2 = tree.add_page(0, move p2)?
+
+    let p3_ref = xref.reserve()?
+    let c3_ref = xref.reserve()?
+    let p3 = Page.new(p3_ref, c3_ref)?
+    let idx3 = tree.insert_page_before(idx1, move p3)?
+
+    assert tree.total_pages() == 3
+    assert tree.count_pages_in_node(sub_idx) == 2
+    assert tree.page_order.len() == 3
+    assert tree.page_order[0] == idx3
+    assert tree.page_order[1] == idx1
+    assert tree.page_order[2] == idx2
+
+    // Inherited CropBox from sub_idx onto idx1
+    assert tree.get_inheritable_item(idx1, "CropBox").is_some()
+    assert tree.get_inheritable_item(idx1, "UnknownKey").is_none()
+
+    tree.remove_page(idx2)?
+    assert tree.total_pages() == 2
+    assert tree.page_order.len() == 2
+
+    tree.prepare_and_write_to_xref(mut xref)?
+    if xref.get_entry_by_id(root_ref.id) is .Some(eroot) {
+        let s = MemStream.new()
+        eroot.obj.write(mut s)?
+        let t = s.buf.to_str()?
+        assert t.contains("/Count 2")
+        assert t.contains("/Type /Pages")
+    } else {
+        assert false
+    }
+}

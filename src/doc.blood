@@ -1,0 +1,667 @@
+namespace bpdf
+
+// Main PDF Document orchestrator ported from `src/hpdf_doc.c` and `include/hpdf_doc.h`.
+//
+// Deferred items to later phases:
+// - Fonts & Encoders (`GetFont`, `GetEncoder`, `LoadType1/TTFont*`) -> F3 / F6.
+// - Images (`LoadRawImage*`, `LoadJpegImage*`, `LoadPngImage*`) -> F4.
+// - Encryption (`SetPassword`, `SetPermission`, `SetEncryptionMode`), Outlines (`CreateOutline`),
+//   Embedded files (`AttachFile`), Shading (`Shading_New`), PDF/A & ICC (`SetPDFAConformance`,
+//   `OutputIntent`, `ICC_*`) -> F5.
+
+/// Main PDF document handle (`HPDF_Doc_Rec`).
+pub struct Document {
+    pub pdf_version: PdfVer,
+    pub catalog: Catalog,
+    pub info: Info,
+    pub pages_tree: PagesTree,
+    pub cur_pages_idx: u64,
+    pub cur_page_idx: Option<u64>,
+    pub page_per_pages: u32,
+    pub cur_page_num: u32,
+    pub ext_gstates: Vec<ExtGState>,
+    pub compression_mode: u32,
+    pub xref: Xref,
+    pub stream: MemStream,
+    pub error: ErrorState,
+    pub pdfa_type: PdfAType,
+    pub valid: bool,
+    /// True while a document is loaded (`HPDF_HasDoc`); false after `free_doc`.
+    pub doc_open: bool,
+}
+
+priv fn init_fresh_state(mut doc: Document) fails { Error } {
+    doc.xref = Xref.new(0)
+    let catalog_ref = doc.xref.reserve()?
+    let root_pages_ref = doc.xref.reserve()?
+    let info_ref = doc.xref.reserve()?
+
+    doc.catalog = Catalog.new(catalog_ref, root_pages_ref)?
+    doc.pages_tree = PagesTree.new(root_pages_ref)?
+    doc.info = Info.new(info_ref)
+    doc.info.set_attr(.Producer, "Haru Free PDF Library ${VERSION_TEXT}")?
+
+    doc.pdf_version = .V13
+    doc.cur_pages_idx = 0
+    doc.cur_page_idx = .None
+    doc.page_per_pages = 0
+    doc.cur_page_num = 0
+    doc.ext_gstates.clear()
+    doc.compression_mode = COMP_NONE
+    doc.stream.clear()
+    doc.error.reset()
+    doc.pdfa_type = .NonPdfA
+    doc.valid = true
+    doc.doc_open = true
+}
+
+/// Creates and initializes a new blank PDF document (default PDF-1.3, Producer set).
+pub fn Document.new() -> Document fails { Error } {
+    let xref = Xref.new(0)
+    let catalog_ref = xref.reserve()?
+    let root_pages_ref = xref.reserve()?
+    let info_ref = xref.reserve()?
+
+    let catalog = Catalog.new(catalog_ref, root_pages_ref)?
+    let pages_tree = PagesTree.new(root_pages_ref)?
+    let info = Info.new(info_ref)
+    info.set_attr(.Producer, "Haru Free PDF Library ${VERSION_TEXT}")?
+
+    Document {
+        pdf_version: .V13,
+        catalog: move catalog,
+        info: move info,
+        pages_tree: move pages_tree,
+        cur_pages_idx: 0,
+        cur_page_idx: .None,
+        page_per_pages: 0,
+        cur_page_num: 0,
+        ext_gstates: Vec.new(),
+        compression_mode: COMP_NONE,
+        xref: move xref,
+        stream: MemStream.new(),
+        error: ErrorState.new(),
+        pdfa_type: .NonPdfA,
+        valid: true,
+        doc_open: true,
+    }
+}
+
+/// Returns true if `doc` is structurally valid.
+pub fn Document.validate(doc: Document) -> bool {
+    doc.valid
+}
+
+/// Returns true if the handle is valid, has an active document (not freed with
+/// `free_doc`), the catalog is valid and there is no pending error.
+pub fn Document.has_doc(doc: Document) -> bool {
+    doc.valid && doc.doc_open && doc.catalog.validate() && doc.error.error.is_none()
+}
+
+priv fn ensure_doc(doc: Document) fails { Error } {
+    if !doc.has_doc() {
+        fail .InvalidDocument
+    }
+}
+
+/// Resets the current document and initializes a fresh empty document (`HPDF_NewDoc`).
+/// The compression mode is preserved across `new_doc`, matching libharu.
+pub fn Document.new_doc(mut doc: Document) fails { Error } {
+    if !doc.valid {
+        fail .DocInvalidObject
+    }
+    let saved_compression = doc.compression_mode
+    init_fresh_state(mut doc)?
+    doc.compression_mode = saved_compression
+}
+
+/// Frees the active document while keeping the handle valid (`HPDF_FreeDoc`).
+/// After this call `has_doc` is false until `new_doc` is called again.
+pub fn Document.free_doc(mut doc: Document) fails { Error } {
+    if !doc.valid {
+        return
+    }
+    let saved_compression = doc.compression_mode
+    init_fresh_state(mut doc)?
+    doc.doc_open = false
+    doc.compression_mode = saved_compression
+}
+
+/// Frees the active document and resets compression/error state (`HPDF_FreeDocAll`).
+pub fn Document.free_doc_all(mut doc: Document) fails { Error } {
+    if !doc.valid {
+        return
+    }
+    init_fresh_state(mut doc)?
+    doc.doc_open = false
+    doc.compression_mode = COMP_NONE
+}
+
+/// Marks the document handle as closed/invalidated (`HPDF_Free`).
+pub fn Document.close(mut doc: Document) {
+    doc.ext_gstates.clear()
+    doc.stream.clear()
+    doc.error.reset()
+    doc.doc_open = false
+    doc.valid = false
+}
+
+// --- Error state helpers ---
+
+pub fn Document.get_error(doc: Document) -> u32 {
+    if !doc.valid {
+        return Error.InvalidDocument.code()
+    }
+    doc.error.code()
+}
+
+pub fn Document.get_error_detail(doc: Document) -> u32 {
+    if !doc.valid {
+        return 0
+    }
+    doc.error.detail_no
+}
+
+pub fn Document.reset_error(mut doc: Document) {
+    if doc.valid {
+        doc.error.reset()
+    }
+}
+
+// --- PDF version & compression ---
+
+pub fn Document.get_pdf_version(doc: Document) -> PdfVer {
+    doc.pdf_version
+}
+
+pub fn Document.set_pdf_version(mut doc: Document, ver: PdfVer) {
+    doc.pdf_version = ver
+}
+
+priv fn bump_pdf_version(mut doc: Document, min_ver: PdfVer) {
+    let cur_rank = version_rank(doc.pdf_version)
+    let min_rank = version_rank(min_ver)
+    if cur_rank < min_rank {
+        doc.pdf_version = min_ver
+    }
+}
+
+priv fn version_rank(v: PdfVer) -> u32 {
+    match v {
+        .V12 => 12,
+        .V13 => 13,
+        .V14 => 14,
+        .V15 => 15,
+        .V16 => 16,
+        .V17 => 17,
+        .V20 => 20,
+    }
+}
+
+/// Sets compression bitmask (`COMP_NONE`, `COMP_TEXT`, `COMP_IMAGE`, `COMP_METADATA`, `COMP_ALL`).
+pub fn Document.set_compression_mode(mut doc: Document, mode: u32) fails { Error } {
+    if !doc.valid {
+        fail .InvalidDocument
+    }
+    if mode != (mode & COMP_MASK) {
+        fail .InvalidCompressionMode
+    }
+    doc.compression_mode = mode
+}
+
+// --- Page tree & page management ---
+
+/// Configures automatic sub-`/Pages` grouping (`page_per_pages` pages per node).
+/// Must be called before adding any page.
+pub fn Document.set_pages_configuration(mut doc: Document, page_per_pages: u32) fails { Error } {
+    ensure_doc(doc)?
+    if doc.cur_page_idx.is_some() {
+        fail .InvalidDocumentState
+    }
+    if page_per_pages.to_u64() > LIMIT_MAX_ARRAY {
+        fail .InvalidParameter
+    }
+    if doc.cur_pages_idx == 0 {
+        let sub_idx = doc.add_pages_to(0)?
+        doc.cur_pages_idx = sub_idx
+        doc.cur_page_num = 0
+    }
+    doc.page_per_pages = page_per_pages
+}
+
+/// Adds a child `/Pages` node under `parent_idx` and sets it as the current `/Pages` node.
+pub fn Document.add_pages_to(mut doc: Document, parent_idx: u64) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    let node_ref = doc.xref.reserve()?
+    let idx = doc.pages_tree.add_pages_node(parent_idx, node_ref)?
+    doc.cur_pages_idx = idx
+    idx
+}
+
+pub fn Document.get_current_pages_idx(doc: Document) -> u64 {
+    doc.cur_pages_idx
+}
+
+pub fn Document.set_current_pages_idx(mut doc: Document, pages_idx: u64) fails { Error } {
+    ensure_doc(doc)?
+    if pages_idx >= doc.pages_tree.nodes.len() {
+        fail .InvalidPages
+    }
+    doc.cur_pages_idx = pages_idx
+}
+
+pub fn Document.get_current_page_idx(doc: Document) -> Option<u64> {
+    if !doc.has_doc() {
+        return .None
+    }
+    doc.cur_page_idx
+}
+
+pub fn Document.set_current_page_idx(mut doc: Document, page_idx: u64) fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+        fail .InvalidPage
+    }
+    doc.cur_page_idx = .Some(page_idx)
+}
+
+/// Returns the total number of active pages in the document.
+pub fn Document.page_count(doc: Document) -> u64 {
+    doc.pages_tree.page_order.len()
+}
+
+/// Returns the `page_idx` at logical 0-based `order_index` (`HPDF_GetPageByIndex`).
+pub fn Document.get_page_by_index(doc: Document, order_index: u64) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if order_index >= doc.pages_tree.page_order.len() {
+        fail .InvalidPageIndex
+    }
+    doc.pages_tree.page_order[order_index]
+}
+
+/// Appends a new blank A4 page to the current `/Pages` node and makes it the current page.
+/// Returns its stable `page_idx` for indexing `doc.pages_tree.pages[page_idx]`.
+pub fn Document.add_page(mut doc: Document) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if doc.page_per_pages > 0 && doc.cur_page_num >= doc.page_per_pages {
+        let _ = doc.add_pages_to(0)?
+        doc.cur_page_num = 0
+    }
+
+    let page_ref = doc.xref.reserve()?
+    let contents_ref = doc.xref.reserve()?
+    let page = Page.new(page_ref, contents_ref)?
+    if (doc.compression_mode & COMP_TEXT) != 0 {
+        page.set_filter(STREAM_FILTER_FLATE_DECODE)
+    }
+
+    let page_idx = doc.pages_tree.add_page(doc.cur_pages_idx, move page)?
+    doc.cur_page_idx = .Some(page_idx)
+    doc.cur_page_num += 1
+    page_idx
+}
+
+/// Inserts a new blank page immediately before `target_page_idx`.
+pub fn Document.insert_page(mut doc: Document, target_page_idx: u64) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if target_page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[target_page_idx].validate() {
+        fail .InvalidPage
+    }
+
+    let page_ref = doc.xref.reserve()?
+    let contents_ref = doc.xref.reserve()?
+    let page = Page.new(page_ref, contents_ref)?
+    if (doc.compression_mode & COMP_TEXT) != 0 {
+        page.set_filter(STREAM_FILTER_FLATE_DECODE)
+    }
+
+    doc.pages_tree.insert_page_before(target_page_idx, move page)?
+}
+
+/// Removes `page_idx` from the document page tree.
+pub fn Document.remove_page(mut doc: Document, page_idx: u64) fails { Error } {
+    ensure_doc(doc)?
+    doc.pages_tree.remove_page(page_idx)?
+    if doc.cur_page_idx is .Some(cur) {
+        if cur == page_idx {
+            if doc.pages_tree.page_order.is_empty() {
+                doc.cur_page_idx = .None
+            } else {
+                let last = doc.pages_tree.page_order.len() - 1
+                doc.cur_page_idx = .Some(doc.pages_tree.page_order[last])
+            }
+        }
+    }
+}
+
+/// Returns a read-only view of page `page_idx`.
+pub fn Document.page_view(doc: Document, page_idx: u64) -> view Page fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+        fail .InvalidPage
+    }
+    doc.pages_tree.pages[page_idx]
+}
+
+/// Starts a new content stream on `page_idx` and returns the sealed previous stream's `ObjRef`.
+pub fn Document.page_new_content_stream(mut doc: Document, page_idx: u64) -> ObjRef fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() {
+        fail .InvalidPage
+    }
+    let next_ref = doc.xref.reserve()?
+    doc.pages_tree.pages[page_idx].new_content_stream(next_ref)?
+}
+
+/// Inserts a previously created shared content stream `shared_ref` into `page_idx`.
+pub fn Document.page_insert_shared_content_stream(
+    mut doc: Document,
+    page_idx: u64,
+    shared_ref: ObjRef
+) fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() {
+        fail .InvalidPage
+    }
+    let next_ref = doc.xref.reserve()?
+    doc.pages_tree.pages[page_idx].insert_shared_content_stream(shared_ref, next_ref)?
+}
+
+// --- Extended Graphics State ---
+
+/// Creates a new `/ExtGState` object in the document (bumps version to at least PDF-1.4)
+/// and returns its `eg_idx`.
+pub fn Document.create_ext_gstate(mut doc: Document) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    bump_pdf_version(mut doc, .V14)
+    let eg_ref = doc.xref.reserve()?
+    let eg = ExtGState.new(eg_ref)?
+    let idx = doc.ext_gstates.len()
+    doc.ext_gstates.push(move eg)
+    idx
+}
+
+/// Applies `ext_gstates[eg_idx]` to `pages_tree.pages[page_idx]` and marks it read-only.
+pub fn Document.page_set_ext_gstate(mut doc: Document, page_idx: u64, eg_idx: u64) fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() {
+        fail .InvalidPage
+    }
+    if eg_idx >= doc.ext_gstates.len() {
+        fail .InvalidExtGstate
+    }
+    doc.pages_tree.pages[page_idx].set_ext_gstate(mut doc.ext_gstates[eg_idx])?
+}
+
+/// Creates a form XObject painted as a solid white rectangle, registers it in
+/// the document xref and returns its indirect reference (F2 helper around
+/// `HPDF_Page_CreateXObjectAsWhiteRect`).
+pub fn Document.create_xobject_as_white_rect(
+    mut doc: Document,
+    left: f32,
+    bottom: f32,
+    right: f32,
+    top: f32
+) -> ObjRef fails { Error } {
+    ensure_doc(doc)?
+    let xref_ref = doc.xref.reserve()?
+    let xobj = create_xobject_as_white_rect(xref_ref, Rect.new(left, bottom, right, top))?
+    doc.xref.set_obj(xref_ref, .Dict(move xobj))?
+    xref_ref
+}
+
+// --- Catalog wrappers ---
+
+pub fn Document.get_page_layout(doc: Document) -> PageLayout {
+    if !doc.has_doc() {
+        return .Single
+    }
+    doc.catalog.get_page_layout() ?? .Single
+}
+
+pub fn Document.set_page_layout(mut doc: Document, layout: PageLayout) fails { Error } {
+    ensure_doc(doc)?
+    if layout is .TwoPageLeft | .TwoPageRight {
+        bump_pdf_version(mut doc, .V15)
+    }
+    doc.catalog.set_page_layout(layout)?
+}
+
+pub fn Document.get_page_mode(doc: Document) -> PageMode {
+    if !doc.has_doc() {
+        return .UseNone
+    }
+    doc.catalog.get_page_mode()
+}
+
+pub fn Document.set_page_mode(mut doc: Document, mode: PageMode) fails { Error } {
+    ensure_doc(doc)?
+    doc.catalog.set_page_mode(mode)?
+}
+
+pub fn Document.get_viewer_preference(doc: Document) -> u32 {
+    if !doc.has_doc() {
+        return 0
+    }
+    doc.catalog.get_viewer_preference()
+}
+
+pub fn Document.set_viewer_preference(mut doc: Document, value: u32) fails { Error } {
+    ensure_doc(doc)?
+    doc.catalog.set_viewer_preference(value)?
+    bump_pdf_version(mut doc, .V16)
+}
+
+pub fn Document.set_open_action(mut doc: Document, open_action: Option<ObjRef>) fails { Error } {
+    ensure_doc(doc)?
+    doc.catalog.set_open_action(open_action)?
+}
+
+pub fn Document.add_page_label(mut doc: Document, page_num: u32, move page_label: PdfDict) fails { Error } {
+    ensure_doc(doc)?
+    doc.catalog.add_page_label(page_num, move page_label)?
+}
+
+// --- Info wrappers ---
+
+pub fn Document.set_info_attr(mut doc: Document, info_type: InfoType, value: str) fails { Error } {
+    ensure_doc(doc)?
+    doc.info.set_attr(info_type, value)?
+}
+
+pub fn Document.get_info_attr(doc: Document, info_type: InfoType) -> Option<str> {
+    if !doc.has_doc() {
+        return .None
+    }
+    doc.info.get_attr(info_type)
+}
+
+pub fn Document.set_info_date_attr(mut doc: Document, info_type: InfoType, value: Date) fails { Error } {
+    ensure_doc(doc)?
+    doc.info.set_date_attr(info_type, value)?
+}
+
+// --- Serialization & file/stream output ---
+
+priv fn write_pdf_header(ver: PdfVer, mut out: MemStream) {
+    out.write_str(ver.header())
+    // Binary comment line recommended by PDF spec (matches libharu `HPDF_VERSION_STR`)
+    let bin_comment: [u8; 6] = [0x25, 0xB7, 0xBE, 0xAD, 0xAA, 0x0A]
+    out.write(bin_comment)
+}
+
+priv fn internal_save_to_stream(mut doc: Document, mut out: MemStream) fails { Error } {
+    write_pdf_header(doc.pdf_version, mut out)
+
+    doc.pages_tree.prepare_and_write_to_xref(mut doc.xref)?
+    doc.catalog.write_to_xref(mut doc.xref)?
+    doc.info.write_to_xref(mut doc.xref)?
+    for i in 0..doc.ext_gstates.len() {
+        doc.ext_gstates[i].write_to_xref(mut doc.xref)?
+    }
+
+    doc.xref.set_root(doc.catalog.self_ref)?
+    doc.xref.trailer.add_ref("Info", doc.info.self_ref.id, doc.info.self_ref.gen)?
+
+    doc.xref.write_to_stream(mut out)?
+}
+
+/// Serializes the document into `doc.stream` (`HPDF_SaveToStream`).
+pub fn Document.save_to_stream(mut doc: Document) fails { Error } {
+    ensure_doc(doc)?
+    let out = MemStream.new()
+    internal_save_to_stream(mut doc, mut out)?
+    out.r_pos = 0
+    doc.stream = move out
+}
+
+/// Serializes the document and returns the raw PDF bytes (`HPDF_GetContents`).
+pub fn Document.get_contents(mut doc: Document) -> Vec<u8> fails { Error } {
+    ensure_doc(doc)?
+    let tmp = MemStream.new()
+    internal_save_to_stream(mut doc, mut tmp)?
+    std.bytes.Bytes.into_vec(move tmp.buf)
+}
+
+/// Returns the byte length of the internal saved stream (`HPDF_GetStreamSize`).
+pub fn Document.get_stream_size(doc: Document) -> u64 {
+    if !doc.has_doc() {
+        return 0
+    }
+    doc.stream.len()
+}
+
+/// Reads bytes from the internal saved stream into `buf` (`HPDF_ReadFromStream`).
+pub fn Document.read_from_stream(mut doc: Document, mut buf: [u8]) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if buf.len() == 0 {
+        fail .InvalidParameter
+    }
+    doc.stream.read(mut buf)
+}
+
+/// Rewinds the internal saved stream read cursor to byte 0 (`HPDF_ResetStream`).
+pub fn Document.reset_stream(mut doc: Document) fails { Error } {
+    ensure_doc(doc)?
+    doc.stream.seek(0, .SeekSet)?
+}
+
+/// Serializes the document and writes it to `path` via `std.sys.Fs` (`HPDF_SaveToFile`).
+pub fn Document.save_to_file(mut doc: Document, path: str) needs { std.sys.Fs } fails { Error } {
+    ensure_doc(doc)?
+    let out = MemStream.new()
+    internal_save_to_stream(mut doc, mut out)?
+    out.save_to_file(path)?
+}
+
+priv fn bytes_contain_str(hay: [u8], needle: str) -> bool {
+    let nb = std.bytes.of_str(needle)
+    if nb.len() == 0 {
+        return true
+    }
+    std.bytes.find(hay, 0, hay.len(), nb.view_of()) < hay.len()
+}
+
+test "doc creation, pages configuration, insert, remove and info" {
+    let doc = Document.new()?
+    assert doc.has_doc()
+    assert doc.get_pdf_version() == .V13
+    assert doc.get_info_attr(.Producer) == .Some("Haru Free PDF Library ${VERSION_TEXT}")
+
+    doc.set_pages_configuration(2)?
+    let p0 = doc.add_page()?
+    let p1 = doc.add_page()?
+    let p2 = doc.add_page()?
+    assert doc.page_count() == 3
+    assert doc.pages_tree.nodes.len() == 3 // root + 2 bucket nodes
+
+    let p_ins = doc.insert_page(p1)?
+    assert doc.page_count() == 4
+    assert doc.get_page_by_index(0)? == p0
+    assert doc.get_page_by_index(1)? == p_ins
+    assert doc.get_page_by_index(2)? == p1
+    assert doc.get_page_by_index(3)? == p2
+
+    doc.remove_page(p_ins)?
+    assert doc.page_count() == 3
+    assert (try doc.get_page_by_index(5)) == .Err(.InvalidPageIndex)
+
+    doc.set_page_layout(.TwoPageLeft)?
+    assert doc.get_pdf_version() == .V15
+    doc.set_viewer_preference(HIDE_TOOLBAR | CENTER_WINDOW)?
+    assert doc.get_pdf_version() == .V16
+    assert doc.get_viewer_preference() == (HIDE_TOOLBAR | CENTER_WINDOW)
+}
+
+test "doc save_to_stream, read_from_stream and save_to_file via MemFs" {
+    provide { std.sys.MemFs } {
+        let doc = Document.new()?
+        doc.set_compression_mode(COMP_TEXT)?
+        doc.set_info_attr(.Title, "Doc Test")?
+        doc.set_info_attr(.Author, "bpdf")?
+
+        let p0 = doc.add_page()?
+        let eg0 = doc.create_ext_gstate()?
+        doc.ext_gstates[eg0].set_alpha_fill(0.5)?
+
+        doc.page_set_ext_gstate(p0, eg0)?
+        doc.pages_tree.pages[p0].set_rgb_fill(0.2, 0.4, 0.8)?
+        doc.pages_tree.pages[p0].rectangle(20.0, 20.0, 100.0, 50.0)?
+        doc.pages_tree.pages[p0].fill()?
+
+        doc.save_to_stream()?
+        let sz = doc.get_stream_size()
+        assert sz > 100
+
+        let hdr: [u8; 9] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+        let n = doc.read_from_stream(mut hdr)?
+        assert n == 9
+        assert std.bytes.cmp(hdr, std.bytes.of_str("%PDF-1.4\n").view_of()) == .Equal
+        doc.reset_stream()?
+
+        doc.save_to_file("/out.pdf")?
+        let reloaded = MemStream.load_from_file("/out.pdf")?
+        let v = reloaded.view_of()
+        assert bytes_contain_str(v, "%PDF-1.4\n")
+        assert bytes_contain_str(v, "/Type /Catalog")
+        assert bytes_contain_str(v, "/Type /Pages")
+        assert bytes_contain_str(v, "/Type /Page")
+        assert bytes_contain_str(v, "/Type /ExtGState")
+        assert bytes_contain_str(v, "/Filter [/FlateDecode]")
+        assert bytes_contain_str(v, "/Title (Doc Test)")
+        assert bytes_contain_str(v, "trailer\n")
+        assert bytes_contain_str(v, "\n%%EOF\n")
+    }
+}
+
+test "doc free_doc lifecycle, compression preservation and white rect xobject" {
+    let doc = Document.new()?
+    doc.set_compression_mode(COMP_TEXT)?
+    assert doc.has_doc()
+    doc.free_doc()?
+    assert !doc.has_doc()
+    assert doc.validate() // handle still valid, like HPDF_FreeDoc
+    let blocked = try doc.add_page()
+    assert blocked == .Err(.InvalidDocument)
+
+    doc.new_doc()?
+    assert doc.has_doc()
+    assert doc.compression_mode == COMP_TEXT // preserved across HPDF_NewDoc
+    let p = doc.add_page()?
+    let xref_ref = doc.create_xobject_as_white_rect(10.0, 20.0, 110.0, 70.0)?
+    doc.pages_tree.pages[p].execute_xobject_ref(xref_ref)?
+    assert doc.xref.get_entry_by_id(xref_ref.id).is_some()
+    let bytes = doc.get_contents()?
+    assert bytes_contain_str(bytes.view_of(), "/Subtype /Form")
+    assert bytes_contain_str(bytes.view_of(), "/BBox [0 0 100 50]")
+    assert bytes_contain_str(bytes.view_of(), "/Type /XObject")
+
+    doc.free_doc_all()?
+    assert !doc.has_doc()
+    assert doc.compression_mode == COMP_NONE
+
+    doc.new_doc()?
+    assert doc.compression_mode == COMP_NONE
+    doc.close()
+    assert !doc.validate()
+}

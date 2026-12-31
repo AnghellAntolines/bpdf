@@ -301,6 +301,18 @@ pub fn PdfDict.get_view(d: PdfDict, key: str) -> Option<view PdfObj> {
     .None
 }
 
+/// Finds the first key in `d` whose value is `PdfObj.Ref(target)`.
+pub fn PdfDict.find_key_by_ref(d: PdfDict, target: ObjRef) -> Option<str> {
+    for i in 0..d.entries.len() {
+        if d.entries[i].value is .Ref(r) {
+            if r == target {
+                return .Some(d.entries[i].key.clone())
+            }
+        }
+    }
+    .None
+}
+
 pub fn PdfDict.remove(mut d: PdfDict, key: str) -> bool {
     if d.find_index(key) is .Some(idx) {
         let last = d.entries.len() - 1
@@ -541,6 +553,10 @@ test "objects array insert, dict remove and validation errors" {
     assert dict.remove("B")
     assert !dict.remove("B")
     assert dict.len() == 1
+
+    dict.add_ref("Res", 12, 0)?
+    assert dict.find_key_by_ref(ObjRef.new(12, 0)) == .Some("Res")
+    assert dict.find_key_by_ref(ObjRef.new(99, 0)).is_none()
 
     let empty_name = try PdfObj.name("")
     assert empty_name.is_err()

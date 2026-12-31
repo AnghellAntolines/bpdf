@@ -87,6 +87,25 @@ pub fn Xref.add(mut x: Xref, move obj: PdfObj) -> ObjRef fails { Error } {
     ObjRef.new(id, 0)
 }
 
+/// Reserves an indirect object slot in `xref` (initially `.Null`) and returns its `ObjRef`.
+pub fn Xref.reserve(mut x: Xref) -> ObjRef fails { Error } {
+    x.add(.Null)?
+}
+
+/// Replaces the indirect object stored at `target` in the current `xref` section.
+pub fn Xref.set_obj(mut x: Xref, target: ObjRef, move obj: PdfObj) fails { Error } {
+    if target.id < x.start_offset || (x.start_offset == 0 && target.id == 0) {
+        fail .InvalidObjId
+    }
+    let idx = (target.id - x.start_offset).to_u64()
+    if idx >= x.entries.len() {
+        fail .InvalidObjId
+    }
+    x.entries[idx].entry_type = .InUse
+    x.entries[idx].gen_no = target.gen
+    x.entries[idx].obj = move obj
+}
+
 pub fn Xref.get_entry_view(x: Xref, index: u64) -> Option<view XrefEntry> {
     x.entries.get_view(index)
 }
@@ -196,6 +215,19 @@ test "xref numbering and entry lookup" {
         assert false
     }
     assert xref.get_entry_by_id(99).is_none()
+
+    let slot = xref.reserve()?
+    assert slot.id == 3
+    xref.set_obj(slot, PdfObj.number(777))?
+    if xref.get_entry_by_id(3) is .Some(e3) {
+        if e3.obj is .Number(n) {
+            assert n == 777
+        } else {
+            assert false
+        }
+    } else {
+        assert false
+    }
 }
 
 test "xref incremental update with prev and trailer Prev" {

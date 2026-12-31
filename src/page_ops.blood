@@ -1,0 +1,1246 @@
+namespace bpdf
+
+// Page content stream operators ported from `src/hpdf_page_operator.c`.
+//
+// Deferred F3/F4/F5 items:
+// - `Page_ShowText` / `Page_TextOut` / `Page_TextRect` font-metric width calculation
+//   and encoder-based string encoding depend on `Font`/`FontDef`/`Encoder` (F3);
+//   low-level raw/advance operators (`show_text_raw`, `show_text_array_raw`, etc.)
+//   are provided here for F2 and future F3 integration.
+// - `Page_DrawImage` / `Page_ExecuteXObject` / `Page_SetShading` accept `ObjRef`
+//   instead of `HPDF_Image` (F4) or `HPDF_Shading` (F5).
+
+priv const KAPPA: f32 = 0.552
+
+/// Item in a PDF `TJ` text positioning array.
+pub enum TextArrayItem {
+    Text(str),
+    Kern(f32),
+}
+
+// --- Direct-to-MemStream operator formatting helpers (zero intermediate buffers) ---
+
+priv fn write_op_0(mut s: MemStream, op: str) {
+    s.write_str(op)
+    s.write_byte(0x0A)
+}
+
+priv fn write_op_1i(mut s: MemStream, v: i32, op: str) {
+    s.write_int(v)
+    s.write_byte(0x20)
+    s.write_str(op)
+    s.write_byte(0x0A)
+}
+
+priv fn write_op_1f(mut s: MemStream, a: f32, op: str) {
+    s.write_real(a)
+    s.write_byte(0x20)
+    s.write_str(op)
+    s.write_byte(0x0A)
+}
+
+priv fn write_op_2f(mut s: MemStream, a: f32, b: f32, op: str) {
+    s.write_real(a)
+    s.write_byte(0x20)
+    s.write_real(b)
+    s.write_byte(0x20)
+    s.write_str(op)
+    s.write_byte(0x0A)
+}
+
+priv fn write_op_3f(mut s: MemStream, a: f32, b: f32, c: f32, op: str) {
+    s.write_real(a)
+    s.write_byte(0x20)
+    s.write_real(b)
+    s.write_byte(0x20)
+    s.write_real(c)
+    s.write_byte(0x20)
+    s.write_str(op)
+    s.write_byte(0x0A)
+}
+
+priv fn write_op_4f(mut s: MemStream, a: f32, b: f32, c: f32, d: f32, op: str) {
+    s.write_real(a)
+    s.write_byte(0x20)
+    s.write_real(b)
+    s.write_byte(0x20)
+    s.write_real(c)
+    s.write_byte(0x20)
+    s.write_real(d)
+    s.write_byte(0x20)
+    s.write_str(op)
+    s.write_byte(0x0A)
+}
+
+priv fn write_op_6f(mut s: MemStream, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32, op: str) {
+    s.write_real(a)
+    s.write_byte(0x20)
+    s.write_real(b)
+    s.write_byte(0x20)
+    s.write_real(c)
+    s.write_byte(0x20)
+    s.write_real(d)
+    s.write_byte(0x20)
+    s.write_real(x)
+    s.write_byte(0x20)
+    s.write_real(y)
+    s.write_byte(0x20)
+    s.write_str(op)
+    s.write_byte(0x0A)
+}
+
+priv fn write_op_name(mut s: MemStream, name: str, op: str) {
+    s.write_escape_name(name)
+    s.write_byte(0x20)
+    s.write_str(op)
+    s.write_byte(0x0A)
+}
+
+priv fn top_gs_idx(p: Page) -> u64 {
+    p.gstate.states.len() - 1
+}
+
+// --- General graphics state ---
+
+/// `w`: Sets line width (`line_width >= 0.0`).
+pub fn Page.set_line_width(mut p: Page, line_width: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    if line_width < 0.0 {
+        fail .PageOutOfRange
+    }
+    write_op_1f(mut p.active_stream, line_width, "w")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].line_width = line_width
+}
+
+/// `J`: Sets line cap style.
+pub fn Page.set_line_cap(mut p: Page, line_cap: LineCap) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    let code: i32 = match line_cap {
+        .ButtEnd => 0,
+        .RoundEnd => 1,
+        .ProjectingSquareEnd => 2,
+    }
+    write_op_1i(mut p.active_stream, code, "J")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].line_cap = line_cap
+}
+
+/// `j`: Sets line join style.
+pub fn Page.set_line_join(mut p: Page, line_join: LineJoin) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    let code: i32 = match line_join {
+        .MiterJoin => 0,
+        .RoundJoin => 1,
+        .BevelJoin => 2,
+    }
+    write_op_1i(mut p.active_stream, code, "j")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].line_join = line_join
+}
+
+/// `M`: Sets miter limit (`miter_limit >= 1.0`).
+pub fn Page.set_miter_limit(mut p: Page, miter_limit: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    if miter_limit < 1.0 {
+        fail .PageOutOfRange
+    }
+    write_op_1f(mut p.active_stream, miter_limit, "M")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].miter_limit = miter_limit
+}
+
+/// `d`: Sets dash pattern (up to 8 dash segments, `[] 0 d` resets to solid).
+pub fn Page.set_dash(mut p: Page, dash_ptn: [f32], phase: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    let num_param = dash_ptn.len()
+    if num_param > 8 {
+        fail .PageInvalidParamCount
+    }
+    if num_param == 0 && phase > 0.0 {
+        fail .PageOutOfRange
+    }
+    let max_d = MAX_DASH_PATTERN.to_f32()
+    for i in 0..num_param {
+        if dash_ptn[i] <= 0.0 || dash_ptn[i] > max_d {
+            fail .PageOutOfRange
+        }
+    }
+
+    p.active_stream.write_byte(0x5B) // '['
+    for i in 0..num_param {
+        p.active_stream.write_real(dash_ptn[i])
+        p.active_stream.write_byte(0x20)
+    }
+    p.active_stream.write_str("] ")
+    p.active_stream.write_real(phase)
+    p.active_stream.write_str(" d\n")
+
+    let gi = top_gs_idx(p)
+    let mode = DashMode {
+        ptn: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        num_ptn: num_param.to_u32(),
+        phase: phase,
+    }
+    for i in 0..num_param {
+        mode.ptn[i] = dash_ptn[i]
+    }
+    p.gstate.states[gi].dash_mode = mode
+}
+
+/// `i`: Sets flatness tolerance (`0.0..=100.0`).
+pub fn Page.set_flat(mut p: Page, flatness: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    if flatness < 0.0 || flatness > 100.0 {
+        fail .PageOutOfRange
+    }
+    write_op_1f(mut p.active_stream, flatness, "i")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].flatness = flatness
+}
+
+/// `ri`: Sets color rendering intent (e.g. `"RelativeColorimetric"`).
+pub fn Page.set_rendering_intent(mut p: Page, intent: str) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    write_op_name(mut p.active_stream, intent, "ri")
+}
+
+/// `gs`: Applies an `/ExtGState` resource and marks it read-only.
+pub fn Page.set_ext_gstate(mut p: Page, mut eg: ExtGState) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION)?
+    if !eg.validate() {
+        fail .InvalidObject
+    }
+    let local_name = p.get_ext_gstate_name(eg.self_ref)?
+    write_op_name(mut p.active_stream, local_name, "gs")
+    eg.mark_read_only()
+}
+
+/// `sh`: Paints a shading pattern referenced by `shading_ref`.
+pub fn Page.set_shading_ref(mut p: Page, shading_ref: ObjRef) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION)?
+    let local_name = p.get_shading_name(shading_ref)?
+    write_op_name(mut p.active_stream, local_name, "sh")
+}
+
+// --- Special graphics state operators ---
+
+/// `q`: Saves the current graphics state on the stack.
+pub fn Page.gsave(mut p: Page) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION)?
+    p.gstate.save()?
+    write_op_0(mut p.active_stream, "q")
+}
+
+/// `Q`: Restores the previously saved graphics state.
+pub fn Page.grestore(mut p: Page) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION)?
+    p.gstate.restore()?
+    write_op_0(mut p.active_stream, "Q")
+}
+
+/// `cm`: Concatenates `[a b 0; c d 0; x y 1]` to the current transformation matrix.
+pub fn Page.concat(mut p: Page, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION)?
+    write_op_6f(mut p.active_stream, a, b, c, d, x, y, "cm")
+    let gi = top_gs_idx(p)
+    let tm = p.gstate.states[gi].trans_matrix
+    p.gstate.states[gi].trans_matrix = TransMatrix {
+        a: tm.a * a + tm.b * c,
+        b: tm.a * b + tm.b * d,
+        c: tm.c * a + tm.d * c,
+        d: tm.c * b + tm.d * d,
+        x: tm.x * a + tm.y * c + x,
+        y: tm.x * b + tm.y * d + y,
+    }
+}
+
+// --- Path construction operators ---
+
+/// `m`: Begins a new subpath at `(x, y)`.
+pub fn Page.move_to(mut p: Page, x: f32, y: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_PATH_OBJECT)?
+    write_op_2f(mut p.active_stream, x, y, "m")
+    p.cur_pos = Point.new(x, y)
+    p.str_pos = p.cur_pos
+    p.gmode = GMODE_PATH_OBJECT
+}
+
+/// `l`: Appends a straight line segment from current point to `(x, y)`.
+pub fn Page.line_to(mut p: Page, x: f32, y: f32) fails { Error } {
+    p.check_state(GMODE_PATH_OBJECT)?
+    write_op_2f(mut p.active_stream, x, y, "l")
+    p.cur_pos = Point.new(x, y)
+}
+
+/// `c`: Appends a cubic Bezier curve using control points `(x1, y1)`, `(x2, y2)` to `(x3, y3)`.
+pub fn Page.curve_to(
+    mut p: Page,
+    x1: f32,
+    y1: f32,
+    x2: f32,
+    y2: f32,
+    x3: f32,
+    y3: f32
+) fails { Error } {
+    p.check_state(GMODE_PATH_OBJECT)?
+    write_op_6f(mut p.active_stream, x1, y1, x2, y2, x3, y3, "c")
+    p.cur_pos = Point.new(x3, y3)
+}
+
+/// `v`: Appends a cubic Bezier curve with initial point replicated as first control point.
+pub fn Page.curve_to2(mut p: Page, x2: f32, y2: f32, x3: f32, y3: f32) fails { Error } {
+    p.check_state(GMODE_PATH_OBJECT)?
+    write_op_4f(mut p.active_stream, x2, y2, x3, y3, "v")
+    p.cur_pos = Point.new(x3, y3)
+}
+
+/// `y`: Appends a cubic Bezier curve with final point replicated as second control point.
+pub fn Page.curve_to3(mut p: Page, x1: f32, y1: f32, x3: f32, y3: f32) fails { Error } {
+    p.check_state(GMODE_PATH_OBJECT)?
+    write_op_4f(mut p.active_stream, x1, y1, x3, y3, "y")
+    p.cur_pos = Point.new(x3, y3)
+}
+
+/// `h`: Closes the current subpath back to its start point.
+pub fn Page.close_path(mut p: Page) fails { Error } {
+    p.check_state(GMODE_PATH_OBJECT)?
+    write_op_0(mut p.active_stream, "h")
+    p.cur_pos = p.str_pos
+}
+
+/// `re`: Appends a rectangle subpath at `(x, y)` of size `(width, height)`.
+pub fn Page.rectangle(mut p: Page, x: f32, y: f32, width: f32, height: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_PATH_OBJECT)?
+    write_op_4f(mut p.active_stream, x, y, width, height, "re")
+    p.cur_pos = Point.new(x, y)
+    p.str_pos = p.cur_pos
+    p.gmode = GMODE_PATH_OBJECT
+}
+
+// --- Path painting operators ---
+
+priv fn finish_path_paint(mut p: Page, op: str) fails { Error } {
+    p.check_state(GMODE_PATH_OBJECT | GMODE_CLIPPING_PATH)?
+    write_op_0(mut p.active_stream, op)
+    p.gmode = GMODE_PAGE_DESCRIPTION
+    p.cur_pos = Point.new(0.0, 0.0)
+}
+
+/// `S`: Strokes the current path.
+pub fn Page.stroke(mut p: Page) fails { Error } {
+    finish_path_paint(mut p, "S")?
+}
+
+/// `s`: Closes and strokes the current path.
+pub fn Page.close_path_stroke(mut p: Page) fails { Error } {
+    finish_path_paint(mut p, "s")?
+}
+
+/// `f`: Fills the current path using the nonzero winding rule.
+pub fn Page.fill(mut p: Page) fails { Error } {
+    finish_path_paint(mut p, "f")?
+}
+
+/// `f*`: Fills the current path using the even-odd rule.
+pub fn Page.eofill(mut p: Page) fails { Error } {
+    finish_path_paint(mut p, "f*")?
+}
+
+/// `B`: Fills and strokes the current path (nonzero winding rule).
+pub fn Page.fill_stroke(mut p: Page) fails { Error } {
+    finish_path_paint(mut p, "B")?
+}
+
+/// `B*`: Fills and strokes the current path (even-odd rule).
+pub fn Page.eofill_stroke(mut p: Page) fails { Error } {
+    finish_path_paint(mut p, "B*")?
+}
+
+/// `b`: Closes, fills, and strokes the current path (nonzero winding rule).
+pub fn Page.close_path_fill_stroke(mut p: Page) fails { Error } {
+    finish_path_paint(mut p, "b")?
+}
+
+/// `b*`: Closes, fills, and strokes the current path (even-odd rule).
+pub fn Page.close_path_eofill_stroke(mut p: Page) fails { Error } {
+    finish_path_paint(mut p, "b*")?
+}
+
+/// `n`: Ends the current path without filling or stroking (often after `clip`).
+pub fn Page.end_path(mut p: Page) fails { Error } {
+    finish_path_paint(mut p, "n")?
+}
+
+// --- Clipping path operators ---
+
+/// `W`: Intersects the current clipping path using the nonzero winding rule.
+pub fn Page.clip(mut p: Page) fails { Error } {
+    p.check_state(GMODE_PATH_OBJECT)?
+    write_op_0(mut p.active_stream, "W")
+    p.gmode = GMODE_CLIPPING_PATH
+}
+
+/// `W*`: Intersects the current clipping path using the even-odd rule.
+pub fn Page.eoclip(mut p: Page) fails { Error } {
+    p.check_state(GMODE_PATH_OBJECT)?
+    write_op_0(mut p.active_stream, "W*")
+    p.gmode = GMODE_CLIPPING_PATH
+}
+
+// --- Combined geometric curves & arcs ---
+
+/// Appends a circle centered at `(x, y)` with radius `ray` using 4 cubic Beziers.
+pub fn Page.circle(mut p: Page, x: f32, y: f32, ray: f32) fails { Error } {
+    p.ellipse(x, y, ray, ray)?
+}
+
+/// Appends an ellipse centered at `(x, y)` with radii `(xray, yray)`.
+pub fn Page.ellipse(mut p: Page, x: f32, y: f32, xray: f32, yray: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_PATH_OBJECT)?
+    let kx = xray * KAPPA
+    let ky = yray * KAPPA
+    write_op_2f(mut p.active_stream, x - xray, y, "m")
+    write_op_6f(mut p.active_stream, x - xray, y + ky, x - kx, y + yray, x, y + yray, "c")
+    write_op_6f(mut p.active_stream, x + kx, y + yray, x + xray, y + ky, x + xray, y, "c")
+    write_op_6f(mut p.active_stream, x + xray, y - ky, x + kx, y - yray, x, y - yray, "c")
+    write_op_6f(mut p.active_stream, x - kx, y - yray, x - xray, y - ky, x - xray, y, "c")
+    p.cur_pos = Point.new(x - xray, y)
+    p.str_pos = p.cur_pos
+    p.gmode = GMODE_PATH_OBJECT
+}
+
+priv fn internal_arc(
+    mut p: Page,
+    x: f32,
+    y: f32,
+    ray: f32,
+    ang1: f32,
+    ang2: f32,
+    cont_flg: bool
+) {
+    let pi: f64 = 3.141592653589793
+    let delta_angle: f64 = (90.0 - (ang1 + ang2).to_f64() / 2.0) / 180.0 * pi
+    let new_angle: f64 = (ang2 - ang1).to_f64() / 2.0 / 180.0 * pi
+
+    let r = ray.to_f64()
+    let (sin_new, cos_new) = new_angle.sin_cos()
+    let (sin_del, cos_del) = delta_angle.sin_cos()
+
+    let rx0 = r * cos_new
+    let ry0 = r * sin_new
+    let rx2 = (r * 4.0 - rx0) / 3.0
+    let ry2 = if ry0.abs() > 1e-12 {
+        ((r - rx0) * (rx0 - r * 3.0)) / (3.0 * ry0)
+    } else {
+        0.0
+    }
+    let rx1 = rx2
+    let ry1 = -ry2
+    let rx3 = rx0
+    let ry3 = -ry0
+
+    let xf = x.to_f64()
+    let yf = y.to_f64()
+    let x0 = rx0 * cos_del - ry0 * sin_del + xf
+    let y0 = rx0 * sin_del + ry0 * cos_del + yf
+    let x1 = rx1 * cos_del - ry1 * sin_del + xf
+    let y1 = rx1 * sin_del + ry1 * cos_del + yf
+    let x2 = rx2 * cos_del - ry2 * sin_del + xf
+    let y2 = rx2 * sin_del + ry2 * cos_del + yf
+    let x3 = rx3 * cos_del - ry3 * sin_del + xf
+    let y3 = rx3 * sin_del + ry3 * cos_del + yf
+
+    if !cont_flg {
+        let start_op = if p.gmode == GMODE_PATH_OBJECT { "l" } else { "m" }
+        write_op_2f(mut p.active_stream, x0.to_f32(), y0.to_f32(), start_op)
+    }
+    write_op_6f(
+        mut p.active_stream,
+        x1.to_f32(),
+        y1.to_f32(),
+        x2.to_f32(),
+        y2.to_f32(),
+        x3.to_f32(),
+        y3.to_f32(),
+        "c"
+    )
+    p.cur_pos = Point.new(x3.to_f32(), y3.to_f32())
+    p.str_pos = p.cur_pos
+    p.gmode = GMODE_PATH_OBJECT
+}
+
+/// Appends a circular arc centered at `(x, y)` of radius `ray` from `ang1` to `ang2` degrees.
+pub fn Page.arc(mut p: Page, x: f32, y: f32, ray: f32, ang1: f32, ang2: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_PATH_OBJECT)?
+    if (ang2 - ang1).abs() >= 360.0 {
+        fail .PageOutOfRange
+    }
+
+    let a1 = ang1
+    let a2 = ang2
+    while a1 < 0.0 || a2 < 0.0 {
+        a1 += 360.0
+        a2 += 360.0
+    }
+
+    let cont = false
+    loop {
+        if (a2 - a1).abs() <= 90.0 {
+            internal_arc(mut p, x, y, ray, a1, a2, cont)
+            break
+        }
+        let tmp_ang = if a2 > a1 { a1 + 90.0 } else { a1 - 90.0 }
+        internal_arc(mut p, x, y, ray, a1, tmp_ang, cont)
+        a1 = tmp_ang
+        if (a1 - a2).abs() < 0.1 {
+            break
+        }
+        cont = true
+    }
+}
+
+// --- Color operators ---
+
+priv fn valid_unit_color(v: f32) -> bool {
+    v >= 0.0 && v <= 1.0
+}
+
+/// `g`: Sets DeviceGray fill color (`0.0..=1.0`).
+pub fn Page.set_gray_fill(mut p: Page, gray: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    if !valid_unit_color(gray) {
+        fail .PageOutOfRange
+    }
+    write_op_1f(mut p.active_stream, gray, "g")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].gray_fill = gray
+    p.gstate.states[gi].cs_fill = .DeviceGray
+}
+
+/// `G`: Sets DeviceGray stroke color (`0.0..=1.0`).
+pub fn Page.set_gray_stroke(mut p: Page, gray: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    if !valid_unit_color(gray) {
+        fail .PageOutOfRange
+    }
+    write_op_1f(mut p.active_stream, gray, "G")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].gray_stroke = gray
+    p.gstate.states[gi].cs_stroke = .DeviceGray
+}
+
+/// `rg`: Sets DeviceRGB fill color (`r, g, b` in `0.0..=1.0`).
+pub fn Page.set_rgb_fill(mut p: Page, r: f32, g: f32, b: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    if !valid_unit_color(r) || !valid_unit_color(g) || !valid_unit_color(b) {
+        fail .PageOutOfRange
+    }
+    write_op_3f(mut p.active_stream, r, g, b, "rg")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].rgb_fill = RgbColor.new(r, g, b)
+    p.gstate.states[gi].cs_fill = .DeviceRgb
+}
+
+/// `RG`: Sets DeviceRGB stroke color (`r, g, b` in `0.0..=1.0`).
+pub fn Page.set_rgb_stroke(mut p: Page, r: f32, g: f32, b: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    if !valid_unit_color(r) || !valid_unit_color(g) || !valid_unit_color(b) {
+        fail .PageOutOfRange
+    }
+    write_op_3f(mut p.active_stream, r, g, b, "RG")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].rgb_stroke = RgbColor.new(r, g, b)
+    p.gstate.states[gi].cs_stroke = .DeviceRgb
+}
+
+/// `k`: Sets DeviceCMYK fill color (`c, m, y, k` in `0.0..=1.0`).
+pub fn Page.set_cmyk_fill(mut p: Page, c: f32, m: f32, y: f32, k: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    if !valid_unit_color(c) || !valid_unit_color(m) || !valid_unit_color(y) || !valid_unit_color(k) {
+        fail .PageOutOfRange
+    }
+    write_op_4f(mut p.active_stream, c, m, y, k, "k")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].cmyk_fill = CmykColor.new(c, m, y, k)
+    p.gstate.states[gi].cs_fill = .DeviceCmyk
+}
+
+/// `K`: Sets DeviceCMYK stroke color (`c, m, y, k` in `0.0..=1.0`).
+pub fn Page.set_cmyk_stroke(mut p: Page, c: f32, m: f32, y: f32, k: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    if !valid_unit_color(c) || !valid_unit_color(m) || !valid_unit_color(y) || !valid_unit_color(k) {
+        fail .PageOutOfRange
+    }
+    write_op_4f(mut p.active_stream, c, m, y, k, "K")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].cmyk_stroke = CmykColor.new(c, m, y, k)
+    p.gstate.states[gi].cs_stroke = .DeviceCmyk
+}
+
+priv fn color_space_name(cs: ColorSpace) -> str {
+    match cs {
+        .DeviceGray => "DeviceGray",
+        .DeviceRgb => "DeviceRGB",
+        .DeviceCmyk => "DeviceCMYK",
+        .CalGray => "CalGray",
+        .CalRgb => "CalRGB",
+        .Lab => "Lab",
+        .IccBased => "ICCBased",
+        .Separation => "Separation",
+        .DeviceN => "DeviceN",
+        .Indexed => "Indexed",
+        .Pattern => "Pattern",
+    }
+}
+
+/// `cs`: Sets non-stroking color space by name.
+pub fn Page.set_color_space_fill(mut p: Page, cs: ColorSpace) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    write_op_name(mut p.active_stream, color_space_name(cs), "cs")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].cs_fill = cs
+}
+
+/// `CS`: Sets stroking color space by name.
+pub fn Page.set_color_space_stroke(mut p: Page, cs: ColorSpace) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    write_op_name(mut p.active_stream, color_space_name(cs), "CS")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].cs_stroke = cs
+}
+
+priv fn write_sc_components(mut s: MemStream, comps: [f32], pattern_name: Option<str>, op: str) fails { Error } {
+    if comps.len() == 0 && pattern_name.is_none() {
+        fail .PageInvalidParamCount
+    }
+    for i in 0..comps.len() {
+        s.write_real(comps[i])
+        s.write_byte(0x20)
+    }
+    if pattern_name is .Some(pname) {
+        s.write_escape_name(pname)
+        s.write_byte(0x20)
+    }
+    s.write_str(op)
+    s.write_byte(0x0A)
+}
+
+/// `sc`: Sets non-stroking color components for the current color space.
+pub fn Page.set_color_fill_sc(mut p: Page, comps: [f32]) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    write_sc_components(mut p.active_stream, comps, .None, "sc")?
+}
+
+/// `SC`: Sets stroking color components for the current color space.
+pub fn Page.set_color_stroke_sc(mut p: Page, comps: [f32]) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    write_sc_components(mut p.active_stream, comps, .None, "SC")?
+}
+
+/// `scn`: Sets non-stroking color components (and optional pattern name).
+pub fn Page.set_color_fill_scn(mut p: Page, comps: [f32], pattern_name: Option<str>) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    write_sc_components(mut p.active_stream, comps, pattern_name, "scn")?
+}
+
+/// `SCN`: Sets stroking color components (and optional pattern name).
+pub fn Page.set_color_stroke_scn(mut p: Page, comps: [f32], pattern_name: Option<str>) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    write_sc_components(mut p.active_stream, comps, pattern_name, "SCN")?
+}
+
+// --- XObjects ---
+
+/// `Do`: Executes an XObject referenced by `xobj_ref`.
+pub fn Page.execute_xobject_ref(mut p: Page, xobj_ref: ObjRef) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION)?
+    let local_name = p.get_xobject_name(xobj_ref)?
+    write_op_name(mut p.active_stream, local_name, "Do")
+}
+
+/// Draws an image/form XObject at `(x, y)` scaled to `(width, height)`.
+pub fn Page.draw_image_ref(
+    mut p: Page,
+    image_ref: ObjRef,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32
+) fails { Error } {
+    p.gsave()?
+    p.concat(width, 0.0, 0.0, height, x, y)?
+    p.execute_xobject_ref(image_ref)?
+    p.grestore()?
+}
+
+// --- Text object & text state operators ---
+
+/// `BT`: Begins a PDF text object (`GMODE_TEXT_OBJECT`).
+pub fn Page.begin_text(mut p: Page) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION)?
+    write_op_0(mut p.active_stream, "BT")
+    p.gmode = GMODE_TEXT_OBJECT
+    p.text_pos = Point.new(0.0, 0.0)
+    p.text_matrix = TransMatrix.identity()
+}
+
+/// `ET`: Ends the active PDF text object (`GMODE_PAGE_DESCRIPTION`).
+pub fn Page.end_text(mut p: Page) fails { Error } {
+    p.check_state(GMODE_TEXT_OBJECT)?
+    write_op_0(mut p.active_stream, "ET")
+    p.text_pos = Point.new(0.0, 0.0)
+    p.gmode = GMODE_PAGE_DESCRIPTION
+}
+
+/// `Tc`: Sets character spacing (`MIN_CHARSPACE..=MAX_CHARSPACE`).
+pub fn Page.set_char_space(mut p: Page, value: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    if value < MIN_CHARSPACE || value > MAX_CHARSPACE {
+        fail .PageOutOfRange
+    }
+    write_op_1f(mut p.active_stream, value, "Tc")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].char_space = value
+}
+
+/// `Tw`: Sets word spacing (`MIN_WORDSPACE..=MAX_WORDSPACE`).
+pub fn Page.set_word_space(mut p: Page, value: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    if value < MIN_WORDSPACE || value > MAX_WORDSPACE {
+        fail .PageOutOfRange
+    }
+    write_op_1f(mut p.active_stream, value, "Tw")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].word_space = value
+}
+
+/// `Tz`: Sets horizontal text scaling percentage (`MIN_HORIZONTALSCALING..=MAX_HORIZONTALSCALING`).
+pub fn Page.set_horizontal_scalling(mut p: Page, value: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    if value < MIN_HORIZONTALSCALING || value > MAX_HORIZONTALSCALING {
+        fail .PageOutOfRange
+    }
+    write_op_1f(mut p.active_stream, value, "Tz")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].h_scalling = value
+}
+
+pub fn Page.set_horizontal_scaling(mut p: Page, value: f32) fails { Error } {
+    p.set_horizontal_scalling(value)?
+}
+
+/// `TL`: Sets text leading.
+pub fn Page.set_text_leading(mut p: Page, value: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    write_op_1f(mut p.active_stream, value, "TL")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].text_leading = value
+}
+
+/// `Tf`: Low-level font & size operator taking a font `ObjRef` and `WritingMode` (full `Font` is F3).
+pub fn Page.set_font_and_size_ref(
+    mut p: Page,
+    font_ref: ObjRef,
+    size: f32,
+    writing_mode: WritingMode
+) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    if size <= 0.0 || size > MAX_FONTSIZE {
+        fail .PageInvalidFontSize
+    }
+    let local_name = p.get_local_font_name(font_ref)?
+    p.active_stream.write_escape_name(local_name)
+    p.active_stream.write_byte(0x20)
+    p.active_stream.write_real(size)
+    p.active_stream.write_str(" Tf\n")
+
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].font_ref = .Some(font_ref)
+    p.gstate.states[gi].font_size = size
+    p.gstate.states[gi].writing_mode = writing_mode
+}
+
+/// `Tr`: Sets text rendering mode.
+pub fn Page.set_text_rendering_mode(mut p: Page, mode: TextRenderingMode) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    let code: i32 = match mode {
+        .Fill => 0,
+        .Stroke => 1,
+        .FillThenStroke => 2,
+        .Invisible => 3,
+        .FillClipping => 4,
+        .StrokeClipping => 5,
+        .FillStrokeClipping => 6,
+        .Clipping => 7,
+    }
+    write_op_1i(mut p.active_stream, code, "Tr")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].rendering_mode = mode
+}
+
+/// `Ts`: Sets text rise.
+pub fn Page.set_text_rise(mut p: Page, value: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    write_op_1f(mut p.active_stream, value, "Ts")
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].text_rise = value
+}
+
+pub fn Page.set_text_raise(mut p: Page, value: f32) fails { Error } {
+    p.set_text_rise(value)?
+}
+
+// --- Text positioning operators ---
+
+priv fn advance_text_line(mut p: Page, x: f32, y: f32) {
+    p.text_matrix.x += x * p.text_matrix.a + y * p.text_matrix.c
+    p.text_matrix.y += y * p.text_matrix.d + x * p.text_matrix.b
+    p.text_pos.x = p.text_matrix.x
+    p.text_pos.y = p.text_matrix.y
+}
+
+/// `Td`: Moves to the start of the next line offset by `(x, y)`.
+pub fn Page.move_text_pos(mut p: Page, x: f32, y: f32) fails { Error } {
+    p.check_state(GMODE_TEXT_OBJECT)?
+    write_op_2f(mut p.active_stream, x, y, "Td")
+    advance_text_line(mut p, x, y)
+}
+
+/// `TD`: Moves to the start of the next line `(x, y)` and sets leading to `-y`.
+pub fn Page.move_text_pos2(mut p: Page, x: f32, y: f32) fails { Error } {
+    p.check_state(GMODE_TEXT_OBJECT)?
+    write_op_2f(mut p.active_stream, x, y, "TD")
+    advance_text_line(mut p, x, y)
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].text_leading = -y
+}
+
+/// `Tm`: Sets the text matrix and text line matrix directly.
+pub fn Page.set_text_matrix(
+    mut p: Page,
+    a: f32,
+    b: f32,
+    c: f32,
+    d: f32,
+    x: f32,
+    y: f32
+) fails { Error } {
+    p.check_state(GMODE_TEXT_OBJECT)?
+    if (a == 0.0 || d == 0.0) && (b == 0.0 || c == 0.0) {
+        fail .InvalidParameter
+    }
+    write_op_6f(mut p.active_stream, a, b, c, d, x, y, "Tm")
+    p.text_matrix = TransMatrix { a: a, b: b, c: c, d: d, x: x, y: y }
+    p.text_pos = Point.new(x, y)
+}
+
+/// `T*`: Moves to the start of the next line using current text leading.
+pub fn Page.move_to_next_line(mut p: Page) fails { Error } {
+    p.check_state(GMODE_TEXT_OBJECT)?
+    write_op_0(mut p.active_stream, "T*")
+    let leading = p.gstate.current().text_leading
+    p.text_matrix.x -= leading * p.text_matrix.c
+    p.text_matrix.y -= leading * p.text_matrix.d
+    p.text_pos = Point.new(p.text_matrix.x, p.text_matrix.y)
+}
+
+// --- Low-level text showing operators (F3 provides full Font metric widths & encoders) ---
+
+priv fn advance_text_pos_by_width(mut p: Page, tw: f32) {
+    if p.gstate.current().writing_mode == .Horizontal {
+        p.text_pos.x += tw * p.text_matrix.a
+        p.text_pos.y += tw * p.text_matrix.b
+    } else {
+        p.text_pos.x -= tw * p.text_matrix.b
+        p.text_pos.y -= tw * p.text_matrix.a
+    }
+}
+
+/// `Tj`: Low-level text showing operator with explicit advance width (0.0 if unknown in F2).
+pub fn Page.show_text_with_advance(mut p: Page, text: str, advance_width: f32) fails { Error } {
+    p.check_state(GMODE_TEXT_OBJECT)?
+    if text.is_empty() {
+        return
+    }
+    if p.gstate.current().font_ref.is_none() {
+        fail .PageFontNotFound
+    }
+    p.active_stream.write_escape_str(text)
+    p.active_stream.write_str(" Tj\n")
+    advance_text_pos_by_width(mut p, advance_width)
+}
+
+/// `Tj`: Low-level text showing operator (without F3 font metric advance).
+pub fn Page.show_text_raw(mut p: Page, text: str) fails { Error } {
+    p.show_text_with_advance(text, 0.0)?
+}
+
+/// `TJ`: Low-level text array showing operator (`[(text) kern ...] TJ`).
+pub fn Page.show_text_array_raw(mut p: Page, items: [TextArrayItem]) fails { Error } {
+    p.check_state(GMODE_TEXT_OBJECT)?
+    if p.gstate.current().font_ref.is_none() {
+        fail .PageFontNotFound
+    }
+    p.active_stream.write_byte(0x5B) // '['
+    for i in 0..items.len() {
+        match items[i] {
+            .Text(s) => p.active_stream.write_escape_str(s),
+            .Kern(k) => p.active_stream.write_real(k),
+        }
+        if i + 1 < items.len() {
+            p.active_stream.write_byte(0x20)
+        }
+    }
+    p.active_stream.write_str("] TJ\n")
+}
+
+/// `'`: Moves to the next line and shows `text` (without F3 font metric advance).
+pub fn Page.show_text_next_line_raw(mut p: Page, text: str) fails { Error } {
+    p.check_state(GMODE_TEXT_OBJECT)?
+    if p.gstate.current().font_ref.is_none() {
+        fail .PageFontNotFound
+    }
+    if text.is_empty() {
+        p.move_to_next_line()?
+        return
+    }
+    p.active_stream.write_escape_str(text)
+    p.active_stream.write_str(" '\n")
+    let leading = p.gstate.current().text_leading
+    p.text_matrix.x -= leading * p.text_matrix.c
+    p.text_matrix.y -= leading * p.text_matrix.d
+    p.text_pos = Point.new(p.text_matrix.x, p.text_matrix.y)
+}
+
+/// `"`: Sets word/char spacing, moves to next line, and shows `text` (without F3 font metric advance).
+pub fn Page.show_text_next_line_ex_raw(
+    mut p: Page,
+    word_space: f32,
+    char_space: f32,
+    text: str
+) fails { Error } {
+    p.check_state(GMODE_TEXT_OBJECT)?
+    if word_space < MIN_WORDSPACE || word_space > MAX_WORDSPACE {
+        fail .PageOutOfRange
+    }
+    if char_space < MIN_CHARSPACE || char_space > MAX_CHARSPACE {
+        fail .PageOutOfRange
+    }
+    if p.gstate.current().font_ref.is_none() {
+        fail .PageFontNotFound
+    }
+    if text.is_empty() {
+        p.move_to_next_line()?
+        return
+    }
+    p.active_stream.write_real(word_space)
+    p.active_stream.write_byte(0x20)
+    p.active_stream.write_real(char_space)
+    p.active_stream.write_byte(0x20)
+    p.active_stream.write_escape_str(text)
+    p.active_stream.write_str(" \"\n")
+
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].word_space = word_space
+    p.gstate.states[gi].char_space = char_space
+    let leading = p.gstate.states[gi].text_leading
+    p.text_matrix.x += leading * p.text_matrix.b
+    p.text_matrix.y -= leading * p.text_matrix.a
+    p.text_pos = Point.new(p.text_matrix.x, p.text_matrix.y)
+}
+
+/// Converts absolute user-space text position to relative `Td` coordinates under `text_matrix`.
+pub fn text_pos_abs_to_rel(tm: TransMatrix, x_abs: f32, y_abs: f32) -> (f32, f32) {
+    if tm.a == 0.0 {
+        let xr = (y_abs - tm.y - (x_abs - tm.x) * tm.d / tm.c) / tm.b
+        let yr = (x_abs - tm.x) / tm.c
+        (xr, yr)
+    } else {
+        let yr = (y_abs - tm.y - (x_abs - tm.x) * tm.b / tm.a) / (tm.d - tm.c * tm.b / tm.a)
+        let xr = (x_abs - tm.x - yr * tm.c) / tm.a
+        (xr, yr)
+    }
+}
+
+/// Low-level `TextOut` moving to `(xpos, ypos)` and emitting `Tj` (font width deferred to F3).
+pub fn Page.text_out_raw(mut p: Page, xpos: f32, ypos: f32, text: str) fails { Error } {
+    p.check_state(GMODE_TEXT_OBJECT)?
+    let rel = text_pos_abs_to_rel(p.text_matrix, xpos, ypos)
+    p.move_text_pos(rel.0, rel.1)?
+    p.show_text_raw(text)?
+}
+
+// --- Slide show transition & multi-stream management ---
+
+/// Configures page `/Trans` and `/Dur` presentation transition metadata.
+pub fn Page.set_slide_show(
+    mut p: Page,
+    style: TransitionStyle,
+    disp_time: f32,
+    trans_time: f32
+) fails { Error } {
+    if !p.validate() {
+        fail .InvalidPage
+    }
+    if disp_time < 0.0 {
+        fail .PageInvalidDisplayTime
+    }
+    if trans_time < 0.0 {
+        fail .PageInvalidTransitionTime
+    }
+
+    let trans = PdfDict.new()
+    trans.add_name("Type", "Trans")?
+    trans.add_real("D", trans_time)?
+
+    match style {
+        .WipeRight => {
+            trans.add_name("S", "Wipe")?
+            trans.add_number("Di", 0)?
+        }
+        .WipeUp => {
+            trans.add_name("S", "Wipe")?
+            trans.add_number("Di", 90)?
+        }
+        .WipeLeft => {
+            trans.add_name("S", "Wipe")?
+            trans.add_number("Di", 180)?
+        }
+        .WipeDown => {
+            trans.add_name("S", "Wipe")?
+            trans.add_number("Di", 270)?
+        }
+        .BarnDoorsHorizontalOut => {
+            trans.add_name("S", "Split")?
+            trans.add_name("Dm", "H")?
+            trans.add_name("M", "O")?
+        }
+        .BarnDoorsHorizontalIn => {
+            trans.add_name("S", "Split")?
+            trans.add_name("Dm", "H")?
+            trans.add_name("M", "I")?
+        }
+        .BarnDoorsVerticalOut => {
+            trans.add_name("S", "Split")?
+            trans.add_name("Dm", "V")?
+            trans.add_name("M", "O")?
+        }
+        .BarnDoorsVerticalIn => {
+            trans.add_name("S", "Split")?
+            trans.add_name("Dm", "V")?
+            trans.add_name("M", "I")?
+        }
+        .BoxOut => {
+            trans.add_name("S", "Box")?
+            trans.add_name("M", "O")?
+        }
+        .BoxIn => {
+            trans.add_name("S", "Box")?
+            trans.add_name("M", "I")?
+        }
+        .BlindsHorizontal => {
+            trans.add_name("S", "Blinds")?
+            trans.add_name("Dm", "H")?
+        }
+        .BlindsVertical => {
+            trans.add_name("S", "Blinds")?
+            trans.add_name("Dm", "V")?
+        }
+        .Dissolve => {
+            trans.add_name("S", "Dissolve")?
+        }
+        .GlitterRight => {
+            trans.add_name("S", "Glitter")?
+            trans.add_number("Di", 0)?
+        }
+        .GlitterDown => {
+            trans.add_name("S", "Glitter")?
+            trans.add_number("Di", 270)?
+        }
+        .GlitterTopLeftToBottomRight => {
+            trans.add_name("S", "Glitter")?
+            trans.add_number("Di", 315)?
+        }
+        .Replace => {
+            trans.add_name("S", "R")?
+        }
+    }
+
+    p.dict.add_real("Dur", disp_time)?
+    p.dict.add("Trans", .Dict(move trans))?
+}
+
+/// Seals the current content stream and starts a fresh stream bound to `new_ref`.
+/// Returns the previous sealed stream's `ObjRef` (useful for sharing via `insert_shared_content_stream`).
+pub fn Page.new_content_stream(mut p: Page, new_ref: ObjRef) -> ObjRef fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    let prev_ref = p.active_stream_ref
+    let prev_buf = std.mem.replace(mut p.active_stream, MemStream.new())
+    p.sealed_streams.push(ContentStream {
+        self_ref: prev_ref,
+        stream: move prev_buf,
+        filter: p.active_filter,
+    })
+    p.active_stream_ref = new_ref
+    p.contents_refs.push(new_ref)
+    prev_ref
+}
+
+/// Appends a shared `shared_ref` content stream into `/Contents` and continues on `next_ref`.
+pub fn Page.insert_shared_content_stream(
+    mut p: Page,
+    shared_ref: ObjRef,
+    next_ref: ObjRef
+) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    let prev_ref = p.active_stream_ref
+    let prev_buf = std.mem.replace(mut p.active_stream, MemStream.new())
+    p.sealed_streams.push(ContentStream {
+        self_ref: prev_ref,
+        stream: move prev_buf,
+        filter: p.active_filter,
+    })
+    p.contents_refs.push(shared_ref)
+    p.active_stream_ref = next_ref
+    p.contents_refs.push(next_ref)
+}
+
+test "page_ops shapes, colors, gstate and clipping" {
+    let p = Page.new(ObjRef.new(3, 0), ObjRef.new(4, 0))?
+    let eg = ExtGState.new(ObjRef.new(5, 0))?
+    eg.set_alpha_fill(0.5)?
+
+    p.gsave()?
+    p.set_ext_gstate(mut eg)?
+    assert eg.read_only
+
+    p.set_line_width(2.5)?
+    p.set_line_cap(.RoundEnd)?
+    p.set_line_join(.BevelJoin)?
+    p.set_miter_limit(5.0)?
+    let dash: [f32; 2] = [3.0, 2.0]
+    p.set_dash(dash, 1.0)?
+    p.set_flat(2.0)?
+    p.concat(1.0, 0.0, 0.0, 1.0, 10.0, 20.0)?
+    p.set_rgb_stroke(0.1, 0.2, 0.3)?
+    p.set_rgb_fill(0.8, 0.4, 0.0)?
+    p.set_cmyk_fill(0.0, 0.5, 0.5, 0.1)?
+    p.set_gray_stroke(0.25)?
+
+    p.move_to(10.0, 10.0)?
+    p.line_to(100.0, 10.0)?
+    p.curve_to(110.0, 20.0, 120.0, 30.0, 130.0, 40.0)?
+    p.curve_to2(140.0, 50.0, 150.0, 60.0)?
+    p.curve_to3(160.0, 70.0, 170.0, 80.0)?
+    p.close_path()?
+    p.stroke()?
+
+    p.rectangle(20.0, 30.0, 50.0, 40.0)?
+    p.clip()?
+    p.end_path()?
+
+    p.circle(200.0, 200.0, 40.0)?
+    p.fill_stroke()?
+
+    p.ellipse(300.0, 300.0, 50.0, 25.0)?
+    p.close_path_fill_stroke()?
+
+    p.arc(400.0, 400.0, 30.0, 0.0, 180.0)?
+    p.stroke()?
+
+    p.grestore()?
+
+    let content = p.active_stream.buf.to_str()?
+    assert content.contains("q\n")
+    assert content.contains("/E1 gs\n")
+    assert content.contains("2.5 w\n")
+    assert content.contains("1 J\n")
+    assert content.contains("2 j\n")
+    assert content.contains("5 M\n")
+    assert content.contains("[3 2 ] 1 d\n")
+    assert content.contains("2 i\n")
+    assert content.contains("1 0 0 1 10 20 cm\n")
+    assert content.contains("0.1 0.2 0.3 RG\n")
+    assert content.contains("0.8 0.4 0 rg\n")
+    assert content.contains("10 10 m\n")
+    assert content.contains("100 10 l\n")
+    assert content.contains("W\nn\n")
+    assert content.contains("B\n")
+    assert content.contains("b\n")
+    assert content.contains("Q\n")
+}
+
+test "page_ops gmode validation errors" {
+    let p = Page.new(ObjRef.new(3, 0), ObjRef.new(4, 0))?
+
+    // line_to without move_to/path must fail with PageInvalidGmode
+    assert (try p.line_to(10.0, 10.0)) == .Err(.PageInvalidGmode)
+
+    // move_to enters PATH_OBJECT; gsave is illegal inside PATH_OBJECT
+    p.move_to(0.0, 0.0)?
+    assert p.get_gmode() == GMODE_PATH_OBJECT
+    assert (try p.gsave()) == .Err(.PageInvalidGmode)
+    p.end_path()?
+    assert p.get_gmode() == GMODE_PAGE_DESCRIPTION
+
+    // begin_text enters TEXT_OBJECT; rectangle is illegal inside TEXT_OBJECT
+    p.begin_text()?
+    assert p.get_gmode() == GMODE_TEXT_OBJECT
+    assert (try p.rectangle(0.0, 0.0, 10.0, 10.0)) == .Err(.PageInvalidGmode)
+    assert (try p.show_text_raw("hi")) == .Err(.PageFontNotFound)
+
+    p.set_font_and_size_ref(ObjRef.new(9, 0), 12.0, .Horizontal)?
+    p.set_char_space(1.0)?
+    p.set_word_space(2.0)?
+    p.set_horizontal_scalling(110.0)?
+    p.set_text_leading(14.0)?
+    p.set_text_rendering_mode(.FillThenStroke)?
+    p.set_text_rise(1.5)?
+    p.move_text_pos(72.0, 720.0)?
+    p.show_text_raw("Hello")?
+    let tj_items: [TextArrayItem; 3] = [
+        .Text("A"),
+        .Kern(-120.0),
+        .Text("V"),
+    ]
+    p.show_text_array_raw(tj_items)?
+    p.show_text_next_line_raw("Line 2")?
+    p.show_text_next_line_ex_raw(0.5, 0.2, "Line 3")?
+    p.end_text()?
+
+    let txt = p.active_stream.buf.to_str()?
+    assert txt.contains("BT\n")
+    assert txt.contains("/F1 12 Tf\n")
+    assert txt.contains("[(A) -120 (V)] TJ\n")
+    assert txt.contains("(Line 2) '\n")
+    assert txt.contains("0.5 0.2 (Line 3) \"\n")
+    assert txt.contains("ET\n")
+
+    // Invalid ranges
+    assert (try p.set_line_width(-1.0)) == .Err(.PageOutOfRange)
+    assert (try p.set_rgb_fill(1.2, 0.0, 0.0)) == .Err(.PageOutOfRange)
+    assert (try p.arc(0.0, 0.0, 10.0, 0.0, 400.0)) == .Err(.PageOutOfRange)
+}
+
+test "page_ops slideshow and multi content streams" {
+    let p = Page.new(ObjRef.new(3, 0), ObjRef.new(4, 0))?
+    p.set_slide_show(.WipeRight, 3.0, 1.5)?
+    p.rectangle(0.0, 0.0, 10.0, 10.0)?
+    p.fill()?
+
+    let first_stream_ref = p.new_content_stream(ObjRef.new(5, 0))?
+    assert first_stream_ref == ObjRef.new(4, 0)
+    p.circle(50.0, 50.0, 10.0)?
+    p.stroke()?
+
+    p.insert_shared_content_stream(ObjRef.new(99, 0), ObjRef.new(6, 0))?
+    assert p.contents_refs.len() == 4
+    let d = p.build_pdf_dict()?
+    let ms = MemStream.new()
+    d.write(mut ms)?
+    let out = ms.buf.to_str()?
+    assert out.contains("/Trans")
+    assert out.contains("/Dur 3")
+    assert out.contains("/Contents [4 0 R 5 0 R 99 0 R 6 0 R]")
+}

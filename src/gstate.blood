@@ -1,0 +1,168 @@
+namespace bpdf
+
+// Graphics state stack ported from `src/hpdf_gstate.c` and `include/hpdf_gstate.h`.
+
+/// Snapshot of the PDF graphics state (`HPDF_GState_Rec`).
+/// Stored inside `GStateStack` without heap-chased pointers.
+/// Font handles belong to F3; `font_ref` stores the indirect `/Font` resource reference.
+@derive(Show)
+pub struct GState {
+    pub trans_matrix: TransMatrix,
+    pub line_width: f32,
+    pub line_cap: LineCap,
+    pub line_join: LineJoin,
+    pub miter_limit: f32,
+    pub dash_mode: DashMode,
+    pub flatness: f32,
+
+    pub char_space: f32,
+    pub word_space: f32,
+    pub h_scalling: f32,
+    pub text_leading: f32,
+    pub rendering_mode: TextRenderingMode,
+    pub text_rise: f32,
+
+    pub cs_fill: ColorSpace,
+    pub cs_stroke: ColorSpace,
+    pub rgb_fill: RgbColor,
+    pub rgb_stroke: RgbColor,
+    pub cmyk_fill: CmykColor,
+    pub cmyk_stroke: CmykColor,
+    pub gray_fill: f32,
+    pub gray_stroke: f32,
+
+    pub font_ref: Option<ObjRef>,
+    pub font_size: f32,
+    pub writing_mode: WritingMode,
+
+    pub depth: u32,
+}
+
+/// Returns a `GState` initialized to PDF / libharu defaults (`depth = 1`).
+pub fn GState.default_state() -> GState {
+    GState {
+        trans_matrix: TransMatrix.identity(),
+        line_width: DEF_LINEWIDTH,
+        line_cap: DEF_LINECAP,
+        line_join: DEF_LINEJOIN,
+        miter_limit: DEF_MITERLIMIT,
+        dash_mode: DashMode {
+            ptn: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            num_ptn: 0,
+            phase: 0.0,
+        },
+        flatness: DEF_FLATNESS,
+
+        char_space: DEF_CHARSPACE,
+        word_space: DEF_WORDSPACE,
+        h_scalling: DEF_HSCALING,
+        text_leading: DEF_LEADING,
+        rendering_mode: DEF_RENDERING_MODE,
+        text_rise: DEF_RISE,
+
+        cs_fill: .DeviceGray,
+        cs_stroke: .DeviceGray,
+        rgb_fill: RgbColor.new(0.0, 0.0, 0.0),
+        rgb_stroke: RgbColor.new(0.0, 0.0, 0.0),
+        cmyk_fill: CmykColor.new(0.0, 0.0, 0.0, 0.0),
+        cmyk_stroke: CmykColor.new(0.0, 0.0, 0.0, 0.0),
+        gray_fill: 0.0,
+        gray_stroke: 0.0,
+
+        font_ref: .None,
+        font_size: 0.0,
+        writing_mode: .Horizontal,
+
+        depth: 1,
+    }
+}
+
+/// Stack of graphics states bounded by `LIMIT_MAX_GSTATE`.
+pub struct GStateStack {
+    pub states: Vec<GState>,
+}
+
+/// Creates a `GStateStack` with the initial root state (`depth == 1`).
+pub fn GStateStack.new() -> GStateStack {
+    let states: Vec<GState> = Vec.with_capacity(8)
+    states.push(GState.default_state())
+    GStateStack { states: move states }
+}
+
+/// Returns a zero-copy view of the active top `GState`.
+pub fn GStateStack.current(s: GStateStack) -> view GState {
+    s.states[s.states.len() - 1]
+}
+
+/// Current stack nesting depth (`1` at root, max `LIMIT_MAX_GSTATE`).
+pub fn GStateStack.depth(s: GStateStack) -> u32 {
+    s.states[s.states.len() - 1].depth
+}
+
+/// True if at least one saved state (`q`) can be restored (`Q`).
+pub fn GStateStack.can_restore(s: GStateStack) -> bool {
+    s.states.len() > 1
+}
+
+/// Pushes a copy of the current graphics state (`q`).
+/// Fails with `.ExceedGstateLimit` when `depth >= LIMIT_MAX_GSTATE`.
+pub fn GStateStack.save(mut s: GStateStack) fails { Error } {
+    let cur = s.states[s.states.len() - 1]
+    if cur.depth >= LIMIT_MAX_GSTATE {
+        fail .ExceedGstateLimit
+    }
+    let next = cur.clone()
+    next.depth = cur.depth + 1
+    s.states.push(move next)
+}
+
+/// Restores the previous graphics state (`Q`).
+/// Fails with `.PageCannotRestoreGstate` if already at the root state.
+pub fn GStateStack.restore(mut s: GStateStack) fails { Error } {
+    if s.states.len() <= 1 {
+        fail .PageCannotRestoreGstate
+    }
+    let _ = s.states.pop() catch {
+        NotFound => fail .PageCannotRestoreGstate
+    }
+}
+
+test "gstate defaults and stack save/restore" {
+    let gs = GStateStack.new()
+    assert gs.depth() == 1
+    assert !gs.can_restore()
+
+    let cur = gs.current()
+    assert cur.line_width == DEF_LINEWIDTH
+    assert cur.line_cap == DEF_LINECAP
+    assert cur.line_join == DEF_LINEJOIN
+    assert cur.miter_limit == DEF_MITERLIMIT
+    assert cur.flatness == DEF_FLATNESS
+    assert cur.h_scalling == DEF_HSCALING
+    assert cur.cs_fill == .DeviceGray
+    assert cur.trans_matrix.a == 1.0 && cur.trans_matrix.d == 1.0
+
+    gs.states[0].line_width = 3.5
+    gs.states[0].rgb_fill = RgbColor.new(0.2, 0.4, 0.6)
+    gs.save()?
+    assert gs.depth() == 2
+    assert gs.can_restore()
+    assert gs.current().line_width == 3.5
+
+    // Modifying saved top does not clobber parent frame
+    gs.states[1].line_width = 9.0
+    assert gs.current().line_width == 9.0
+    gs.restore()?
+    assert gs.depth() == 1
+    assert gs.current().line_width == 3.5
+    assert (try gs.restore()) == .Err(.PageCannotRestoreGstate)
+}
+
+test "gstate enforces LIMIT_MAX_GSTATE" {
+    let gs = GStateStack.new()
+    for _i in 1..LIMIT_MAX_GSTATE {
+        gs.save()?
+    }
+    assert gs.depth() == LIMIT_MAX_GSTATE
+    assert (try gs.save()) == .Err(.ExceedGstateLimit)
+}

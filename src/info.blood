@@ -1,0 +1,196 @@
+namespace bpdf
+
+// Document metadata `/Info` dictionary ported from `src/hpdf_info.c` and `include/hpdf_info.h`.
+//
+// Deferred F3 items:
+// - Encoding text attributes via `HPDF_Encoder` (non-ASCII/UTF-16BE) is deferred to F3;
+//   F2 stores UTF-8/ASCII strings directly via `PdfObj.string_from_str`.
+
+/// PDF document `/Info` metadata dictionary.
+pub struct Info {
+    pub self_ref: ObjRef,
+    pub dict: PdfDict,
+}
+
+pub fn info_type_name(info_type: InfoType) -> str {
+    match info_type {
+        .CreationDate => "CreationDate",
+        .ModDate => "ModDate",
+        .Author => "Author",
+        .Creator => "Creator",
+        .Producer => "Producer",
+        .Title => "Title",
+        .Subject => "Subject",
+        .Keywords => "Keywords",
+        .Trapped => "Trapped",
+        .GtsPdfx => "GTS_PDFXVersion",
+    }
+}
+
+/// Creates an empty `/Info` dictionary bound to `self_ref`.
+pub fn Info.new(self_ref: ObjRef) -> Info {
+    Info {
+        self_ref: self_ref,
+        dict: PdfDict.new(),
+    }
+}
+
+/// Sets a string (or `/Trapped` name) metadata attribute in `/Info`.
+/// Fails with `.InvalidParameter` for `.CreationDate` and `.ModDate`
+/// (use `set_date_attr` for dates).
+pub fn Info.set_attr(mut info: Info, info_type: InfoType, value: str) fails { Error } {
+    if info_type is .CreationDate | .ModDate {
+        fail .InvalidParameter
+    }
+    let key = info_type_name(info_type)
+    if info_type == .Trapped {
+        info.dict.add_name(key, value)?
+        return
+    }
+    let s = PdfObj.string_from_str(value)?
+    info.dict.add(key, move s)?
+}
+
+/// Gets a string metadata attribute from `/Info` (returns `.None` if absent or non-UTF-8).
+pub fn Info.get_attr(info: Info, info_type: InfoType) -> Option<str> {
+    let key = info_type_name(info_type)
+    if info.dict.get_view(key) is .Some(v) {
+        if v is .String(b) {
+            let s = std.text.from_utf8_slice(b.view_of()) catch {
+                Malformed { .. } => return .None
+            }
+            return .Some(s)
+        }
+    }
+    .None
+}
+
+/// Validates `date` and formats it as a PDF date string (`D:YYYYMMDDHHmmSS...`).
+pub fn format_pdf_date(value: Date) -> Vec<u8> fails { Error } {
+    if value.year < 0 || value.year > 9999 ||
+        value.month < 1 || value.month > 12 ||
+        value.day < 1 ||
+        value.hour < 0 || value.hour > 23 ||
+        value.minutes < 0 || value.minutes > 59 ||
+        value.seconds < 0 || value.seconds > 59 ||
+        value.off_hour < 0 || value.off_hour > 23 ||
+        value.off_minutes < 0 || value.off_minutes > 59 {
+        fail .InvalidDateTime
+    }
+
+    // '+' (0x2B), '-' (0x2D), 'Z' (0x5A), ' ' (0x20)
+    if value.ind != 0x2B && value.ind != 0x2D && value.ind != 0x5A && value.ind != 0x20 {
+        fail .InvalidDateTime
+    }
+
+    match value.month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => {
+            if value.day > 31 { fail .InvalidDateTime }
+        }
+        4 | 6 | 9 | 11 => {
+            if value.day > 30 { fail .InvalidDateTime }
+        }
+        2 => {
+            let not_leap = (value.year % 4 != 0) || (value.year % 100 == 0 && value.year % 400 != 0)
+            if value.day > 29 || (value.day == 29 && not_leap) {
+                fail .InvalidDateTime
+            }
+        }
+        _ => fail .InvalidDateTime,
+    }
+
+    let buf = std.bytes.Bytes.with_capacity(DATE_TIME_STR_LEN)
+    buf.push_str("D:")
+    push_itoa_padded(mut buf, value.year.to_u64(), 4)
+    push_itoa_padded(mut buf, value.month.to_u64(), 2)
+    push_itoa_padded(mut buf, value.day.to_u64(), 2)
+    push_itoa_padded(mut buf, value.hour.to_u64(), 2)
+    push_itoa_padded(mut buf, value.minutes.to_u64(), 2)
+    push_itoa_padded(mut buf, value.seconds.to_u64(), 2)
+    if value.ind != 0x20 {
+        buf.push_byte(value.ind)
+        push_itoa_padded(mut buf, value.off_hour.to_u64(), 2)
+        buf.push_byte(0x27) // '\''
+        push_itoa_padded(mut buf, value.off_minutes.to_u64(), 2)
+        buf.push_byte(0x27) // '\''
+    }
+    std.bytes.Bytes.into_vec(move buf)
+}
+
+/// Sets `.CreationDate` or `.ModDate` in `/Info`.
+pub fn Info.set_date_attr(mut info: Info, info_type: InfoType, value: Date) fails { Error } {
+    if !(info_type is .CreationDate | .ModDate) {
+        fail .InvalidParameter
+    }
+    let formatted = format_pdf_date(value)?
+    let obj = PdfObj.string_from_bytes(formatted.view_of())?
+    info.dict.add(info_type_name(info_type), move obj)?
+}
+
+/// Registers the `/Info` dictionary into `xref` at `info.self_ref`.
+pub fn Info.write_to_xref(info: Info, mut xref: Xref) fails { Error } {
+    xref.set_obj(info.self_ref, .Dict(info.dict.clone()))?
+}
+
+test "info string and trapped attributes" {
+    let info = Info.new(ObjRef.new(3, 0))
+    info.set_attr(.Title, "Manual bpdf")?
+    info.set_attr(.Author, "Equipo bpdf")?
+    info.set_attr(.Producer, "bpdf 2.4.6")?
+    info.set_attr(.Trapped, "False")?
+    info.set_attr(.GtsPdfx, "PDF/X-1a:2001")?
+
+    assert info.get_attr(.Title) == .Some("Manual bpdf")
+    assert info.get_attr(.Author) == .Some("Equipo bpdf")
+    assert info.get_attr(.GtsPdfx) == .Some("PDF/X-1a:2001")
+    assert info.get_attr(.Keywords).is_none()
+
+    let bad_set = try info.set_attr(.CreationDate, "2026")
+    assert bad_set == .Err(.InvalidParameter)
+
+    let ms = MemStream.new()
+    info.dict.write(mut ms)?
+    let text = ms.buf.to_str()?
+    assert text.contains("/Title (Manual bpdf)")
+    assert text.contains("/Author (Equipo bpdf)")
+    assert text.contains("/Trapped /False")
+    assert text.contains("/GTS_PDFXVersion (PDF\\057X-1a:2001)")
+}
+
+test "info date formatting and validation" {
+    let info = Info.new(ObjRef.new(3, 0))
+    let d1 = Date {
+        year: 2026, month: 12, day: 31,
+        hour: 14, minutes: 48, seconds: 9,
+        ind: 0x2D, off_hour: 4, off_minutes: 0,
+    }
+    info.set_date_attr(.CreationDate, d1)?
+    assert info.get_attr(.CreationDate) == .Some("D:20261231144809-04'00'")
+
+    let d_utc = Date {
+        year: 2024, month: 2, day: 29,
+        hour: 0, minutes: 0, seconds: 0,
+        ind: 0x20, off_hour: 0, off_minutes: 0,
+    }
+    info.set_date_attr(.ModDate, d_utc)?
+    assert info.get_attr(.ModDate) == .Some("D:20240229000000")
+
+    // Non-leap Feb 29 must fail
+    let d_bad_leap = Date {
+        year: 2025, month: 2, day: 29,
+        hour: 0, minutes: 0, seconds: 0,
+        ind: 0x5A, off_hour: 0, off_minutes: 0,
+    }
+    assert (try info.set_date_attr(.CreationDate, d_bad_leap)) == .Err(.InvalidDateTime)
+
+    // Bad indicator must fail
+    let d_bad_ind = Date {
+        year: 2025, month: 1, day: 15,
+        hour: 12, minutes: 0, seconds: 0,
+        ind: 0x58, off_hour: 0, off_minutes: 0,
+    }
+    assert (try info.set_date_attr(.CreationDate, d_bad_ind)) == .Err(.InvalidDateTime)
+
+    // Non-date InfoType must fail
+    assert (try info.set_date_attr(.Author, d1)) == .Err(.InvalidParameter)
+}
