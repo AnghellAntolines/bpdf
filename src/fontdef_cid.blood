@@ -84,6 +84,64 @@ pub fn FontDef.cid_change_style(mut fd: FontDef, style: CidFontStyle) fails { Er
     }
 }
 
+/// Initializes a CID `FontDef` with metrics, width table, and optional Bold/Italic style.
+pub fn FontDef.init_cid_with_widths(
+    mut fd: FontDef,
+    widths: [CidWidth],
+    ascent: i16,
+    descent: i16,
+    cap_height: u16,
+    font_bbox: Rect,
+    flags: u32,
+    stemv: u16,
+    style: CidFontStyle
+) fails { Error } {
+    fd.ascent = ascent
+    fd.descent = descent
+    fd.cap_height = cap_height
+    fd.font_bbox = font_bbox
+    fd.flags = flags
+    fd.italic_angle = 0
+    fd.stemv = stemv
+    fd.cid_add_widths(widths)?
+    fd.def_type = .Cid
+    fd.valid = true
+    if style.bold || style.italic {
+        fd.cid_change_style(style)?
+    }
+}
+
+/// Runs deferred initialization on an `.Uninitialized` CID `FontDef` (`init_fn` equivalent).
+pub fn FontDef.ensure_initialized(mut fd: FontDef) fails { Error } {
+    if fd.def_type != .Uninitialized {
+        return
+    }
+    if init_cjk_fontdef_cns(mut fd)? {
+        return
+    }
+    if init_cjk_fontdef_cnt(mut fd)? {
+        return
+    }
+    if init_cjk_fontdef_jp(mut fd)? {
+        return
+    }
+    if init_cjk_fontdef_kr(mut fd)? {
+        return
+    }
+    fail .InvalidFontdefData
+}
+
+/// Registers a list of uninitialized CJK CID font names in `doc`.
+pub fn register_cid_font_names(mut doc: Document, names: [str]) fails { Error } {
+    if !doc.has_doc() {
+        fail .InvalidDocument
+    }
+    for i in 0..names.len() {
+        let fd = FontDef.new_cid(names[i])
+        let _idx = doc.register_font_def(move fd)?
+    }
+}
+
 test "fontdef_cid widths lookup and style flags" {
     let fd = FontDef.new_cid("TestCID")
     assert fd.validate()

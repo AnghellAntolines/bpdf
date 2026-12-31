@@ -92,8 +92,32 @@ pub struct BasicEncoderAttr {
     pub differences: Vec<u8>,
 }
 
+@derive(Copy, Eq, Show)
+pub enum CMapByteRule {
+    CodeSpace,
+    Rksj,
+    EucJp,
+    KscUhc,
+    KscEuc,
+    GbkEuc,
+    GbEuc,
+    EtenB5,
+}
+
+pub struct CMapInitSpec {
+    pub byte_rule: CMapByteRule,
+    pub writing_mode: WritingMode,
+    pub registry: str,
+    pub ordering: str,
+    pub supplement: i32,
+    pub uid_offset: i32,
+    pub xuid: [u32; 3],
+    pub notdef_range: CidRange,
+}
+
 pub struct CMapEncoderAttr {
     pub is_utf8: bool,
+    pub byte_rule: CMapByteRule,
     pub unicode_map: Vec<u16>,
     pub cid_map: Vec<u16>,
     pub jww_line_head: Vec<u16>,
@@ -2177,6 +2201,7 @@ pub fn Encoder.init_cmap_attr(mut e: Encoder) fails { Error } {
     }
     e.cmap = .Some(CMapEncoderAttr {
         is_utf8: e.is_utf8,
+        byte_rule: .CodeSpace,
         unicode_map: move unicode_map,
         cid_map: move cid_map,
         jww_line_head: Vec.new(),
@@ -2192,6 +2217,59 @@ pub fn Encoder.init_cmap_attr(mut e: Encoder) fails { Error } {
     })
 }
 
+/// Initializes a CJK CMap `Encoder` with horizontal/vertical CID ranges, code space
+/// ranges, notdef range, Unicode mapping entries, optional JWW line heads, and metadata.
+pub fn Encoder.init_cjk_cmap(
+    mut e: Encoder,
+    cmap_h: [CidRange],
+    cmap_v: [CidRange],
+    code_space_ranges: [CidRange],
+    unicode_entries: [UnicodeMapEntry],
+    jww_codes: [u16],
+    spec: CMapInitSpec
+) fails { Error } {
+    e.init_cmap_attr()?
+    e.add_cmap(cmap_h)?
+    if !cmap_v.is_empty() {
+        e.add_cmap(cmap_v)?
+    }
+    for i in 0..code_space_ranges.len() {
+        e.add_code_space_range(code_space_ranges[i])?
+    }
+    e.add_notdef_range(spec.notdef_range)?
+    e.set_unicode_array(unicode_entries)?
+
+    let taken = std.mem.replace(mut e.cmap, .None)
+    match move taken {
+        .Some(cm) => {
+            cm.byte_rule = spec.byte_rule
+            cm.writing_mode = spec.writing_mode
+            cm.registry = spec.registry.clone()
+            cm.ordering = spec.ordering.clone()
+            cm.supplement = spec.supplement
+            cm.uid_offset = spec.uid_offset
+            cm.xuid = spec.xuid
+            e.cmap = .Some(move cm)
+        }
+        .None => fail .InvalidEncoder,
+    }
+    e.encoder_type = .DoubleByte
+    if !jww_codes.is_empty() {
+        e.add_jww_line_head(jww_codes)?
+    }
+}
+
+/// Registers a list of uninitialized CJK CMap encoder names in `doc`.
+pub fn register_cmap_encoder_names(mut doc: Document, names: [str]) fails { Error } {
+    if !doc.has_doc() {
+        fail .InvalidDocument
+    }
+    for i in 0..names.len() {
+        let enc = Encoder.new_cmap(names[i], false)
+        let _idx = doc.register_encoder(move enc)?
+    }
+}
+
 /// Runs deferred initialization when an uninitialized encoder is retrieved.
 pub fn Encoder.ensure_initialized(mut e: Encoder) fails { Error } {
     if e.encoder_type != .Uninitialized {
@@ -2199,6 +2277,18 @@ pub fn Encoder.ensure_initialized(mut e: Encoder) fails { Error } {
     }
     if e.is_utf8 {
         init_utf8_encoder(mut e)?
+        return
+    }
+    if init_cjk_encoder_jp(mut e)? {
+        return
+    }
+    if init_cjk_encoder_kr(mut e)? {
+        return
+    }
+    if init_cjk_encoder_cns(mut e)? {
+        return
+    }
+    if init_cjk_encoder_cnt(mut e)? {
         return
     }
     fail .InvalidEncoder
@@ -2274,14 +2364,25 @@ pub fn Encoder.byte_type_step(e: Encoder, text: [u8], mut state: ParseTextRec) -
 
 priv fn Encoder.cmap_is_lead_byte(e: Encoder, b: u8) -> bool {
     if e.cmap is .Some(cm) {
-        let bv = b.to_u16()
-        for i in 0..cm.code_space_range.len() {
-            let r = cm.code_space_range[i]
-            if r.to > 0x00FF {
-                let lo = r.from >> 8
-                let hi = r.to >> 8
-                if bv >= lo && bv <= hi {
-                    return true
+        match cm.byte_rule {
+            .Rksj => return rksj_is_lead_byte(b),
+            .EucJp => return euc_jp_is_lead_byte(b),
+            .KscUhc => return ksc_ms_uhc_is_lead_byte(b),
+            .KscEuc => return ksc_euc_is_lead_byte(b),
+            .GbkEuc => return gbk_euc_is_lead_byte(b),
+            .GbEuc => return gb_euc_is_lead_byte(b),
+            .EtenB5 => return eten_b5_is_lead_byte(b),
+            .CodeSpace => {
+                let bv = b.to_u16()
+                for i in 0..cm.code_space_range.len() {
+                    let r = cm.code_space_range[i]
+                    if r.to > 0x00FF {
+                        let lo = r.from >> 8
+                        let hi = r.to >> 8
+                        if bv >= lo && bv <= hi {
+                            return true
+                        }
+                    }
                 }
             }
         }
@@ -2291,14 +2392,25 @@ priv fn Encoder.cmap_is_lead_byte(e: Encoder, b: u8) -> bool {
 
 priv fn Encoder.cmap_is_trail_byte(e: Encoder, b: u8) -> bool {
     if e.cmap is .Some(cm) {
-        let bv = b.to_u16()
-        for i in 0..cm.code_space_range.len() {
-            let r = cm.code_space_range[i]
-            if r.to > 0x00FF {
-                let lo = r.from & 0x00FF
-                let hi = r.to & 0x00FF
-                if bv >= lo && bv <= hi {
-                    return true
+        match cm.byte_rule {
+            .Rksj => return rksj_is_trail_byte(b),
+            .EucJp => return euc_jp_is_trail_byte(b),
+            .KscUhc => return ksc_ms_uhc_is_trail_byte(b),
+            .KscEuc => return ksc_euc_is_trail_byte(b),
+            .GbkEuc => return gbk_euc_is_trail_byte(b),
+            .GbEuc => return gb_euc_is_trail_byte(b),
+            .EtenB5 => return eten_b5_is_trail_byte(b),
+            .CodeSpace => {
+                let bv = b.to_u16()
+                for i in 0..cm.code_space_range.len() {
+                    let r = cm.code_space_range[i]
+                    if r.to > 0x00FF {
+                        let lo = r.from & 0x00FF
+                        let hi = r.to & 0x00FF
+                        if bv >= lo && bv <= hi {
+                            return true
+                        }
+                    }
                 }
             }
         }
@@ -2458,10 +2570,10 @@ pub fn Encoder.add_cmap(mut e: Encoder, ranges: [CidRange]) fails { Error } {
                 }
                 if !e.is_utf8 && cm.cid_map.len() == 65536 {
                     let code = r.from.to_u32()
-                    let cid = r.cid
+                    let cid = r.cid.to_u32()
                     while code <= r.to.to_u32() {
                         let idx = cmap_flat_index(code.to_u16())
-                        cm.cid_map[idx] = cid
+                        cm.cid_map[idx] = cid.to_u16()
                         code += 1
                         cid += 1
                     }

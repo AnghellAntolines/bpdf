@@ -1,0 +1,260 @@
+namespace bpdf
+
+// Traditional Chinese (CNT) CID font definitions and width tables ported from
+// `src/hpdf_fontdef_cnt.c` (`MingLiU`).
+
+pub const FONT_MINGLIU: str = "MingLiU"
+pub const FONT_MINGLIU_BOLD: str = "MingLiU,Bold"
+pub const FONT_MINGLIU_ITALIC: str = "MingLiU,Italic"
+pub const FONT_MINGLIU_BOLD_ITALIC: str = "MingLiU,BoldItalic"
+
+priv const MING_LIU_W_ARRAY: [CidWidth; 196] = [
+    CidWidth { cid: 1, width: 500 },
+    CidWidth { cid: 2, width: 500 },
+    CidWidth { cid: 3, width: 500 },
+    CidWidth { cid: 4, width: 500 },
+    CidWidth { cid: 5, width: 500 },
+    CidWidth { cid: 6, width: 500 },
+    CidWidth { cid: 7, width: 500 },
+    CidWidth { cid: 8, width: 500 },
+    CidWidth { cid: 9, width: 500 },
+    CidWidth { cid: 10, width: 500 },
+    CidWidth { cid: 11, width: 500 },
+    CidWidth { cid: 12, width: 500 },
+    CidWidth { cid: 13, width: 500 },
+    CidWidth { cid: 14, width: 500 },
+    CidWidth { cid: 15, width: 500 },
+    CidWidth { cid: 16, width: 500 },
+    CidWidth { cid: 17, width: 500 },
+    CidWidth { cid: 18, width: 500 },
+    CidWidth { cid: 19, width: 500 },
+    CidWidth { cid: 20, width: 500 },
+    CidWidth { cid: 21, width: 500 },
+    CidWidth { cid: 22, width: 500 },
+    CidWidth { cid: 23, width: 500 },
+    CidWidth { cid: 24, width: 500 },
+    CidWidth { cid: 25, width: 500 },
+    CidWidth { cid: 26, width: 500 },
+    CidWidth { cid: 27, width: 500 },
+    CidWidth { cid: 28, width: 500 },
+    CidWidth { cid: 29, width: 500 },
+    CidWidth { cid: 30, width: 500 },
+    CidWidth { cid: 31, width: 500 },
+    CidWidth { cid: 32, width: 500 },
+    CidWidth { cid: 33, width: 500 },
+    CidWidth { cid: 34, width: 500 },
+    CidWidth { cid: 35, width: 500 },
+    CidWidth { cid: 36, width: 500 },
+    CidWidth { cid: 37, width: 500 },
+    CidWidth { cid: 38, width: 500 },
+    CidWidth { cid: 39, width: 500 },
+    CidWidth { cid: 40, width: 500 },
+    CidWidth { cid: 41, width: 500 },
+    CidWidth { cid: 42, width: 500 },
+    CidWidth { cid: 43, width: 500 },
+    CidWidth { cid: 44, width: 500 },
+    CidWidth { cid: 45, width: 500 },
+    CidWidth { cid: 46, width: 500 },
+    CidWidth { cid: 47, width: 500 },
+    CidWidth { cid: 48, width: 500 },
+    CidWidth { cid: 49, width: 500 },
+    CidWidth { cid: 50, width: 500 },
+    CidWidth { cid: 51, width: 500 },
+    CidWidth { cid: 52, width: 500 },
+    CidWidth { cid: 53, width: 500 },
+    CidWidth { cid: 54, width: 500 },
+    CidWidth { cid: 55, width: 500 },
+    CidWidth { cid: 56, width: 500 },
+    CidWidth { cid: 57, width: 500 },
+    CidWidth { cid: 58, width: 500 },
+    CidWidth { cid: 59, width: 500 },
+    CidWidth { cid: 60, width: 500 },
+    CidWidth { cid: 61, width: 500 },
+    CidWidth { cid: 62, width: 500 },
+    CidWidth { cid: 63, width: 500 },
+    CidWidth { cid: 64, width: 500 },
+    CidWidth { cid: 65, width: 500 },
+    CidWidth { cid: 66, width: 500 },
+    CidWidth { cid: 67, width: 500 },
+    CidWidth { cid: 68, width: 500 },
+    CidWidth { cid: 69, width: 500 },
+    CidWidth { cid: 70, width: 500 },
+    CidWidth { cid: 71, width: 500 },
+    CidWidth { cid: 72, width: 500 },
+    CidWidth { cid: 73, width: 500 },
+    CidWidth { cid: 74, width: 500 },
+    CidWidth { cid: 75, width: 500 },
+    CidWidth { cid: 76, width: 500 },
+    CidWidth { cid: 77, width: 500 },
+    CidWidth { cid: 78, width: 500 },
+    CidWidth { cid: 79, width: 500 },
+    CidWidth { cid: 80, width: 500 },
+    CidWidth { cid: 81, width: 500 },
+    CidWidth { cid: 82, width: 500 },
+    CidWidth { cid: 83, width: 500 },
+    CidWidth { cid: 84, width: 500 },
+    CidWidth { cid: 85, width: 500 },
+    CidWidth { cid: 86, width: 500 },
+    CidWidth { cid: 87, width: 500 },
+    CidWidth { cid: 88, width: 500 },
+    CidWidth { cid: 89, width: 500 },
+    CidWidth { cid: 90, width: 500 },
+    CidWidth { cid: 91, width: 500 },
+    CidWidth { cid: 92, width: 500 },
+    CidWidth { cid: 93, width: 500 },
+    CidWidth { cid: 94, width: 500 },
+    CidWidth { cid: 95, width: 500 },
+    CidWidth { cid: 96, width: 500 },
+    CidWidth { cid: 97, width: 500 },
+    CidWidth { cid: 98, width: 500 },
+    CidWidth { cid: 13648, width: 500 },
+    CidWidth { cid: 13649, width: 500 },
+    CidWidth { cid: 13650, width: 500 },
+    CidWidth { cid: 13651, width: 500 },
+    CidWidth { cid: 13652, width: 500 },
+    CidWidth { cid: 13653, width: 500 },
+    CidWidth { cid: 13654, width: 500 },
+    CidWidth { cid: 13655, width: 500 },
+    CidWidth { cid: 13656, width: 500 },
+    CidWidth { cid: 13657, width: 500 },
+    CidWidth { cid: 13658, width: 500 },
+    CidWidth { cid: 13659, width: 500 },
+    CidWidth { cid: 13660, width: 500 },
+    CidWidth { cid: 13661, width: 500 },
+    CidWidth { cid: 13662, width: 500 },
+    CidWidth { cid: 13663, width: 500 },
+    CidWidth { cid: 13664, width: 500 },
+    CidWidth { cid: 13665, width: 500 },
+    CidWidth { cid: 13666, width: 500 },
+    CidWidth { cid: 13667, width: 500 },
+    CidWidth { cid: 13668, width: 500 },
+    CidWidth { cid: 13669, width: 500 },
+    CidWidth { cid: 13670, width: 500 },
+    CidWidth { cid: 13671, width: 500 },
+    CidWidth { cid: 13672, width: 500 },
+    CidWidth { cid: 13673, width: 500 },
+    CidWidth { cid: 13674, width: 500 },
+    CidWidth { cid: 13675, width: 500 },
+    CidWidth { cid: 13676, width: 500 },
+    CidWidth { cid: 13677, width: 500 },
+    CidWidth { cid: 13678, width: 500 },
+    CidWidth { cid: 13679, width: 500 },
+    CidWidth { cid: 13680, width: 500 },
+    CidWidth { cid: 13681, width: 500 },
+    CidWidth { cid: 13682, width: 500 },
+    CidWidth { cid: 13683, width: 500 },
+    CidWidth { cid: 13684, width: 500 },
+    CidWidth { cid: 13685, width: 500 },
+    CidWidth { cid: 13686, width: 500 },
+    CidWidth { cid: 13687, width: 500 },
+    CidWidth { cid: 13688, width: 500 },
+    CidWidth { cid: 13689, width: 500 },
+    CidWidth { cid: 13690, width: 500 },
+    CidWidth { cid: 13691, width: 500 },
+    CidWidth { cid: 13692, width: 500 },
+    CidWidth { cid: 13693, width: 500 },
+    CidWidth { cid: 13694, width: 500 },
+    CidWidth { cid: 13695, width: 500 },
+    CidWidth { cid: 13696, width: 500 },
+    CidWidth { cid: 13697, width: 500 },
+    CidWidth { cid: 13698, width: 500 },
+    CidWidth { cid: 13699, width: 500 },
+    CidWidth { cid: 13700, width: 500 },
+    CidWidth { cid: 13701, width: 500 },
+    CidWidth { cid: 13702, width: 500 },
+    CidWidth { cid: 13703, width: 500 },
+    CidWidth { cid: 13704, width: 500 },
+    CidWidth { cid: 13705, width: 500 },
+    CidWidth { cid: 13706, width: 500 },
+    CidWidth { cid: 13707, width: 500 },
+    CidWidth { cid: 13708, width: 500 },
+    CidWidth { cid: 13709, width: 500 },
+    CidWidth { cid: 13710, width: 500 },
+    CidWidth { cid: 13711, width: 500 },
+    CidWidth { cid: 13712, width: 500 },
+    CidWidth { cid: 13713, width: 500 },
+    CidWidth { cid: 13714, width: 500 },
+    CidWidth { cid: 13715, width: 500 },
+    CidWidth { cid: 13716, width: 500 },
+    CidWidth { cid: 13717, width: 500 },
+    CidWidth { cid: 13718, width: 500 },
+    CidWidth { cid: 13719, width: 500 },
+    CidWidth { cid: 13720, width: 500 },
+    CidWidth { cid: 13721, width: 500 },
+    CidWidth { cid: 13722, width: 500 },
+    CidWidth { cid: 13723, width: 500 },
+    CidWidth { cid: 13724, width: 500 },
+    CidWidth { cid: 13725, width: 500 },
+    CidWidth { cid: 13726, width: 500 },
+    CidWidth { cid: 13727, width: 500 },
+    CidWidth { cid: 13728, width: 500 },
+    CidWidth { cid: 13729, width: 500 },
+    CidWidth { cid: 13730, width: 500 },
+    CidWidth { cid: 13731, width: 500 },
+    CidWidth { cid: 13732, width: 500 },
+    CidWidth { cid: 13733, width: 500 },
+    CidWidth { cid: 13734, width: 500 },
+    CidWidth { cid: 13735, width: 500 },
+    CidWidth { cid: 13736, width: 500 },
+    CidWidth { cid: 13737, width: 500 },
+    CidWidth { cid: 13738, width: 500 },
+    CidWidth { cid: 13739, width: 500 },
+    CidWidth { cid: 13740, width: 500 },
+    CidWidth { cid: 13741, width: 500 },
+    CidWidth { cid: 13742, width: 500 },
+    CidWidth { cid: 17601, width: 500 },
+    CidWidth { cid: 17603, width: 500 },
+    CidWidth { cid: 0xFFFF, width: 0 },
+]
+
+priv fn init_mingliu(mut fd: FontDef, style: CidFontStyle) fails { Error } {
+    fd.init_cid_with_widths(
+        MING_LIU_W_ARRAY,
+        800,
+        -199,
+        769,
+        Rect.new(0.0, -199.0, 1000.0, 800.0),
+        FONT_SYMBOLIC | FONT_FIXED_WIDTH | FONT_SERIF,
+        78,
+        style,
+    )?
+}
+
+/// Initializes a Traditional Chinese CID `FontDef` if `fd.base_font` matches one.
+pub fn init_cjk_fontdef_cnt(mut fd: FontDef) -> bool fails { Error } {
+    match fd.base_font {
+        "MingLiU" => { init_mingliu(mut fd, CidFontStyle { bold: false, italic: false })?; true }
+        "MingLiU,Bold" => { init_mingliu(mut fd, CidFontStyle { bold: true, italic: false })?; true }
+        "MingLiU,Italic" => { init_mingliu(mut fd, CidFontStyle { bold: false, italic: true })?; true }
+        "MingLiU,BoldItalic" => { init_mingliu(mut fd, CidFontStyle { bold: true, italic: true })?; true }
+        _ => false,
+    }
+}
+
+/// Registers the 4 Traditional Chinese CID fonts (`MingLiU` and Bold/Italic variants)
+/// in `doc` (`HPDF_UseCNTFonts`).
+pub fn Document.use_cnt_fonts(mut doc: Document) fails { Error } {
+    let names: [str; 4] = [
+        FONT_MINGLIU, FONT_MINGLIU_BOLD, FONT_MINGLIU_ITALIC, FONT_MINGLIU_BOLD_ITALIC,
+    ]
+    register_cid_font_names(mut doc, names)?
+}
+
+test "fontdef_cnt MingLiU initialization, widths and styles" {
+    let doc = Document.new()?
+    doc.use_cnt_fonts()?
+    assert doc.fontdefs.len() == 4
+    assert (try doc.use_cnt_fonts()).err() == .Some(.DuplicateRegistration)
+
+    let m = doc.get_font_def(FONT_MINGLIU)?
+    assert m.validate() && m.valid && m.def_type == .Cid
+    assert m.ascent == 800 && m.descent == -199 && m.cap_height == 769
+    assert m.cid_get_width(1) == 500
+    assert m.cid_get_width(13648) == 500
+    assert m.cid_get_width(17603) == 500
+    assert m.cid_get_width(500) == 1000
+
+    let mi = doc.get_font_def(FONT_MINGLIU_ITALIC)?
+    assert mi.italic_angle == -11 && (mi.flags & FONT_ITALIC) != 0
+    assert mi.stemv == 78
+}

@@ -196,10 +196,10 @@ pub fn ensure_font_descriptor(
     desc.add("FontBBox", .Array(move bbox_arr))?
     desc.add_number("ItalicAngle", fontdef.italic_angle.to_i32())?
     desc.add_number("StemV", fontdef.stemv.to_i32())?
-    desc.add_number("XHeight", fontdef.x_height.to_i32())?
 
     match fontdef.def_type {
         .Type1 => {
+            desc.add_number("XHeight", fontdef.x_height.to_i32())?
             desc.add_name("FontName", fontdef.base_font)?
             if fontdef.type1 is .Some(t1) {
                 if t1.char_set is .Some(cs) {
@@ -219,6 +219,7 @@ pub fn ensure_font_descriptor(
             }
         }
         .TrueType => {
+            desc.add_number("XHeight", fontdef.x_height.to_i32())?
             desc.add_number("CapHeight", fontdef.cap_height.to_i32())?
             let font_name = if fontdef.tt is .Some(tt) {
                 if !tt.base_font.is_empty() { tt.base_font.clone() } else { fontdef.base_font.clone() }

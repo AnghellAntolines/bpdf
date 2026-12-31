@@ -8,12 +8,12 @@ namespace bpdf
 // `Error`, `Rect`, `Point`, `RgbColor`, `CmykColor`, `Date`, etc.) live in
 // `namespace bpdf` and are directly exported.
 //
-// Scope boundary (F1 + F2 + F3 + F4 + F5 implemented; F6 deferred):
+// Scope boundary (F1 + F2 + F3 + F4 + F5 + F6 implemented):
 // - F1–F4: Core PDF objects, xref, streams, catalog, pages, graphics state,
 //          fonts/encodings, images, document serialization.
 // - F5: Annotations, Destinations, Outlines, PageLabels, NameDict/EmbeddedFiles,
 //       Shading, Encryption (RC4 R2/R3), PDF/A & ICC OutputIntents, U3D/ExData.
-// - F6 (CJK pre-built font/encoding tables) -> deferred.
+// - F6: CJK CID fonts (`JP`/`KR`/`CNS`/`CNT`) and CMap double-byte encoders.
 
 // --- Version constants (`include/hpdf_version.h`) ---
 
@@ -144,6 +144,11 @@ pub fn set_open_action(mut doc: Document, open_action: Option<ObjRef>) fails { E
 
 pub fn set_info_attr(mut doc: Document, info_type: InfoType, value: str) fails { Error } {
     doc.set_info_attr(info_type, value)?
+}
+
+/// Byte-slice variant of `set_info_attr` for raw single/double-byte encoded strings.
+pub fn set_info_attr_bytes(mut doc: Document, info_type: InfoType, value: [u8]) fails { Error } {
+    doc.set_info_attr_bytes(info_type, value)?
 }
 
 pub fn get_info_attr(doc: Document, info_type: InfoType) -> Option<str> {
@@ -495,6 +500,56 @@ pub fn use_utf_encodings(mut doc: Document) fails { Error } {
     doc.use_utf_encodings()?
 }
 
+// --- F6 Public API: CJK Fonts & CMap Encodings (`include/hpdf.h`) ---
+
+/// Registers Japanese CID fonts (`MS-Gothic`, `MS-PGothic`, `MS-Mincho`, `MS-PMincho`
+/// and Bold/Italic variants) in `doc` (`HPDF_UseJPFonts`).
+pub fn use_jp_fonts(mut doc: Document) fails { Error } {
+    doc.use_jp_fonts()?
+}
+
+/// Registers Korean CID fonts (`DotumChe`, `Dotum`, `BatangChe`, `Batang` and Bold/Italic
+/// variants) in `doc` (`HPDF_UseKRFonts`).
+pub fn use_kr_fonts(mut doc: Document) fails { Error } {
+    doc.use_kr_fonts()?
+}
+
+/// Registers Simplified Chinese CID fonts (`SimSun`, `SimHei` and Bold/Italic variants)
+/// in `doc` (`HPDF_UseCNSFonts`).
+pub fn use_cns_fonts(mut doc: Document) fails { Error } {
+    doc.use_cns_fonts()?
+}
+
+/// Registers Traditional Chinese CID fonts (`MingLiU` and Bold/Italic variants)
+/// in `doc` (`HPDF_UseCNTFonts`).
+pub fn use_cnt_fonts(mut doc: Document) fails { Error } {
+    doc.use_cnt_fonts()?
+}
+
+/// Registers Japanese CMap encodings (`90ms-RKSJ-H`, `90ms-RKSJ-V`, `90msp-RKSJ-H`,
+/// `EUC-H`, `EUC-V`) in `doc` (`HPDF_UseJPEncodings`).
+pub fn use_jp_encodings(mut doc: Document) fails { Error } {
+    doc.use_jp_encodings()?
+}
+
+/// Registers Korean CMap encodings (`KSCms-UHC-H`, `KSCms-UHC-HW-H`, `KSCms-UHC-HW-V`,
+/// `KSC-EUC-H`, `KSC-EUC-V`) in `doc` (`HPDF_UseKREncodings`).
+pub fn use_kr_encodings(mut doc: Document) fails { Error } {
+    doc.use_kr_encodings()?
+}
+
+/// Registers Simplified Chinese CMap encodings (`GBK-EUC-H`, `GBK-EUC-V`, `GB-EUC-H`,
+/// `GB-EUC-V`) in `doc` (`HPDF_UseCNSEncodings`).
+pub fn use_cns_encodings(mut doc: Document) fails { Error } {
+    doc.use_cns_encodings()?
+}
+
+/// Registers Traditional Chinese CMap encodings (`ETen-B5-H`, `ETen-B5-V`)
+/// in `doc` (`HPDF_UseCNTEncodings`).
+pub fn use_cnt_encodings(mut doc: Document) fails { Error } {
+    doc.use_cnt_encodings()?
+}
+
 /// Loads a Type1 font from `.afm` and optional `.pfb` files (`HPDF_LoadType1FontFromFile`).
 pub fn load_type1_font_from_file(
     mut doc: Document,
@@ -607,6 +662,11 @@ pub fn encoder_get_unicode(encoder: Encoder, code: u16) -> u16 {
 
 pub fn encoder_get_writing_mode(encoder: Encoder) -> WritingMode {
     encoder.get_writing_mode()
+}
+
+/// Returns true if `code` is in the encoder's JWW line-head forbidden list (`HPDF_Encoder_CheckJWWLineHead`).
+pub fn encoder_check_jww_line_head(encoder: Encoder, code: u16) -> bool {
+    encoder.check_jww_line_head(code)
 }
 
 pub fn page_set_font_and_size(mut page: Page, font: Font, size: f32) fails { Error } {
@@ -3651,6 +3711,354 @@ test "milestone 5 encrypted R2 and R3 PDF external validation" {
             std.sys.arg(mut gs_r2, r2_path)
             let gs_r2_out = std.sys.Process.run(gs_r2)?
             assert gs_r2_out.stderr.is_empty()
+        }
+    }
+}
+
+// =========================================================================
+// F6 Public API & Milestone 6 Tests (CJK CID Fonts and CMap Encoders)
+// =========================================================================
+
+test "public API F6 CJK error cases, vertical writing, JWW, and TTF with CMap" {
+    provide { std.sys.Host } {
+        let doc = new_document()?
+
+        // Unregistered CJK fonts & encoders must fail
+        assert (try get_font(mut doc, FONT_MS_MINCHO, .Some(ENCODING_90MS_RKSJ_H))).err() == .Some(.InvalidFontName)
+        use_jp_fonts(mut doc)?
+        assert (try get_font(mut doc, FONT_MS_MINCHO, .Some(ENCODING_90MS_RKSJ_H))).err() == .Some(.InvalidEncodingName)
+        use_jp_encodings(mut doc)?
+
+        // Default encoding (None -> StandardEncoding) is single-byte -> fails InvalidEncoderType
+        assert (try get_font(mut doc, FONT_MS_MINCHO, .None)).err() == .Some(.InvalidEncoderType)
+        // Base14 font with DoubleByte encoder -> fails InvalidEncoderType
+        assert (try get_font(mut doc, FONT_HELVETICA, .Some(ENCODING_90MS_RKSJ_H))).err() == .Some(.InvalidEncoderType)
+
+        let f_mincho = get_font(mut doc, FONT_MS_MINCHO, .Some(ENCODING_90MS_RKSJ_H))?
+        assert font_validate(f_mincho)
+        assert font_get_font_name(f_mincho) == "MS-Mincho"
+        assert font_get_encoding_name(f_mincho) == "90ms-RKSJ-H"
+        assert font_get_unicode_width(f_mincho, 0x3042) == 1000
+        assert font_get_unicode_width(f_mincho, 0x0041) == 500
+
+        let f_pgothic = get_font(mut doc, FONT_MS_PGOTHIC, .Some(ENCODING_90MSP_RKSJ_H))?
+        assert font_get_unicode_width(f_pgothic, 0x0041) == 632
+
+        let enc_sjis = get_encoder(mut doc, ENCODING_90MS_RKSJ_H)?
+        assert encoder_check_jww_line_head(enc_sjis, 0x8142)
+        assert !encoder_check_jww_line_head(enc_sjis, 0x82A0)
+
+        // Vertical writing mode check: 2 chars * 1000 (-dw2) at 12pt -> 24pt downward
+        let f_vert = get_font(mut doc, FONT_MS_MINCHO, .Some(ENCODING_90MS_RKSJ_V))?
+        assert encoder_get_writing_mode(f_vert.encoder) == .Vertical
+        let p = add_page(mut doc)?
+        page_begin_text(mut doc.pages_tree.pages[p])?
+        page_set_font_and_size(mut doc.pages_tree.pages[p], f_vert, 12.0)?
+        page_move_text_pos(mut doc.pages_tree.pages[p], 100.0, 700.0)?
+        let sjis_2chars: [u8; 4] = [0x82, 0xA0, 0x82, 0xA2]
+        let vw = page_text_width_bytes(doc.pages_tree.pages[p], sjis_2chars)?
+        assert vw > 23.9 && vw < 24.1
+        page_show_text_bytes(mut doc.pages_tree.pages[p], sjis_2chars)?
+        assert doc.pages_tree.pages[p].text_pos.y < 680.0
+        page_end_text(mut doc.pages_tree.pages[p])?
+
+        // TrueType font combined with CJK CMap encoder (`Type0Tt` + embedded `/CMap` stream)
+        let tt_name = load_ttfont_from_file(mut doc, "upstream/libharu/demo/ttfont/PenguinAttack.ttf", true)?
+        let f_tt_cjk = get_font(mut doc, tt_name, .Some(ENCODING_90MSP_RKSJ_H))?
+        assert f_tt_cjk.font_type == .Type0Tt
+        let p2 = add_page(mut doc)?
+        page_begin_text(mut doc.pages_tree.pages[p2])?
+        page_set_font_and_size(mut doc.pages_tree.pages[p2], f_tt_cjk, 14.0)?
+        page_text_out(mut doc.pages_tree.pages[p2], 50.0, 700.0, "ASCII in 90msp-RKSJ-H")?
+        page_end_text(mut doc.pages_tree.pages[p2])?
+
+        let bytes = get_contents(mut doc)?
+        let v = bytes.view_of()
+        assert has_bytes(v, "/Encoding /90ms-RKSJ-V")
+        assert has_bytes(v, "/Subtype /CIDFontType0")
+        assert has_bytes(v, "/Type /CMap")
+        assert has_bytes(v, "/WMode 0")
+        assert has_bytes(v, "/Subtype /CIDFontType2")
+    }
+}
+
+priv fn pdfinfo_line_last_token(stdout: str, label: str) -> Option<str> {
+    let lines = std.text.split(stdout, "\n")
+    for i in 0..lines.len() {
+        if std.text.starts_with(lines[i], label) {
+            let toks = std.text.split_whitespace(lines[i])
+            if !toks.is_empty() {
+                return .Some(toks[toks.len() - 1].clone())
+            }
+        }
+    }
+    .None
+}
+
+priv fn validate_cjk_pdf_basics(raw: [u8], cmap_name: str, ordering: str, base_font: str) {
+    assert has_bytes(raw, "%PDF-1.")
+    assert has_bytes(raw, "/Type /Font")
+    assert has_bytes(raw, "/Subtype /Type0")
+    assert has_bytes(raw, "/Encoding /${cmap_name}")
+    assert has_bytes(raw, "/DescendantFonts [")
+    assert has_bytes(raw, "/Subtype /CIDFontType0")
+    assert has_bytes(raw, "/CIDSystemInfo")
+    assert has_bytes(raw, "/Registry (Adobe)")
+    assert has_bytes(raw, "/Ordering (${ordering})")
+    assert has_bytes(raw, "/DW 1000")
+    assert has_bytes(raw, "/DW2 [880 -1000]")
+    assert has_bytes(raw, "/W [")
+    assert has_bytes(raw, "/BaseFont /${base_font}")
+    let xref_needle = std.bytes.of_str("xref\n")
+    let xref_pos = std.bytes.find(raw, 0, raw.len(), xref_needle.view_of())
+    assert xref_pos < raw.len()
+    assert has_bytes(raw, "trailer\n")
+    assert has_bytes(raw, "\nstartxref\n${xref_pos}\n%%EOF\n")
+}
+
+test "milestone 6 CJK PDFs (JP, KR, CNS, CNT) structural and external pdfinfo/gs/pdftotext/pdftoppm validation" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-m6-")?
+        defer dir.close_quiet()
+
+        // Encoded byte samples matching CP932, EUC-JP, CP949, GBK, Big5
+        let jp_sjis: [u8; 30] = [
+            0x93, 0xFA, 0x96, 0x7B, 0x8C, 0xEA, 0x83, 0x65, 0x83, 0x58, 0x83, 0x67,
+            0x81, 0x46, 0x82, 0xB1, 0x82, 0xF1, 0x82, 0xC9, 0x82, 0xBF, 0x82, 0xCD,
+            0x90, 0xA2, 0x8A, 0x45, 0x81, 0x42,
+        ]
+        let jp_euc: [u8; 26] = [
+            0xC6, 0xFC, 0xCB, 0xDC, 0xB8, 0xEC, 0xA5, 0xC6, 0xA5, 0xB9, 0xA5, 0xC8,
+            0xA1, 0xA7, 0xA4, 0xA2, 0xA4, 0xA4, 0xA4, 0xA6, 0xA4, 0xA8, 0xA4, 0xAA,
+            0xA1, 0xA3,
+        ]
+        let kr_uhc: [u8; 24] = [
+            0xC7, 0xD1, 0xB1, 0xB9, 0xBE, 0xEE, 0x20, 0xC5, 0xD7, 0xBD, 0xBA, 0xC6,
+            0xAE, 0x20, 0xBE, 0xC8, 0xB3, 0xE7, 0xC7, 0xCF, 0xBC, 0xBC, 0xBF, 0xE4,
+        ]
+        let cns_gbk: [u8; 24] = [
+            0xBC, 0xF2, 0xCC, 0xE5, 0xD6, 0xD0, 0xCE, 0xC4, 0xB2, 0xE2, 0xCA, 0xD4,
+            0xA3, 0xBA, 0xC4, 0xE3, 0xBA, 0xC3, 0xCA, 0xC0, 0xBD, 0xE7, 0xA3, 0xA1,
+        ]
+        let cnt_b5: [u8; 24] = [
+            0xC1, 0x63, 0xC5, 0xE9, 0xA4, 0xA4, 0xA4, 0xE5, 0xB4, 0xFA, 0xB8, 0xD5,
+            0xA1, 0x47, 0xA7, 0x41, 0xA6, 0x6E, 0xA5, 0x40, 0xAC, 0xC9, 0xA1, 0x49,
+        ]
+
+        // 1. Per-language JP PDF (horizontal, vertical, EUC-H, BoldItalic, outline, /Info)
+        let doc_jp = new_document_with_compression(COMP_ALL)?
+        use_jp_fonts(mut doc_jp)?
+        use_jp_encodings(mut doc_jp)?
+        set_current_encoder(mut doc_jp, ENCODING_90MS_RKSJ_H)?
+        set_info_attr_bytes(mut doc_jp, .Title, jp_sjis)?
+        let f_jp_mincho = get_font(mut doc_jp, FONT_MS_MINCHO, .Some(ENCODING_90MS_RKSJ_H))?
+        let f_jp_gothic_bi = get_font(mut doc_jp, FONT_MS_GOTHIC_BOLD_ITALIC, .Some(ENCODING_90MS_RKSJ_H))?
+        let f_jp_euc = get_font(mut doc_jp, FONT_MS_PMINCHO, .Some(ENCODING_EUC_H))?
+        let f_jp_vert = get_font(mut doc_jp, FONT_MS_MINCHO, .Some(ENCODING_90MS_RKSJ_V))?
+        let p_jp = add_page(mut doc_jp)?
+        let _bm_jp = create_outline_bytes(mut doc_jp, .None, jp_sjis, .Some(get_encoder(mut doc_jp, ENCODING_90MS_RKSJ_H)?))?
+        page_begin_text(mut doc_jp.pages_tree.pages[p_jp])?
+        page_set_font_and_size(mut doc_jp.pages_tree.pages[p_jp], f_jp_mincho.clone_lightweight(), 16.0)?
+        page_text_out_bytes(mut doc_jp.pages_tree.pages[p_jp], 50.0, 760.0, jp_sjis)?
+        page_set_font_and_size(mut doc_jp.pages_tree.pages[p_jp], f_jp_gothic_bi.clone_lightweight(), 14.0)?
+        page_text_out(mut doc_jp.pages_tree.pages[p_jp], 50.0, 725.0, "MS-Gothic BoldItalic ASCII")?
+        page_set_font_and_size(mut doc_jp.pages_tree.pages[p_jp], f_jp_euc.clone_lightweight(), 14.0)?
+        page_text_out_bytes(mut doc_jp.pages_tree.pages[p_jp], 50.0, 690.0, jp_euc)?
+        page_set_font_and_size(mut doc_jp.pages_tree.pages[p_jp], f_jp_vert.clone_lightweight(), 14.0)?
+        page_text_out_bytes(mut doc_jp.pages_tree.pages[p_jp], 480.0, 760.0, jp_sjis)?
+        page_end_text(mut doc_jp.pages_tree.pages[p_jp])?
+        let jp_path = dir.join("hito6_jp.pdf")?
+        save_to_file(mut doc_jp, jp_path)?
+        let jp_bytes = std.sys.Fs.read(jp_path)?
+        validate_cjk_pdf_basics(jp_bytes.view_of(), "90ms-RKSJ-H", "Japan1", "MS-Mincho")
+        assert has_bytes(jp_bytes.view_of(), "/BaseFont /MS-Gothic,BoldItalic")
+        assert has_bytes(jp_bytes.view_of(), "/Encoding /EUC-H")
+
+        // 2. Per-language KR PDF
+        let doc_kr = new_document_with_compression(COMP_ALL)?
+        use_kr_fonts(mut doc_kr)?
+        use_kr_encodings(mut doc_kr)?
+        let f_kr_batang = get_font(mut doc_kr, FONT_BATANG, .Some(ENCODING_KSCMS_UHC_H))?
+        let f_kr_dotum_b = get_font(mut doc_kr, FONT_DOTUM_BOLD, .Some(ENCODING_KSCMS_UHC_HW_H))?
+        let p_kr = add_page(mut doc_kr)?
+        page_begin_text(mut doc_kr.pages_tree.pages[p_kr])?
+        page_set_font_and_size(mut doc_kr.pages_tree.pages[p_kr], f_kr_batang.clone_lightweight(), 16.0)?
+        page_text_out_bytes(mut doc_kr.pages_tree.pages[p_kr], 50.0, 760.0, kr_uhc)?
+        page_set_font_and_size(mut doc_kr.pages_tree.pages[p_kr], f_kr_dotum_b.clone_lightweight(), 14.0)?
+        page_set_text_leading(mut doc_kr.pages_tree.pages[p_kr], 22.0)?
+        page_move_text_pos(mut doc_kr.pages_tree.pages[p_kr], 0.0, -30.0)?
+        page_show_text_next_line_bytes(mut doc_kr.pages_tree.pages[p_kr], kr_uhc)?
+        page_end_text(mut doc_kr.pages_tree.pages[p_kr])?
+        let kr_path = dir.join("hito6_kr.pdf")?
+        save_to_file(mut doc_kr, kr_path)?
+        let kr_bytes = std.sys.Fs.read(kr_path)?
+        validate_cjk_pdf_basics(kr_bytes.view_of(), "KSCms-UHC-H", "Korea1", "Batang")
+        assert has_bytes(kr_bytes.view_of(), "/BaseFont /Dotum,Bold")
+
+        // 3. Per-language CNS (Simplified Chinese) PDF
+        let doc_cns = new_document_with_compression(COMP_ALL)?
+        use_cns_fonts(mut doc_cns)?
+        use_cns_encodings(mut doc_cns)?
+        let f_cns_sun = get_font(mut doc_cns, FONT_SIMSUN, .Some(ENCODING_GBK_EUC_H))?
+        let f_cns_hei_i = get_font(mut doc_cns, FONT_SIMHEI_ITALIC, .Some(ENCODING_GBK_EUC_H))?
+        let p_cns = add_page(mut doc_cns)?
+        page_begin_text(mut doc_cns.pages_tree.pages[p_cns])?
+        page_set_font_and_size(mut doc_cns.pages_tree.pages[p_cns], f_cns_sun.clone_lightweight(), 16.0)?
+        page_text_out_bytes(mut doc_cns.pages_tree.pages[p_cns], 50.0, 760.0, cns_gbk)?
+        page_set_font_and_size(mut doc_cns.pages_tree.pages[p_cns], f_cns_hei_i.clone_lightweight(), 14.0)?
+        let _cns_n = page_text_rect_bytes(mut doc_cns.pages_tree.pages[p_cns], 50.0, 720.0, 400.0, 620.0, cns_gbk, .Left)?
+        page_end_text(mut doc_cns.pages_tree.pages[p_cns])?
+        let cns_path = dir.join("hito6_cns.pdf")?
+        save_to_file(mut doc_cns, cns_path)?
+        let cns_bytes = std.sys.Fs.read(cns_path)?
+        validate_cjk_pdf_basics(cns_bytes.view_of(), "GBK-EUC-H", "GB1", "SimSun")
+        assert has_bytes(cns_bytes.view_of(), "/BaseFont /SimHei,Italic")
+
+        // 4. Per-language CNT (Traditional Chinese) PDF
+        let doc_cnt = new_document_with_compression(COMP_ALL)?
+        use_cnt_fonts(mut doc_cnt)?
+        use_cnt_encodings(mut doc_cnt)?
+        let f_cnt_ming = get_font(mut doc_cnt, FONT_MINGLIU, .Some(ENCODING_ETEN_B5_H))?
+        let f_cnt_ming_b = get_font(mut doc_cnt, FONT_MINGLIU_BOLD, .Some(ENCODING_ETEN_B5_V))?
+        let p_cnt = add_page(mut doc_cnt)?
+        page_begin_text(mut doc_cnt.pages_tree.pages[p_cnt])?
+        page_set_font_and_size(mut doc_cnt.pages_tree.pages[p_cnt], f_cnt_ming.clone_lightweight(), 16.0)?
+        page_text_out_bytes(mut doc_cnt.pages_tree.pages[p_cnt], 50.0, 760.0, cnt_b5)?
+        page_set_font_and_size(mut doc_cnt.pages_tree.pages[p_cnt], f_cnt_ming_b.clone_lightweight(), 14.0)?
+        page_text_out_bytes(mut doc_cnt.pages_tree.pages[p_cnt], 480.0, 760.0, cnt_b5)?
+        page_end_text(mut doc_cnt.pages_tree.pages[p_cnt])?
+        let cnt_path = dir.join("hito6_cnt.pdf")?
+        save_to_file(mut doc_cnt, cnt_path)?
+        let cnt_bytes = std.sys.Fs.read(cnt_path)?
+        validate_cjk_pdf_basics(cnt_bytes.view_of(), "ETen-B5-H", "CNS1", "MingLiU")
+        assert has_bytes(cnt_bytes.view_of(), "/BaseFont /MingLiU,Bold")
+        assert has_bytes(cnt_bytes.view_of(), "/Encoding /ETen-B5-V")
+
+        // 5. Combined 4-page multipage CJK PDF (all 4 languages + Base14 headings)
+        let doc_all = new_document_with_compression(COMP_ALL)?
+        set_info_attr(mut doc_all, .Title, "bpdf Milestone 6 CJK Multipage")?
+        use_jp_fonts(mut doc_all)?
+        use_kr_fonts(mut doc_all)?
+        use_cns_fonts(mut doc_all)?
+        use_cnt_fonts(mut doc_all)?
+        use_jp_encodings(mut doc_all)?
+        use_kr_encodings(mut doc_all)?
+        use_cns_encodings(mut doc_all)?
+        use_cnt_encodings(mut doc_all)?
+
+        let f_hdr = get_font(mut doc_all, FONT_HELVETICA_BOLD, .Some(ENCODING_WIN_ANSI))?
+        let mp_fonts: [Font; 4] = [
+            get_font(mut doc_all, FONT_MS_MINCHO, .Some(ENCODING_90MS_RKSJ_H))?,
+            get_font(mut doc_all, FONT_BATANG, .Some(ENCODING_KSCMS_UHC_H))?,
+            get_font(mut doc_all, FONT_SIMSUN, .Some(ENCODING_GBK_EUC_H))?,
+            get_font(mut doc_all, FONT_MINGLIU, .Some(ENCODING_ETEN_B5_H))?,
+        ]
+        let mp_titles: [str; 4] = ["Page 1: Japanese (JP)", "Page 2: Korean (KR)", "Page 3: Simplified Chinese (CNS)", "Page 4: Traditional Chinese (CNT)"]
+        for idx in 0..4u64 {
+            let pg = add_page(mut doc_all)?
+            page_begin_text(mut doc_all.pages_tree.pages[pg])?
+            page_set_font_and_size(mut doc_all.pages_tree.pages[pg], f_hdr.clone_lightweight(), 14.0)?
+            page_text_out(mut doc_all.pages_tree.pages[pg], 50.0, 780.0, mp_titles[idx])?
+            page_set_font_and_size(mut doc_all.pages_tree.pages[pg], mp_fonts[idx].clone_lightweight(), 16.0)?
+            if idx == 0 { page_text_out_bytes(mut doc_all.pages_tree.pages[pg], 50.0, 740.0, jp_sjis)? }
+            else if idx == 1 { page_text_out_bytes(mut doc_all.pages_tree.pages[pg], 50.0, 740.0, kr_uhc)? }
+            else if idx == 2 { page_text_out_bytes(mut doc_all.pages_tree.pages[pg], 50.0, 740.0, cns_gbk)? }
+            else { page_text_out_bytes(mut doc_all.pages_tree.pages[pg], 50.0, 740.0, cnt_b5)? }
+            page_end_text(mut doc_all.pages_tree.pages[pg])?
+        }
+        let all_path = dir.join("hito6_multipage.pdf")?
+        save_to_file(mut doc_all, all_path)?
+        let all_bytes = std.sys.Fs.read(all_path)?
+        validate_cjk_pdf_basics(all_bytes.view_of(), "90ms-RKSJ-H", "Japan1", "MS-Mincho")
+        assert has_bytes(all_bytes.view_of(), "/Count 4")
+        assert has_bytes(all_bytes.view_of(), "/Ordering (Korea1)")
+        assert has_bytes(all_bytes.view_of(), "/Ordering (GB1)")
+        assert has_bytes(all_bytes.view_of(), "/Ordering (CNS1)")
+
+        // External tools validation: pdfinfo, gs, pdftotext, pdftoppm
+        let pdf_paths: [str; 5] = [
+            jp_path.clone(), kr_path.clone(), cns_path.clone(), cnt_path.clone(), all_path.clone(),
+        ]
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            for k in 0..5u64 {
+                let cmd = std.sys.command("/usr/bin/pdfinfo")
+                std.sys.arg(mut cmd, pdf_paths[k])
+                let info = std.sys.Process.run(cmd)?
+                match pdfinfo_line_last_token(info.stdout, "Pages:") {
+                    .Some(pages) => {
+                        if k == 4 { assert pages == "4" } else { assert pages == "1" }
+                    }
+                    .None => assert false,
+                }
+                assert info.stdout.contains("Page size:")
+                match pdfinfo_line_last_token(info.stdout, "PDF version:") {
+                    .Some(version) => assert version == "1.3"
+                    .None => assert false,
+                }
+                if k == 4 {
+                    assert info.stdout.contains("bpdf Milestone 6 CJK Multipage")
+                }
+            }
+        }
+
+        if std.sys.Fs.exists("/usr/bin/gs")? {
+            for k in 0..5u64 {
+                let gs_out = std.sys.Process.run(std.sys.argv_command([
+                    "/usr/bin/gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=nullpage", pdf_paths[k].clone()
+                ]))?
+                assert gs_out.stderr.is_empty()
+            }
+        }
+
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let cmd_jp = std.sys.command("/usr/bin/pdftotext")
+            std.sys.arg(mut cmd_jp, jp_path)
+            std.sys.arg(mut cmd_jp, "-")
+            let t_jp = std.sys.Process.run(cmd_jp)?
+            assert t_jp.stdout.contains("\u{65E5}\u{672C}\u{8A9E}\u{30C6}\u{30B9}\u{30C8}")
+            assert t_jp.stdout.contains("\u{3053}\u{3093}\u{306B}\u{3061}\u{306F}\u{4E16}\u{754C}")
+
+            let cmd_kr = std.sys.command("/usr/bin/pdftotext")
+            std.sys.arg(mut cmd_kr, kr_path)
+            std.sys.arg(mut cmd_kr, "-")
+            let t_kr = std.sys.Process.run(cmd_kr)?
+            assert t_kr.stdout.contains("\u{D55C}\u{AD6D}\u{C5B4}")
+            assert t_kr.stdout.contains("\u{C548}\u{B155}\u{D558}\u{C138}\u{C694}")
+
+            let cmd_cns = std.sys.command("/usr/bin/pdftotext")
+            std.sys.arg(mut cmd_cns, cns_path)
+            std.sys.arg(mut cmd_cns, "-")
+            let t_cns = std.sys.Process.run(cmd_cns)?
+            assert t_cns.stdout.contains("\u{7B80}\u{4F53}\u{4E2D}\u{6587}\u{6D4B}\u{8BD5}")
+            assert t_cns.stdout.contains("\u{4F60}\u{597D}\u{4E16}\u{754C}")
+
+            let cmd_cnt = std.sys.command("/usr/bin/pdftotext")
+            std.sys.arg(mut cmd_cnt, cnt_path)
+            std.sys.arg(mut cmd_cnt, "-")
+            let t_cnt = std.sys.Process.run(cmd_cnt)?
+            assert t_cnt.stdout.contains("\u{7E41}\u{9AD4}\u{4E2D}\u{6587}\u{6E2C}\u{8A66}")
+            assert t_cnt.stdout.contains("\u{4F60}\u{597D}\u{4E16}\u{754C}")
+
+            let cmd_all = std.sys.command("/usr/bin/pdftotext")
+            std.sys.arg(mut cmd_all, all_path)
+            std.sys.arg(mut cmd_all, "-")
+            let t_all = std.sys.Process.run(cmd_all)?
+            assert t_all.stdout.contains("\u{65E5}\u{672C}\u{8A9E}")
+            assert t_all.stdout.contains("\u{D55C}\u{AD6D}\u{C5B4}")
+            assert t_all.stdout.contains("\u{7B80}\u{4F53}\u{4E2D}\u{6587}")
+            assert t_all.stdout.contains("\u{7E41}\u{9AD4}\u{4E2D}\u{6587}")
+        }
+
+        if std.sys.Fs.exists("/usr/bin/pdftoppm")? {
+            let ppm_prefix = dir.join("m6_render")?
+            let ppm_out = std.sys.Process.run(std.sys.argv_command([
+                "/usr/bin/pdftoppm", "-png", "-r", "72", all_path.clone(), ppm_prefix
+            ]))?
+            assert ppm_out.stderr.is_empty()
+            assert std.sys.Fs.exists(dir.join("m6_render-1.png")?)?
+            assert std.sys.Fs.exists(dir.join("m6_render-2.png")?)?
+            assert std.sys.Fs.exists(dir.join("m6_render-3.png")?)?
+            assert std.sys.Fs.exists(dir.join("m6_render-4.png")?)?
         }
     }
 }

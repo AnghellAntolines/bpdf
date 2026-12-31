@@ -1,9 +1,6 @@
 namespace bpdf
 
 // Main PDF Document orchestrator ported from `src/hpdf_doc.c` and `include/hpdf_doc.h`.
-//
-// Deferred items to later phases:
-// - CJK pre-built font & encoding tables (`HPDF_UseCN/JP/KR*`) -> F6.
 
 /// OutputIntent entry registered in `Document`.
 pub struct OutputIntentEntry {
@@ -861,10 +858,14 @@ pub fn Document.register_font_def(mut doc: Document, move fontdef: FontDef) -> u
     doc.fontdefs.len() - 1
 }
 
-/// Looks up or creates a Base14 `FontDef` index in `doc` (`HPDF_GetFontDef`).
+/// Looks up or creates a Base14 `FontDef` index in `doc` (`HPDF_GetFontDef`), lazily
+/// initializing `.Uninitialized` CID font definitions.
 pub fn Document.get_font_def_idx(mut doc: Document, font_name: str) -> u64 fails { Error } {
     ensure_doc(doc)?
     if doc.find_font_def_idx(font_name) is .Some(idx) {
+        if doc.fontdefs[idx].def_type == .Uninitialized {
+            doc.fontdefs[idx].ensure_initialized()?
+        }
         return idx
     }
     let def = FontDef.new_base14(font_name)?
@@ -2342,6 +2343,18 @@ pub fn Document.set_info_attr(mut doc: Document, info_type: InfoType, value: str
         .None => .None,
     }
     doc.info.set_attr_with_encoder(info_type, value, enc_opt)?
+}
+
+/// Byte-slice variant of `Document.set_info_attr` for raw single/double-byte encoded strings.
+pub fn Document.set_info_attr_bytes(mut doc: Document, info_type: InfoType, value: [u8]) fails { Error } {
+    ensure_doc(doc)?
+    let enc_opt: Option<Encoder> = match doc.cur_encoder_idx {
+        .Some(idx) => {
+            if idx < doc.encoders.len() { .Some(doc.encoders[idx].clone()) } else { .None }
+        }
+        .None => .None,
+    }
+    doc.info.set_attr_bytes_with_encoder(info_type, value, enc_opt)?
 }
 
 pub fn Document.get_info_attr(doc: Document, info_type: InfoType) -> Option<str> {
