@@ -1,0 +1,642 @@
+namespace bpdf
+
+// CCITT Group 4 (T.6 / Fax4) 1-bit image encoder and loader ported from
+// `src/hpdf_image_ccitt.c` and `src/t4.h`.
+
+/// Polarity flag for `HPDF_Image_LoadRaw1BitImageFromMem`.
+/// Replaces `black_is1: bool` to preserve a clean strongly-typed API without
+/// `lint[bool_param_flag]` while keeping the 7-parameter slot order.
+@derive(Copy, Eq, Show)
+pub enum BitPolarity {
+    WhiteIs1,
+    BlackIs1,
+}
+
+pub fn BitPolarity.from_bool(black_is1: bool) -> BitPolarity {
+    if black_is1 { .BlackIs1 } else { .WhiteIs1 }
+}
+
+pub fn BitPolarity.is_black1(p: BitPolarity) -> bool {
+    p == .BlackIs1
+}
+
+@derive(Copy, Eq, Show)
+priv struct TableEntry {
+    pub length: u16,
+    pub code: u16,
+    pub runlen: i16,
+}
+
+priv const CCITT_EOL: u32 = 0x001
+
+priv const TIFF_FAX_WHITE_CODES: [TableEntry; 109] = [
+    TableEntry { length: 8, code: 0x35, runlen: 0 },
+    TableEntry { length: 6, code: 0x7, runlen: 1 },
+    TableEntry { length: 4, code: 0x7, runlen: 2 },
+    TableEntry { length: 4, code: 0x8, runlen: 3 },
+    TableEntry { length: 4, code: 0xB, runlen: 4 },
+    TableEntry { length: 4, code: 0xC, runlen: 5 },
+    TableEntry { length: 4, code: 0xE, runlen: 6 },
+    TableEntry { length: 4, code: 0xF, runlen: 7 },
+    TableEntry { length: 5, code: 0x13, runlen: 8 },
+    TableEntry { length: 5, code: 0x14, runlen: 9 },
+    TableEntry { length: 5, code: 0x7, runlen: 10 },
+    TableEntry { length: 5, code: 0x8, runlen: 11 },
+    TableEntry { length: 6, code: 0x8, runlen: 12 },
+    TableEntry { length: 6, code: 0x3, runlen: 13 },
+    TableEntry { length: 6, code: 0x34, runlen: 14 },
+    TableEntry { length: 6, code: 0x35, runlen: 15 },
+    TableEntry { length: 6, code: 0x2A, runlen: 16 },
+    TableEntry { length: 6, code: 0x2B, runlen: 17 },
+    TableEntry { length: 7, code: 0x27, runlen: 18 },
+    TableEntry { length: 7, code: 0xC, runlen: 19 },
+    TableEntry { length: 7, code: 0x8, runlen: 20 },
+    TableEntry { length: 7, code: 0x17, runlen: 21 },
+    TableEntry { length: 7, code: 0x3, runlen: 22 },
+    TableEntry { length: 7, code: 0x4, runlen: 23 },
+    TableEntry { length: 7, code: 0x28, runlen: 24 },
+    TableEntry { length: 7, code: 0x2B, runlen: 25 },
+    TableEntry { length: 7, code: 0x13, runlen: 26 },
+    TableEntry { length: 7, code: 0x24, runlen: 27 },
+    TableEntry { length: 7, code: 0x18, runlen: 28 },
+    TableEntry { length: 8, code: 0x2, runlen: 29 },
+    TableEntry { length: 8, code: 0x3, runlen: 30 },
+    TableEntry { length: 8, code: 0x1A, runlen: 31 },
+    TableEntry { length: 8, code: 0x1B, runlen: 32 },
+    TableEntry { length: 8, code: 0x12, runlen: 33 },
+    TableEntry { length: 8, code: 0x13, runlen: 34 },
+    TableEntry { length: 8, code: 0x14, runlen: 35 },
+    TableEntry { length: 8, code: 0x15, runlen: 36 },
+    TableEntry { length: 8, code: 0x16, runlen: 37 },
+    TableEntry { length: 8, code: 0x17, runlen: 38 },
+    TableEntry { length: 8, code: 0x28, runlen: 39 },
+    TableEntry { length: 8, code: 0x29, runlen: 40 },
+    TableEntry { length: 8, code: 0x2A, runlen: 41 },
+    TableEntry { length: 8, code: 0x2B, runlen: 42 },
+    TableEntry { length: 8, code: 0x2C, runlen: 43 },
+    TableEntry { length: 8, code: 0x2D, runlen: 44 },
+    TableEntry { length: 8, code: 0x4, runlen: 45 },
+    TableEntry { length: 8, code: 0x5, runlen: 46 },
+    TableEntry { length: 8, code: 0xA, runlen: 47 },
+    TableEntry { length: 8, code: 0xB, runlen: 48 },
+    TableEntry { length: 8, code: 0x52, runlen: 49 },
+    TableEntry { length: 8, code: 0x53, runlen: 50 },
+    TableEntry { length: 8, code: 0x54, runlen: 51 },
+    TableEntry { length: 8, code: 0x55, runlen: 52 },
+    TableEntry { length: 8, code: 0x24, runlen: 53 },
+    TableEntry { length: 8, code: 0x25, runlen: 54 },
+    TableEntry { length: 8, code: 0x58, runlen: 55 },
+    TableEntry { length: 8, code: 0x59, runlen: 56 },
+    TableEntry { length: 8, code: 0x5A, runlen: 57 },
+    TableEntry { length: 8, code: 0x5B, runlen: 58 },
+    TableEntry { length: 8, code: 0x4A, runlen: 59 },
+    TableEntry { length: 8, code: 0x4B, runlen: 60 },
+    TableEntry { length: 8, code: 0x32, runlen: 61 },
+    TableEntry { length: 8, code: 0x33, runlen: 62 },
+    TableEntry { length: 8, code: 0x34, runlen: 63 },
+    TableEntry { length: 5, code: 0x1B, runlen: 64 },
+    TableEntry { length: 5, code: 0x12, runlen: 128 },
+    TableEntry { length: 6, code: 0x17, runlen: 192 },
+    TableEntry { length: 7, code: 0x37, runlen: 256 },
+    TableEntry { length: 8, code: 0x36, runlen: 320 },
+    TableEntry { length: 8, code: 0x37, runlen: 384 },
+    TableEntry { length: 8, code: 0x64, runlen: 448 },
+    TableEntry { length: 8, code: 0x65, runlen: 512 },
+    TableEntry { length: 8, code: 0x68, runlen: 576 },
+    TableEntry { length: 8, code: 0x67, runlen: 640 },
+    TableEntry { length: 9, code: 0xCC, runlen: 704 },
+    TableEntry { length: 9, code: 0xCD, runlen: 768 },
+    TableEntry { length: 9, code: 0xD2, runlen: 832 },
+    TableEntry { length: 9, code: 0xD3, runlen: 896 },
+    TableEntry { length: 9, code: 0xD4, runlen: 960 },
+    TableEntry { length: 9, code: 0xD5, runlen: 1024 },
+    TableEntry { length: 9, code: 0xD6, runlen: 1088 },
+    TableEntry { length: 9, code: 0xD7, runlen: 1152 },
+    TableEntry { length: 9, code: 0xD8, runlen: 1216 },
+    TableEntry { length: 9, code: 0xD9, runlen: 1280 },
+    TableEntry { length: 9, code: 0xDA, runlen: 1344 },
+    TableEntry { length: 9, code: 0xDB, runlen: 1408 },
+    TableEntry { length: 9, code: 0x98, runlen: 1472 },
+    TableEntry { length: 9, code: 0x99, runlen: 1536 },
+    TableEntry { length: 9, code: 0x9A, runlen: 1600 },
+    TableEntry { length: 6, code: 0x18, runlen: 1664 },
+    TableEntry { length: 9, code: 0x9B, runlen: 1728 },
+    TableEntry { length: 11, code: 0x8, runlen: 1792 },
+    TableEntry { length: 11, code: 0xC, runlen: 1856 },
+    TableEntry { length: 11, code: 0xD, runlen: 1920 },
+    TableEntry { length: 12, code: 0x12, runlen: 1984 },
+    TableEntry { length: 12, code: 0x13, runlen: 2048 },
+    TableEntry { length: 12, code: 0x14, runlen: 2112 },
+    TableEntry { length: 12, code: 0x15, runlen: 2176 },
+    TableEntry { length: 12, code: 0x16, runlen: 2240 },
+    TableEntry { length: 12, code: 0x17, runlen: 2304 },
+    TableEntry { length: 12, code: 0x1C, runlen: 2368 },
+    TableEntry { length: 12, code: 0x1D, runlen: 2432 },
+    TableEntry { length: 12, code: 0x1E, runlen: 2496 },
+    TableEntry { length: 12, code: 0x1F, runlen: 2560 },
+    TableEntry { length: 12, code: 0x1, runlen: -1 },
+    TableEntry { length: 9, code: 0x1, runlen: -2 },
+    TableEntry { length: 10, code: 0x1, runlen: -2 },
+    TableEntry { length: 11, code: 0x1, runlen: -2 },
+    TableEntry { length: 12, code: 0x0, runlen: -2 },
+]
+
+priv const TIFF_FAX_BLACK_CODES: [TableEntry; 109] = [
+    TableEntry { length: 10, code: 0x37, runlen: 0 },
+    TableEntry { length: 3, code: 0x2, runlen: 1 },
+    TableEntry { length: 2, code: 0x3, runlen: 2 },
+    TableEntry { length: 2, code: 0x2, runlen: 3 },
+    TableEntry { length: 3, code: 0x3, runlen: 4 },
+    TableEntry { length: 4, code: 0x3, runlen: 5 },
+    TableEntry { length: 4, code: 0x2, runlen: 6 },
+    TableEntry { length: 5, code: 0x3, runlen: 7 },
+    TableEntry { length: 6, code: 0x5, runlen: 8 },
+    TableEntry { length: 6, code: 0x4, runlen: 9 },
+    TableEntry { length: 7, code: 0x4, runlen: 10 },
+    TableEntry { length: 7, code: 0x5, runlen: 11 },
+    TableEntry { length: 7, code: 0x7, runlen: 12 },
+    TableEntry { length: 8, code: 0x4, runlen: 13 },
+    TableEntry { length: 8, code: 0x7, runlen: 14 },
+    TableEntry { length: 9, code: 0x18, runlen: 15 },
+    TableEntry { length: 10, code: 0x17, runlen: 16 },
+    TableEntry { length: 10, code: 0x18, runlen: 17 },
+    TableEntry { length: 10, code: 0x8, runlen: 18 },
+    TableEntry { length: 11, code: 0x67, runlen: 19 },
+    TableEntry { length: 11, code: 0x68, runlen: 20 },
+    TableEntry { length: 11, code: 0x6C, runlen: 21 },
+    TableEntry { length: 11, code: 0x37, runlen: 22 },
+    TableEntry { length: 11, code: 0x28, runlen: 23 },
+    TableEntry { length: 11, code: 0x17, runlen: 24 },
+    TableEntry { length: 11, code: 0x18, runlen: 25 },
+    TableEntry { length: 12, code: 0xCA, runlen: 26 },
+    TableEntry { length: 12, code: 0xCB, runlen: 27 },
+    TableEntry { length: 12, code: 0xCC, runlen: 28 },
+    TableEntry { length: 12, code: 0xCD, runlen: 29 },
+    TableEntry { length: 12, code: 0x68, runlen: 30 },
+    TableEntry { length: 12, code: 0x69, runlen: 31 },
+    TableEntry { length: 12, code: 0x6A, runlen: 32 },
+    TableEntry { length: 12, code: 0x6B, runlen: 33 },
+    TableEntry { length: 12, code: 0xD2, runlen: 34 },
+    TableEntry { length: 12, code: 0xD3, runlen: 35 },
+    TableEntry { length: 12, code: 0xD4, runlen: 36 },
+    TableEntry { length: 12, code: 0xD5, runlen: 37 },
+    TableEntry { length: 12, code: 0xD6, runlen: 38 },
+    TableEntry { length: 12, code: 0xD7, runlen: 39 },
+    TableEntry { length: 12, code: 0x6C, runlen: 40 },
+    TableEntry { length: 12, code: 0x6D, runlen: 41 },
+    TableEntry { length: 12, code: 0xDA, runlen: 42 },
+    TableEntry { length: 12, code: 0xDB, runlen: 43 },
+    TableEntry { length: 12, code: 0x54, runlen: 44 },
+    TableEntry { length: 12, code: 0x55, runlen: 45 },
+    TableEntry { length: 12, code: 0x56, runlen: 46 },
+    TableEntry { length: 12, code: 0x57, runlen: 47 },
+    TableEntry { length: 12, code: 0x64, runlen: 48 },
+    TableEntry { length: 12, code: 0x65, runlen: 49 },
+    TableEntry { length: 12, code: 0x52, runlen: 50 },
+    TableEntry { length: 12, code: 0x53, runlen: 51 },
+    TableEntry { length: 12, code: 0x24, runlen: 52 },
+    TableEntry { length: 12, code: 0x37, runlen: 53 },
+    TableEntry { length: 12, code: 0x38, runlen: 54 },
+    TableEntry { length: 12, code: 0x27, runlen: 55 },
+    TableEntry { length: 12, code: 0x28, runlen: 56 },
+    TableEntry { length: 12, code: 0x58, runlen: 57 },
+    TableEntry { length: 12, code: 0x59, runlen: 58 },
+    TableEntry { length: 12, code: 0x2B, runlen: 59 },
+    TableEntry { length: 12, code: 0x2C, runlen: 60 },
+    TableEntry { length: 12, code: 0x5A, runlen: 61 },
+    TableEntry { length: 12, code: 0x66, runlen: 62 },
+    TableEntry { length: 12, code: 0x67, runlen: 63 },
+    TableEntry { length: 10, code: 0xF, runlen: 64 },
+    TableEntry { length: 12, code: 0xC8, runlen: 128 },
+    TableEntry { length: 12, code: 0xC9, runlen: 192 },
+    TableEntry { length: 12, code: 0x5B, runlen: 256 },
+    TableEntry { length: 12, code: 0x33, runlen: 320 },
+    TableEntry { length: 12, code: 0x34, runlen: 384 },
+    TableEntry { length: 12, code: 0x35, runlen: 448 },
+    TableEntry { length: 13, code: 0x6C, runlen: 512 },
+    TableEntry { length: 13, code: 0x6D, runlen: 576 },
+    TableEntry { length: 13, code: 0x4A, runlen: 640 },
+    TableEntry { length: 13, code: 0x4B, runlen: 704 },
+    TableEntry { length: 13, code: 0x4C, runlen: 768 },
+    TableEntry { length: 13, code: 0x4D, runlen: 832 },
+    TableEntry { length: 13, code: 0x72, runlen: 896 },
+    TableEntry { length: 13, code: 0x73, runlen: 960 },
+    TableEntry { length: 13, code: 0x74, runlen: 1024 },
+    TableEntry { length: 13, code: 0x75, runlen: 1088 },
+    TableEntry { length: 13, code: 0x76, runlen: 1152 },
+    TableEntry { length: 13, code: 0x77, runlen: 1216 },
+    TableEntry { length: 13, code: 0x52, runlen: 1280 },
+    TableEntry { length: 13, code: 0x53, runlen: 1344 },
+    TableEntry { length: 13, code: 0x54, runlen: 1408 },
+    TableEntry { length: 13, code: 0x55, runlen: 1472 },
+    TableEntry { length: 13, code: 0x5A, runlen: 1536 },
+    TableEntry { length: 13, code: 0x5B, runlen: 1600 },
+    TableEntry { length: 13, code: 0x64, runlen: 1664 },
+    TableEntry { length: 13, code: 0x65, runlen: 1728 },
+    TableEntry { length: 11, code: 0x8, runlen: 1792 },
+    TableEntry { length: 11, code: 0xC, runlen: 1856 },
+    TableEntry { length: 11, code: 0xD, runlen: 1920 },
+    TableEntry { length: 12, code: 0x12, runlen: 1984 },
+    TableEntry { length: 12, code: 0x13, runlen: 2048 },
+    TableEntry { length: 12, code: 0x14, runlen: 2112 },
+    TableEntry { length: 12, code: 0x15, runlen: 2176 },
+    TableEntry { length: 12, code: 0x16, runlen: 2240 },
+    TableEntry { length: 12, code: 0x17, runlen: 2304 },
+    TableEntry { length: 12, code: 0x1C, runlen: 2368 },
+    TableEntry { length: 12, code: 0x1D, runlen: 2432 },
+    TableEntry { length: 12, code: 0x1E, runlen: 2496 },
+    TableEntry { length: 12, code: 0x1F, runlen: 2560 },
+    TableEntry { length: 12, code: 0x1, runlen: -1 },
+    TableEntry { length: 9, code: 0x1, runlen: -2 },
+    TableEntry { length: 10, code: 0x1, runlen: -2 },
+    TableEntry { length: 11, code: 0x1, runlen: -2 },
+    TableEntry { length: 12, code: 0x0, runlen: -2 },
+]
+
+priv const ZERO_RUNS: [u8; 256] = [
+    8, 7, 6, 6, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4,
+    3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+]
+
+priv const ONE_RUNS: [u8; 256] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+    4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 7, 8,
+]
+
+priv const MSB_MASK: [u32; 9] = [0x00, 0x01, 0x03, 0x07, 0x0F, 0x1F, 0x3F, 0x7F, 0xFF]
+
+priv const HORIZ_CODE: TableEntry = TableEntry { length: 3, code: 0x1, runlen: 0 }
+priv const PASS_CODE: TableEntry = TableEntry { length: 4, code: 0x1, runlen: 0 }
+priv const V_CODES: [TableEntry; 7] = [
+    TableEntry { length: 7, code: 0x03, runlen: 0 },
+    TableEntry { length: 6, code: 0x03, runlen: 0 },
+    TableEntry { length: 3, code: 0x03, runlen: 0 },
+    TableEntry { length: 1, code: 0x1, runlen: 0 },
+    TableEntry { length: 3, code: 0x2, runlen: 0 },
+    TableEntry { length: 6, code: 0x02, runlen: 0 },
+    TableEntry { length: 7, code: 0x02, runlen: 0 },
+]
+
+priv struct CcittState {
+    pub rowbytes: u64,
+    pub rowpixels: i32,
+    pub refline: Vec<u8>,
+    pub bit: u32,
+    pub data: u32,
+}
+
+priv fn CcittState.new(width: u32, line_width: u32) -> CcittState {
+    let rb = line_width.to_u64()
+    CcittState {
+        rowbytes: rb,
+        rowpixels: width.to_i32(),
+        refline: Vec.filled(rb, 0x00),
+        bit: 8,
+        data: 0,
+    }
+}
+
+priv fn ccitt_put_bits(mut st: CcittState, mut dst: MemStream, bits: u32, length: u32) {
+    let rem = length
+    while rem > st.bit {
+        st.data = st.data | (bits >> (rem - st.bit))
+        rem -= st.bit
+        dst.write_byte((st.data & 0xFF).to_u8())
+        st.data = 0
+        st.bit = 8
+    }
+    st.data = st.data | ((bits & MSB_MASK[rem.to_u64()]) << (st.bit - rem))
+    st.bit -= rem
+    if st.bit == 0 {
+        dst.write_byte((st.data & 0xFF).to_u8())
+        st.data = 0
+        st.bit = 8
+    }
+}
+
+priv fn ccitt_put_code(mut st: CcittState, mut dst: MemStream, te: TableEntry) {
+    ccitt_put_bits(mut st, mut dst, te.code.to_u32(), te.length.to_u32())
+}
+
+priv fn ccitt_put_span(mut st: CcittState, mut dst: MemStream, span: i32, white: bool) {
+    let rem = span
+    let tab = if white { TIFF_FAX_WHITE_CODES } else { TIFF_FAX_BLACK_CODES }
+    while rem >= 2624 {
+        let te = tab[103]
+        ccitt_put_code(mut st, mut dst, te)
+        rem -= te.runlen.to_i32()
+    }
+    if rem >= 64 {
+        let idx = (63 + (rem >> 6)).to_u64()
+        let te = tab[idx]
+        ccitt_put_code(mut st, mut dst, te)
+        rem -= te.runlen.to_i32()
+    }
+    let term = tab[rem.to_u64()]
+    ccitt_put_code(mut st, mut dst, term)
+}
+
+priv fn find0span(bp: [u8], bs: i32, be: i32) -> i32 {
+    let bits = be - bs
+    if bits <= 0 {
+        return 0
+    }
+    let idx = (bs >> 3).to_u64()
+    let span: i32 = 0
+    let n = bs & 7
+    if n != 0 {
+        let shifted = ((bp[idx].to_u32() << n.to_u32()) & 0xFF).to_u64()
+        span = ZERO_RUNS[shifted].to_i32()
+        if span > 8 - n {
+            span = 8 - n
+        }
+        if span > bits {
+            span = bits
+        }
+        if n + span < 8 {
+            return span
+        }
+        bits -= span
+        idx += 1
+    }
+    while bits >= 8 {
+        if bp[idx] != 0x00 {
+            return span + ZERO_RUNS[bp[idx].to_u64()].to_i32()
+        }
+        span += 8
+        bits -= 8
+        idx += 1
+    }
+    if bits > 0 {
+        let tail = ZERO_RUNS[bp[idx].to_u64()].to_i32()
+        span += if tail > bits { bits } else { tail }
+    }
+    span
+}
+
+priv fn find1span(bp: [u8], bs: i32, be: i32) -> i32 {
+    let bits = be - bs
+    if bits <= 0 {
+        return 0
+    }
+    let idx = (bs >> 3).to_u64()
+    let span: i32 = 0
+    let n = bs & 7
+    if n != 0 {
+        let shifted = ((bp[idx].to_u32() << n.to_u32()) & 0xFF).to_u64()
+        span = ONE_RUNS[shifted].to_u32().to_i32()
+        if span > 8 - n {
+            span = 8 - n
+        }
+        if span > bits {
+            span = bits
+        }
+        if n + span < 8 {
+            return span
+        }
+        bits -= span
+        idx += 1
+    }
+    while bits >= 8 {
+        if bp[idx] != 0xFF {
+            return span + ONE_RUNS[bp[idx].to_u64()].to_i32()
+        }
+        span += 8
+        bits -= 8
+        idx += 1
+    }
+    if bits > 0 {
+        let tail = ONE_RUNS[bp[idx].to_u64()].to_i32()
+        span += if tail > bits { bits } else { tail }
+    }
+    span
+}
+
+priv fn find_diff(bp: [u8], bs: i32, be: i32, color: i32) -> i32 {
+    bs + (if color != 0 { find1span(bp, bs, be) } else { find0span(bp, bs, be) })
+}
+
+priv fn ccitt_pixel(buf: [u8], ix: i32) -> i32 {
+    let byte_idx = (ix >> 3).to_u64()
+    let bit_shift = (7 - (ix & 7)).to_u8()
+    ((buf[byte_idx] >> bit_shift) & 1).to_i32()
+}
+
+priv fn find_diff2(bp: [u8], bs: i32, be: i32) -> i32 {
+    if bs < be {
+        find_diff(bp, bs, be, ccitt_pixel(bp, bs))
+    } else {
+        be
+    }
+}
+
+priv fn fax3_encode_2d_row(mut st: CcittState, mut dst: MemStream, bp: [u8]) {
+    let bits = st.rowpixels
+    let rp = st.refline.view_of()
+    let a0: i32 = 0
+    let a1: i32 = if ccitt_pixel(bp, 0) != 0 { 0 } else { find_diff(bp, 0, bits, 0) }
+    let b1: i32 = if ccitt_pixel(rp, 0) != 0 { 0 } else { find_diff(rp, 0, bits, 0) }
+
+    loop {
+        let b2 = find_diff2(rp, b1, bits)
+        if b2 >= a1 {
+            let d = b1 - a1
+            if d < -3 || d > 3 {
+                let a2 = find_diff2(bp, a1, bits)
+                ccitt_put_code(mut st, mut dst, HORIZ_CODE)
+                if a0 + a1 == 0 || ccitt_pixel(bp, a0) == 0 {
+                    ccitt_put_span(mut st, mut dst, a1 - a0, true)
+                    ccitt_put_span(mut st, mut dst, a2 - a1, false)
+                } else {
+                    ccitt_put_span(mut st, mut dst, a1 - a0, false)
+                    ccitt_put_span(mut st, mut dst, a2 - a1, true)
+                }
+                a0 = a2
+            } else {
+                ccitt_put_code(mut st, mut dst, V_CODES[(d + 3).to_u64()])
+                a0 = a1
+            }
+        } else {
+            ccitt_put_code(mut st, mut dst, PASS_CODE)
+            a0 = b2
+        }
+        if a0 >= bits {
+            break
+        }
+        let col = ccitt_pixel(bp, a0)
+        let inv = if col == 0 { 1 } else { 0 }
+        a1 = find_diff(bp, a0, bits, col)
+        b1 = find_diff(rp, a0, bits, inv)
+        b1 = find_diff(rp, b1, bits, col)
+    }
+}
+
+/// Encodes a 1-bit pixel buffer into a CCITT Group 4 (T.6) bitstream inside `dst`
+/// (`HPDF_Stream_CcittToStream`).
+pub fn ccitt_to_stream(
+    buf: [u8],
+    mut dst: MemStream,
+    width: u32,
+    height: u32,
+    line_width: u32,
+    top_is_first: bool
+) fails { Error } {
+    if width == 0 || height == 0 || line_width == 0 {
+        fail .InvalidImage
+    }
+    let min_lw = (width + 7) / 8
+    if line_width < min_lw {
+        fail .InvalidImage
+    }
+    let lw = line_width.to_u64()
+    let needed = lw * height.to_u64()
+    if buf.len() < needed {
+        fail .InvalidImage
+    }
+
+    let st = CcittState.new(width, line_width)
+    for r in 0..height.to_u64() {
+        let row_idx = if top_is_first { r } else { height.to_u64() - 1 - r }
+        let row_start = row_idx * lw
+        let row_slice = buf[row_start..row_start + lw]
+        fax3_encode_2d_row(mut st, mut dst, row_slice)
+        for i in 0..lw {
+            st.refline[i] = row_slice[i]
+        }
+    }
+
+    // Terminate with EOFB (two 12-bit EOL codes) and flush any trailing partial byte.
+    ccitt_put_bits(mut st, mut dst, CCITT_EOL, 12)
+    ccitt_put_bits(mut st, mut dst, CCITT_EOL, 12)
+    if st.bit != 8 {
+        dst.write_byte((st.data & 0xFF).to_u8())
+    }
+}
+
+/// Loads a 1-bit image encoded with CCITT Group 4 (`HPDF_Image_Load1BitImageFromMem`).
+/// When `(compression_mode & COMP_IMAGE) != 0`, attaches `/Filter [/CCITTFaxDecode]`
+/// and `/DecodeParms [<< /K -1 /Columns width /Rows height /BlackIs1 ... >>]`.
+pub fn Image.load_1bit_from_mem(
+    self_ref: ObjRef,
+    doc_id: u64,
+    buf: [u8],
+    width: u32,
+    height: u32,
+    line_width: u32,
+    polarity: BitPolarity,
+    top_is_first: bool,
+    compression_mode: u32
+) -> Image fails { Error } {
+    let img = Image.new_dict_stream(self_ref, doc_id)?
+    img.dict.add_name("ColorSpace", COL_GRAY)?
+    img.dict.add_number("Width", width.to_i32())?
+    img.dict.add_number("Height", height.to_i32())?
+    img.dict.add_number("BitsPerComponent", 1)?
+
+    let st = MemStream.new()
+    ccitt_to_stream(buf, mut st, width, height, line_width, top_is_first)?
+    img.dict.stream = .Some(move st)
+
+    if (compression_mode & COMP_IMAGE) != 0 {
+        img.dict.filter = STREAM_FILTER_CCITT_DECODE
+        let parms = PdfDict.new()
+        parms.add_number("K", -1)?
+        parms.add_number("Columns", width.to_i32())?
+        parms.add_number("Rows", height.to_i32())?
+        parms.add_boolean("BlackIs1", polarity.is_black1())?
+        img.dict.add_filter_params(move parms)?
+    }
+
+    img
+}
+
+priv fn ccitt_has_bytes(hay: [u8], needle: str) -> bool {
+    let nb = std.bytes.of_str(needle)
+    std.bytes.find(hay, 0, hay.len(), nb.view_of()) < hay.len()
+}
+
+test "image_ccitt encodes solid, alternating, and bottom-up 1-bit patterns" {
+    // 16x4 checkerboard with 2-byte line_width (top_is_first = true vs false)
+    let buf: [u8; 8] = [
+        0xAA, 0xAA,
+        0x55, 0x55,
+        0x00, 0x00,
+        0xFF, 0xFF,
+    ]
+    let img_top = Image.load_1bit_from_mem(
+        ObjRef.new(30, 0), 1, buf, 16, 4, 2, .BlackIs1, true, COMP_IMAGE
+    )?
+    assert img_top.validate()
+    assert img_top.get_width() == 16 && img_top.get_height() == 4
+    assert img_top.get_bits_per_component() == 1
+    assert img_top.get_color_space() == .Some("DeviceGray")
+    assert img_top.dict.filter == STREAM_FILTER_CCITT_DECODE
+
+    let s = MemStream.new()
+    img_top.dict.write(mut s)?
+    let v = s.view_of()
+    assert ccitt_has_bytes(v, "/Filter [/CCITTFaxDecode]")
+    assert ccitt_has_bytes(v, "/K -1")
+    assert ccitt_has_bytes(v, "/Columns 16")
+    assert ccitt_has_bytes(v, "/Rows 4")
+    assert ccitt_has_bytes(v, "/BlackIs1 true")
+
+    // Reversed row order (bottom-up) produces different CCITT stream bytes
+    let img_bot = Image.load_1bit_from_mem(
+        ObjRef.new(31, 0), 1, buf, 16, 4, 2, .WhiteIs1, false, COMP_IMAGE
+    )?
+    if img_top.dict.stream is .Some(st_t) {
+        if img_bot.dict.stream is .Some(st_b) {
+            assert !st_t.is_empty() && !st_b.is_empty()
+            assert std.bytes.cmp(st_t.view_of(), st_b.view_of()) != .Equal
+        } else {
+            assert false
+        }
+    } else {
+        assert false
+    }
+
+    // Multiple-of-8 width with all-white lines (tests end-of-line boundary without OOB)
+    let white: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let img_w = Image.load_1bit_from_mem(
+        ObjRef.new(32, 0), 1, white, 32, 4, 4, .WhiteIs1, true, COMP_NONE
+    )?
+    assert img_w.dict.filter == STREAM_FILTER_NONE
+    assert img_w.dict.filter_params.is_empty()
+
+    // Error cases
+    assert (try Image.load_1bit_from_mem(
+        ObjRef.new(33, 0), 1, buf, 32, 4, 2, .BlackIs1, true, COMP_IMAGE
+    )).err() == .Some(.InvalidImage)
+    assert (try Image.load_1bit_from_mem(
+        ObjRef.new(34, 0), 1, buf, 16, 0, 2, .BlackIs1, true, COMP_IMAGE
+    )).err() == .Some(.InvalidImage)
+}

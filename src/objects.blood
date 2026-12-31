@@ -36,6 +36,7 @@ pub enum ObjClass {
 pub struct DictEntry {
     pub key: str,
     pub value: PdfObj,
+    pub hidden: bool,
 }
 
 /// PDF dictionary object, optionally carrying a content stream.
@@ -43,6 +44,7 @@ pub struct PdfDict {
     pub entries: Vec<DictEntry>,
     pub stream: Option<MemStream>,
     pub filter: u32,
+    pub filter_params: Vec<PdfDict>,
     pub hidden: bool,
 }
 
@@ -268,6 +270,7 @@ pub fn PdfDict.new() -> PdfDict {
         entries: Vec.new(),
         stream: .None,
         filter: STREAM_FILTER_NONE,
+        filter_params: Vec.new(),
         hidden: false,
     }
 }
@@ -277,6 +280,7 @@ pub fn PdfDict.new_stream() -> PdfDict {
         entries: Vec.new(),
         stream: .Some(MemStream.new()),
         filter: STREAM_FILTER_NONE,
+        filter_params: Vec.new(),
         hidden: false,
     }
 }
@@ -301,12 +305,37 @@ pub fn PdfDict.add(mut d: PdfDict, key: str, move value: PdfObj) fails { Error }
     }
     if d.find_index(key) is .Some(idx) {
         d.entries[idx].value = move value
+        d.entries[idx].hidden = false
         return
     }
     if d.entries.len() >= LIMIT_MAX_DICT_ELEMENT {
         fail .DictCountErr
     }
-    d.entries.push(DictEntry { key: key.clone(), value: move value })
+    d.entries.push(DictEntry { key: key.clone(), value: move value, hidden: false })
+}
+
+/// Inserts or replaces a hidden entry (skipped during serialization, matching `HPDF_OTYPE_HIDDEN`).
+pub fn PdfDict.add_hidden(mut d: PdfDict, key: str, move value: PdfObj) fails { Error } {
+    if key.len() == 0 || key.len() > LIMIT_MAX_NAME_LEN {
+        fail .NameOutOfRange
+    }
+    if d.find_index(key) is .Some(idx) {
+        d.entries[idx].value = move value
+        d.entries[idx].hidden = true
+        return
+    }
+    if d.entries.len() >= LIMIT_MAX_DICT_ELEMENT {
+        fail .DictCountErr
+    }
+    d.entries.push(DictEntry { key: key.clone(), value: move value, hidden: true })
+}
+
+/// Attaches a `/DecodeParms` parameter dictionary for stream filters (matching `HPDF_Dict_Add_FilterParams`).
+pub fn PdfDict.add_filter_params(mut d: PdfDict, move params: PdfDict) fails { Error } {
+    if d.filter_params.len() >= LIMIT_MAX_ARRAY {
+        fail .ArrayCountErr
+    }
+    d.filter_params.push(move params)
 }
 
 pub fn PdfDict.add_name(mut d: PdfDict, key: str, value: str) fails { Error } {
@@ -413,12 +442,25 @@ pub fn PdfDict.write(d: PdfDict, mut out: MemStream) fails { Error } {
             first = false
         }
         out.write_str("]\n")
+        if !d.filter_params.is_empty() {
+            out.write_str("/DecodeParms [")
+            for pi in 0..d.filter_params.len() {
+                d.filter_params[pi].write(mut out)?
+                if pi + 1 < d.filter_params.len() {
+                    out.write_byte(0x20)
+                }
+            }
+            out.write_str("]\n")
+        }
     }
 
     let wrote_length = false
     for i in 0..d.entries.len() {
         let entry = d.entries[i]
-        if entry.key == "Filter" && has_stream {
+        if entry.hidden {
+            continue
+        }
+        if (entry.key == "Filter" || (entry.key == "DecodeParms" && !d.filter_params.is_empty())) && has_stream {
             continue
         }
         if entry.key == "Length" && has_stream {
@@ -564,6 +606,36 @@ test "objects dict stream with DCT and CCITT filters" {
     let text = s.buf.to_str()?
     assert text.contains("/Filter [/DCTDecode /CCITTFaxDecode]")
     assert text.contains("stream\nencoded-image-bytes\nendstream")
+}
+
+test "objects dict hidden entry and DecodeParms" {
+    let dict = PdfDict.new_stream()
+    dict.filter = STREAM_FILTER_CCITT_DECODE
+    let parms = PdfDict.new()
+    parms.add_number("K", -1)?
+    parms.add_number("Columns", 32)?
+    parms.add_number("Rows", 32)?
+    parms.add_boolean("BlackIs1", true)?
+    dict.add_filter_params(move parms)?
+    let fname = PdfObj.string_from_str("/tmp/secret.png")?
+    dict.add_hidden("_FILE_NAME", move fname)?
+    assert dict.get_view("_FILE_NAME").is_some()
+
+    let st = MemStream.new()
+    st.write_str("fax")
+    dict.stream = .Some(move st)
+
+    let s = MemStream.new()
+    dict.write(mut s)?
+    let text = s.buf.to_str()?
+    assert text.contains("/Filter [/CCITTFaxDecode]")
+    assert text.contains("/DecodeParms [<<\n/K -1\n/Columns 32\n/Rows 32\n/BlackIs1 true\n>>]")
+    assert !text.contains("_FILE_NAME")
+
+    // Repeated write must stay identical (idempotent DecodeParms)
+    let s2 = MemStream.new()
+    dict.write(mut s2)?
+    assert s2.buf.to_str()? == text
 }
 
 test "objects array insert, dict remove and validation errors" {

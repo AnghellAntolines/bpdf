@@ -4,7 +4,6 @@ namespace bpdf
 // `src/hpdf_pages.c` and `include/hpdf_pages.h`.
 //
 // Deferred items:
-// - `Page_CreateXObjectFromImage` depends on `Image` (F4).
 // - `Page_CreateDestination`, `Page_Create*Annot`, `Page_Create3D*` depend on F5.
 
 /// Returns `(width, height)` in points for predefined `PageSize` and `PageDirection`.
@@ -702,6 +701,66 @@ pub fn Page.get_current_text_pos(p: Page) -> Point {
         return p.text_pos
     }
     Point.new(0.0, 0.0)
+}
+
+/// Creates a Form XObject stream displaying `image` inside `rect` (`HPDF_Page_CreateXObjectFromImage`).
+/// When `zoom` is true, scales the image by `(rect.right - rect.left, top - bottom)`.
+pub fn create_xobject_from_image(
+    xobj_ref: ObjRef,
+    rect: Rect,
+    image: Image,
+    zoom: bool
+) -> PdfDict fails { Error } {
+    if !image.validate() {
+        fail .InvalidImage
+    }
+    let bottom = if rect.top < rect.bottom { rect.top } else { rect.bottom }
+    let top = if rect.top < rect.bottom { rect.bottom } else { rect.top }
+
+    let xobj = PdfDict.new_stream()
+    xobj.filter = STREAM_FILTER_FLATE_DECODE
+
+    let res = PdfDict.new()
+    let procset = PdfArray.new()
+    procset.add_name("PDF")?
+    procset.add_name("ImageC")?
+    res.add("ProcSet", .Array(move procset))?
+
+    let xobjects = PdfDict.new()
+    xobjects.add_ref("Im1", image.self_ref.id, image.self_ref.gen)?
+    res.add("XObject", .Dict(move xobjects))?
+    xobj.add("Resources", .Dict(move res))?
+
+    let bbox = PdfArray.from_box(Rect.new(rect.left, bottom, rect.right, top))?
+    xobj.add("BBox", .Array(move bbox))?
+
+    let mat = PdfArray.new()
+    mat.add_real(1.0)?
+    mat.add_real(0.0)?
+    mat.add_real(0.0)?
+    mat.add_real(1.0)?
+    mat.add_real(0.0)?
+    mat.add_real(0.0)?
+    xobj.add("Matrix", .Array(move mat))?
+
+    xobj.add_number("FormType", 1)?
+    xobj.add_name("Subtype", "Form")?
+    xobj.add_name("Type", "XObject")?
+
+    let ms = MemStream.new()
+    ms.write_str("q\n")
+    if zoom {
+        ms.write_real(rect.right - rect.left)
+        ms.write_str(" 0 0 ")
+        ms.write_real(top - bottom)
+        ms.write_str(" 0 0 cm")
+    } else {
+        ms.write_str("1.0 0 0 1.0 0 0 cm")
+    }
+    ms.write_str("\n/Im1 Do\nQ")
+    xobj.stream = .Some(move ms)
+    let _ = xobj_ref
+    xobj
 }
 
 /// Creates a Form XObject stream painted as a solid white rectangle (`HPDF_Page_CreateXObjectAsWhiteRect`).

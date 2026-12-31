@@ -1,0 +1,823 @@
+namespace bpdf
+
+// Native pure-Blood PNG decoder and PDF image builder porting the observable
+// behavior of `src/hpdf_image_png.c` and `src/hpdf_doc_png.c` without external
+// `libpng` or `image` package dependencies (uses `std.compress.deflate` and `std.hash.crc32`).
+
+priv const PNG_SIG: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+
+priv const ADAM7_ROW_START: [u64; 7] = [0, 0, 4, 0, 2, 0, 1]
+priv const ADAM7_COL_START: [u64; 7] = [0, 4, 0, 2, 0, 1, 0]
+priv const ADAM7_ROW_STEP: [u64; 7] = [8, 8, 8, 4, 4, 2, 2]
+priv const ADAM7_COL_STEP: [u64; 7] = [8, 8, 4, 4, 2, 2, 1]
+
+/// Parsed PNG header & chunk collections before pixel decompression.
+priv struct PngChunks {
+    pub width: u32,
+    pub height: u32,
+    pub bit_depth: u8,
+    pub color_type: u8,
+    pub interlace: u8,
+    pub plte: Vec<u8>,
+    pub trns: Vec<u8>,
+    pub idat: Vec<u8>,
+}
+
+/// Result of loading a PNG image into `Xref` (main image plus optional `SMask`).
+pub struct PngLoadResult {
+    pub image: Image,
+    pub smask: Option<Image>,
+}
+
+priv fn png_read_u16_be(data: [u8], pos: u64) -> u16 {
+    (data[pos].to_u16() << 8) | data[pos + 1].to_u16()
+}
+
+priv fn png_read_u32_be(data: [u8], pos: u64) -> u32 {
+    (data[pos].to_u32() << 24)
+        | (data[pos + 1].to_u32() << 16)
+        | (data[pos + 2].to_u32() << 8)
+        | data[pos + 3].to_u32()
+}
+
+priv fn valid_png_color_and_depth(color_type: u8, bit_depth: u8) -> bool {
+    match color_type {
+        0 => bit_depth == 1 || bit_depth == 2 || bit_depth == 4 || bit_depth == 8 || bit_depth == 16,
+        2 => bit_depth == 8 || bit_depth == 16,
+        3 => bit_depth == 1 || bit_depth == 2 || bit_depth == 4 || bit_depth == 8,
+        4 => bit_depth == 8 || bit_depth == 16,
+        6 => bit_depth == 8 || bit_depth == 16,
+        _ => false,
+    }
+}
+
+priv fn png_channels(color_type: u8) -> u64 {
+    match color_type {
+        0 => 1,
+        2 => 3,
+        3 => 1,
+        4 => 2,
+        6 => 4,
+        _ => 0,
+    }
+}
+
+priv fn png_tag_eq(tag: [u8], a: u8, b: u8, c: u8, d: u8) -> bool {
+    tag.len() == 4 && tag[0] == a && tag[1] == b && tag[2] == c && tag[3] == d
+}
+
+/// Validates PNG signature and parses `IHDR`, `PLTE`, `tRNS`, `IDAT`, `IEND` chunks with CRC-32 checks.
+priv fn parse_png_chunks(data: [u8]) -> PngChunks fails { Error } {
+    if data.len() < 8 {
+        fail .InvalidPngImage
+    }
+    for i in 0..8u64 {
+        if data[i] != PNG_SIG[i] {
+            fail .InvalidPngImage
+        }
+    }
+
+    let pos: u64 = 8
+    let seen_ihdr = false
+    let seen_iend = false
+    let width: u32 = 0
+    let height: u32 = 0
+    let bit_depth: u8 = 0
+    let color_type: u8 = 0
+    let interlace: u8 = 0
+    let plte: Vec<u8> = Vec.new()
+    let trns: Vec<u8> = Vec.new()
+    let idat = std.bytes.Bytes.new()
+
+    while pos + 12 <= data.len() {
+        let chunk_len = png_read_u32_be(data, pos).to_u64()
+        let tag_start = pos + 4
+        let data_start = pos + 8
+        if chunk_len > data.len() || data_start + chunk_len + 4 > data.len() {
+            fail .InvalidPngImage
+        }
+        let tag = data[tag_start..data_start]
+        let payload = data[data_start..data_start + chunk_len]
+        let expected_crc = png_read_u32_be(data, data_start + chunk_len)
+        let actual_crc = std.hash.crc32_from(std.hash.crc32(tag), payload)
+        if actual_crc != expected_crc {
+            fail .InvalidPngImage
+        }
+
+        // IHDR: 'I'=0x49, 'H'=0x48, 'D'=0x44, 'R'=0x52
+        if png_tag_eq(tag, 0x49, 0x48, 0x44, 0x52) {
+            if seen_ihdr || chunk_len != 13 {
+                fail .InvalidPngImage
+            }
+            width = png_read_u32_be(payload, 0)
+            height = png_read_u32_be(payload, 4)
+            bit_depth = payload[8]
+            color_type = payload[9]
+            let comp = payload[10]
+            let flt = payload[11]
+            interlace = payload[12]
+
+            if width == 0 || height == 0 || width > 1000000 || height > 1000000 {
+                fail .InvalidPngImage
+            }
+            if comp != 0 || flt != 0 || (interlace != 0 && interlace != 1) {
+                fail .InvalidPngImage
+            }
+            if !valid_png_color_and_depth(color_type, bit_depth) {
+                fail .InvalidPngImage
+            }
+            seen_ihdr = true
+        } else if !seen_ihdr {
+            fail .InvalidPngImage
+        } else if png_tag_eq(tag, 0x50, 0x4C, 0x54, 0x45) {
+            // PLTE
+            if chunk_len == 0 || chunk_len > 768 || (chunk_len % 3) != 0 {
+                fail .InvalidPngImage
+            }
+            plte = payload.to_vec()
+        } else if png_tag_eq(tag, 0x74, 0x52, 0x4E, 0x53) {
+            // tRNS
+            trns = payload.to_vec()
+        } else if png_tag_eq(tag, 0x49, 0x44, 0x41, 0x54) {
+            // IDAT
+            idat.push_bytes(payload)
+        } else if png_tag_eq(tag, 0x49, 0x45, 0x4E, 0x44) {
+            // IEND
+            if chunk_len != 0 {
+                fail .InvalidPngImage
+            }
+            seen_iend = true
+            break
+        }
+
+        pos = data_start + chunk_len + 4
+    }
+
+    if !seen_ihdr || !seen_iend || idat.is_empty() {
+        fail .InvalidPngImage
+    }
+    if color_type == 3 && plte.is_empty() {
+        fail .CannotGetPallet
+    }
+
+    PngChunks {
+        width: width,
+        height: height,
+        bit_depth: bit_depth,
+        color_type: color_type,
+        interlace: interlace,
+        plte: move plte,
+        trns: move trns,
+        idat: std.bytes.Bytes.into_vec(move idat),
+    }
+}
+
+priv fn paeth_predictor(a: i32, b: i32, c: i32) -> i32 {
+    let p = a + b - c
+    let pa = (p - a).abs()
+    let pb = (p - b).abs()
+    let pc = (p - c).abs()
+    if pa <= pb && pa <= pc {
+        a
+    } else if pb <= pc {
+        b
+    } else {
+        c
+    }
+}
+
+/// Unfilters `ph` scanlines of `row_bytes` each from `src[src_off..]`, returning
+/// the unfiltered packed pixel buffer and advancing `src_off`.
+priv fn unfilter_pass(
+    src: [u8],
+    mut src_off: u64,
+    ph: u64,
+    row_bytes: u64,
+    bpp_filter: u64
+) -> Vec<u8> fails { Error } {
+    let out: Vec<u8> = Vec.filled(ph * row_bytes, 0)
+    for y in 0..ph {
+        if src_off >= src.len() {
+            fail .InvalidPngImage
+        }
+        let ftype = src[src_off]
+        src_off += 1
+        if src_off + row_bytes > src.len() {
+            fail .InvalidPngImage
+        }
+        let row_dst = y * row_bytes
+        for x in 0..row_bytes {
+            let raw = src[src_off + x].to_i32()
+            let left: i32 = if x >= bpp_filter { out[row_dst + x - bpp_filter].to_i32() } else { 0 }
+            let up: i32 = if y > 0 { out[row_dst - row_bytes + x].to_i32() } else { 0 }
+            let up_left: i32 = if y > 0 && x >= bpp_filter {
+                out[row_dst - row_bytes + x - bpp_filter].to_i32()
+            } else {
+                0
+            }
+            let recon: i32 = match ftype {
+                0 => raw,
+                1 => raw + left,
+                2 => raw + up,
+                3 => raw + ((left + up) / 2),
+                4 => raw + paeth_predictor(left, up, up_left),
+                _ => fail .InvalidPngImage,
+            }
+            out[row_dst + x] = (recon & 0xFF).to_u8()
+        }
+        src_off += row_bytes
+    }
+    out
+}
+
+priv fn adam7_pass_dims(width: u64, height: u64, pass: u64) -> (u64, u64) {
+    let rs = ADAM7_ROW_START[pass]
+    let cs = ADAM7_COL_START[pass]
+    if width <= cs || height <= rs {
+        return (0, 0)
+    }
+    let pw = (width - cs + ADAM7_COL_STEP[pass] - 1) / ADAM7_COL_STEP[pass]
+    let ph = (height - rs + ADAM7_ROW_STEP[pass] - 1) / ADAM7_ROW_STEP[pass]
+    (pw, ph)
+}
+
+/// Decompresses `IDAT`, unfilters scanlines, de-interlaces Adam7 if needed, and
+/// strips 16-bit samples down to 8-bit (`png_set_strip_16`).
+priv fn decode_png_pixels(chunks: PngChunks) -> (Vec<u8>, u8) fails { Error } {
+    let w = chunks.width.to_u64()
+    let h = chunks.height.to_u64()
+    let ch = png_channels(chunks.color_type)
+    let depth = chunks.bit_depth.to_u64()
+    let bits_per_px = ch * depth
+    let bpp_filter = (bits_per_px + 7) / 8
+
+    let expected: u64 = 0
+    if chunks.interlace == 0 {
+        let row_bytes = (w * bits_per_px + 7) / 8
+        expected = h * (1 + row_bytes)
+    } else {
+        for pass in 0..7u64 {
+            let (pw, ph) = adam7_pass_dims(w, h, pass)
+            if pw > 0 && ph > 0 {
+                let prb = (pw * bits_per_px + 7) / 8
+                expected += ph * (1 + prb)
+            }
+        }
+    }
+
+    let opts = std.compress.deflate.Options {
+        max_out: expected,
+        max_blocks: std.u64.MAX,
+        size_hint: expected,
+    }
+    let inflated = std.compress.deflate.inflate_zlib(chunks.idat.view_of(), opts) catch {
+        _ => fail .InvalidPngImage
+    }
+    if inflated.len() != expected {
+        fail .InvalidPngImage
+    }
+
+    let full_row_bytes = (w * bits_per_px + 7) / 8
+    let raw_pixels: Vec<u8> = if chunks.interlace == 0 {
+        let off: u64 = 0
+        unfilter_pass(inflated.view_of(), mut off, h, full_row_bytes, bpp_filter)?
+    } else {
+        let out: Vec<u8> = Vec.filled(h * full_row_bytes, 0)
+        let off: u64 = 0
+        for pass in 0..7u64 {
+            let (pw, ph) = adam7_pass_dims(w, h, pass)
+            if pw == 0 || ph == 0 {
+                continue
+            }
+            let prb = (pw * bits_per_px + 7) / 8
+            let pass_buf = unfilter_pass(inflated.view_of(), mut off, ph, prb, bpp_filter)?
+            let rs = ADAM7_ROW_START[pass]
+            let cs = ADAM7_COL_START[pass]
+            let rstep = ADAM7_ROW_STEP[pass]
+            let cstep = ADAM7_COL_STEP[pass]
+            if depth >= 8 {
+                let px_bytes = bpp_filter
+                for py in 0..ph {
+                    let dy = rs + py * rstep
+                    for px in 0..pw {
+                        let dx = cs + px * cstep
+                        let src_i = py * prb + px * px_bytes
+                        let dst_i = dy * full_row_bytes + dx * px_bytes
+                        for b in 0..px_bytes {
+                            out[dst_i + b] = pass_buf[src_i + b]
+                        }
+                    }
+                }
+            } else {
+                let ppb = 8 / depth
+                let mask = ((1u64 << depth) - 1).to_u8()
+                for py in 0..ph {
+                    let dy = rs + py * rstep
+                    for px in 0..pw {
+                        let dx = cs + px * cstep
+                        let sb = pass_buf[py * prb + px / ppb]
+                        let sshift = (8 - depth - (px % ppb) * depth).to_u32()
+                        let sample = ((sb.to_u32() >> sshift) & mask.to_u32()).to_u8()
+                        let dshift = (8 - depth - (dx % ppb) * depth).to_u32()
+                        let dst_idx = dy * full_row_bytes + dx / ppb
+                        out[dst_idx] = out[dst_idx] | (sample.to_u32() << dshift).to_u8()
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    if chunks.bit_depth == 16 {
+        let stripped_len = raw_pixels.len() / 2
+        let stripped: Vec<u8> = Vec.with_capacity(stripped_len)
+        for i in 0..stripped_len {
+            stripped.push(raw_pixels[i * 2])
+        }
+        return (move stripped, 8)
+    }
+
+    (move raw_pixels, chunks.bit_depth)
+}
+
+priv fn add_palette_colorspace(mut img: Image, plte: [u8]) fails { Error } {
+    if plte.is_empty() || (plte.len() % 3) != 0 {
+        fail .CannotGetPallet
+    }
+    let num_pl = (plte.len() / 3).to_i32()
+    let arr = PdfArray.new()
+    arr.add_name("Indexed")?
+    arr.add_name(COL_RGB)?
+    arr.add_number(num_pl - 1)?
+    let bin = PdfObj.binary(plte)?
+    arr.add(move bin)?
+    img.dict.add("ColorSpace", .Array(move arr))?
+}
+
+priv fn build_smask_image(
+    smask_ref: ObjRef,
+    doc_id: u64,
+    width: u32,
+    height: u32,
+    smask_bytes: [u8],
+    comp_image: bool
+) -> Image fails { Error } {
+    let smask = Image.new_dict_stream(smask_ref, doc_id)?
+    smask.dict.add_number("Width", width.to_i32())?
+    smask.dict.add_number("Height", height.to_i32())?
+    smask.dict.add_name("ColorSpace", COL_GRAY)?
+    smask.dict.add_number("BitsPerComponent", 8)?
+    smask.dict.stream = .Some(MemStream.from_bytes(smask_bytes))
+    if comp_image {
+        smask.dict.filter = STREAM_FILTER_FLATE_DECODE
+    }
+    smask
+}
+
+priv fn extract_palette_trns_smask(
+    pixels: [u8],
+    width: u64,
+    height: u64,
+    bit_depth: u64,
+    trns: [u8]
+) -> Vec<u8> {
+    let smask_data: Vec<u8> = Vec.with_capacity(width * height)
+    if bit_depth == 8 {
+        for i in 0..(width * height) {
+            let idx = pixels[i].to_u64()
+            let a: u8 = if idx < trns.len() { trns[idx] } else { 0xFF }
+            smask_data.push(a)
+        }
+        return smask_data
+    }
+    let row_bytes = (width * bit_depth + 7) / 8
+    let ppb = 8 / bit_depth
+    let mask = ((1u64 << bit_depth) - 1).to_u8()
+    for y in 0..height {
+        for x in 0..width {
+            let b = pixels[y * row_bytes + x / ppb]
+            let shift = (8 - bit_depth - (x % ppb) * bit_depth).to_u32()
+            let idx = ((b.to_u32() >> shift) & mask.to_u32()).to_u64()
+            let a: u8 = if idx < trns.len() { trns[idx] } else { 0xFF }
+            smask_data.push(a)
+        }
+    }
+    smask_data
+}
+
+priv fn extract_gray_trns_smask(pixels: [u8], trns: [u8], bit_depth: u8, orig_16: bool) -> Vec<u8> {
+    let smask_data: Vec<u8> = Vec.with_capacity(pixels.len())
+    let key: u8 = if orig_16 { trns[0] } else if trns.len() >= 2 { trns[1] } else { 0 }
+    if bit_depth == 8 {
+        for i in 0..pixels.len() {
+            smask_data.push(if pixels[i] == key { 0x00 } else { 0xFF })
+        }
+    }
+    smask_data
+}
+
+priv fn extract_rgb_trns_smask(pixels: [u8], trns: [u8], orig_16: bool) -> Vec<u8> {
+    let count = pixels.len() / 3
+    let smask_data: Vec<u8> = Vec.with_capacity(count)
+    let kr: u8 = if orig_16 { trns[0] } else if trns.len() >= 6 { trns[1] } else { 0 }
+    let kg: u8 = if orig_16 { trns[2] } else if trns.len() >= 6 { trns[3] } else { 0 }
+    let kb: u8 = if orig_16 { trns[4] } else if trns.len() >= 6 { trns[5] } else { 0 }
+    for i in 0..count {
+        let off = i * 3
+        let hit = pixels[off] == kr && pixels[off + 1] == kg && pixels[off + 2] == kb
+        smask_data.push(if hit { 0x00 } else { 0xFF })
+    }
+    smask_data
+}
+
+/// Decodes a PNG byte buffer into `image` (and optional `SMask` in `xref`).
+/// Matches `HPDF_Image_LoadPngImage` + `LoadPngImageFromStream`:
+/// - Supports `delayed_loading` for non-alpha/non-tRNS PNGs (`LoadPngImageFromFile2`).
+/// - Separates alpha channels (`color_type` 4/6) and `tRNS` into a `DeviceGray` `/SMask`.
+/// - Strips 16-bit samples down to 8-bit (`BitsPerComponent 8`).
+pub fn load_png_image_from_mem_with_xref(
+    mut xref: Xref,
+    doc_id: u64,
+    data: [u8],
+    delayed_loading: bool,
+    compression_mode: u32
+) -> PngLoadResult fails { Error } {
+    let comp_image = (compression_mode & COMP_IMAGE) != 0
+    let chunks = parse_png_chunks(data)?
+    let img_ref = xref.reserve()?
+    let image = Image.new_dict_stream(img_ref, doc_id)?
+    if comp_image {
+        image.dict.filter = STREAM_FILTER_FLATE_DECODE
+    }
+
+    let w = chunks.width
+    let h = chunks.height
+    let has_trns_palette = chunks.color_type == 3 && !chunks.trns.is_empty()
+    let has_alpha = (chunks.color_type & 0x04) != 0
+    let has_trns_gray_rgb = (chunks.color_type == 0 && chunks.bit_depth >= 8 && chunks.trns.len() >= 2)
+        || (chunks.color_type == 2 && chunks.trns.len() >= 6)
+
+    // Delayed loading applies to opaque images without an SMask (as in hpdf_image_png.c).
+    if delayed_loading && !has_trns_palette && !has_alpha && !has_trns_gray_rgb {
+        let eff_depth: u8 = if chunks.bit_depth == 16 { 8 } else { chunks.bit_depth }
+        if chunks.color_type == 3 {
+            add_palette_colorspace(mut image, chunks.plte.view_of())?
+        } else if chunks.color_type == 0 {
+            image.dict.add_name("ColorSpace", COL_GRAY)?
+        } else {
+            image.dict.add_name("ColorSpace", COL_RGB)?
+        }
+        image.dict.add_number("Width", w.to_i32())?
+        image.dict.add_number("Height", h.to_i32())?
+        image.dict.add_number("BitsPerComponent", eff_depth.to_i32())?
+        image.dict.stream = .Some(MemStream.new())
+        image.delayed_loading = true
+        image.delayed_raw_png = data.to_vec()
+        image.delayed_comp_image = comp_image
+        image.delayed_materialized = false
+        return PngLoadResult { image: move image, smask: .None }
+    }
+
+    let orig_16 = chunks.bit_depth == 16
+    let (pixels, eff_depth) = decode_png_pixels(chunks)?
+
+    if has_trns_palette {
+        let smask_ref = xref.reserve()?
+        let smask_bytes = extract_palette_trns_smask(
+            pixels.view_of(),
+            w.to_u64(),
+            h.to_u64(),
+            eff_depth.to_u64(),
+            chunks.trns.view_of(),
+        )
+        let smask = build_smask_image(smask_ref, doc_id, w, h, smask_bytes.view_of(), comp_image)?
+        add_palette_colorspace(mut image, chunks.plte.view_of())?
+        image.dict.add_number("Width", w.to_i32())?
+        image.dict.add_number("Height", h.to_i32())?
+        image.dict.add_number("BitsPerComponent", eff_depth.to_i32())?
+        image.dict.add_ref("SMask", smask_ref.id, smask_ref.gen)?
+        image.dict.stream = .Some(MemStream.from_bytes(pixels.view_of()))
+        return PngLoadResult { image: move image, smask: .Some(move smask) }
+    }
+
+    if has_alpha {
+        let smask_ref = xref.reserve()?
+        let px_count = w.to_u64() * h.to_u64()
+        let smask_bytes: Vec<u8> = Vec.with_capacity(px_count)
+        let color_bytes = if chunks.color_type == 4 {
+            let cb: Vec<u8> = Vec.with_capacity(px_count)
+            for i in 0..px_count {
+                cb.push(pixels[i * 2])
+                smask_bytes.push(pixels[i * 2 + 1])
+            }
+            image.dict.add_name("ColorSpace", COL_GRAY)?
+            cb
+        } else {
+            let cb: Vec<u8> = Vec.with_capacity(px_count * 3)
+            for i in 0..px_count {
+                cb.push(pixels[i * 4])
+                cb.push(pixels[i * 4 + 1])
+                cb.push(pixels[i * 4 + 2])
+                smask_bytes.push(pixels[i * 4 + 3])
+            }
+            image.dict.add_name("ColorSpace", COL_RGB)?
+            cb
+        }
+        let smask = build_smask_image(smask_ref, doc_id, w, h, smask_bytes.view_of(), comp_image)?
+        image.dict.add_number("Width", w.to_i32())?
+        image.dict.add_number("Height", h.to_i32())?
+        image.dict.add_number("BitsPerComponent", eff_depth.to_i32())?
+        image.dict.add_ref("SMask", smask_ref.id, smask_ref.gen)?
+        image.dict.stream = .Some(MemStream.from_bytes(color_bytes.view_of()))
+        return PngLoadResult { image: move image, smask: .Some(move smask) }
+    }
+
+    if chunks.color_type == 3 {
+        add_palette_colorspace(mut image, chunks.plte.view_of())?
+    } else if chunks.color_type == 0 {
+        image.dict.add_name("ColorSpace", COL_GRAY)?
+    } else {
+        image.dict.add_name("ColorSpace", COL_RGB)?
+    }
+    image.dict.add_number("Width", w.to_i32())?
+    image.dict.add_number("Height", h.to_i32())?
+    image.dict.add_number("BitsPerComponent", eff_depth.to_i32())?
+    image.dict.stream = .Some(MemStream.from_bytes(pixels.view_of()))
+
+    if has_trns_gray_rgb {
+        let smask_bytes = if chunks.color_type == 0 {
+            extract_gray_trns_smask(pixels.view_of(), chunks.trns.view_of(), eff_depth, orig_16)
+        } else {
+            extract_rgb_trns_smask(pixels.view_of(), chunks.trns.view_of(), orig_16)
+        }
+        if smask_bytes.len() == w.to_u64() * h.to_u64() {
+            let smask_ref = xref.reserve()?
+            let smask = build_smask_image(smask_ref, doc_id, w, h, smask_bytes.view_of(), comp_image)?
+            image.dict.add_ref("SMask", smask_ref.id, smask_ref.gen)?
+            return PngLoadResult { image: move image, smask: .Some(move smask) }
+        }
+    }
+
+    PngLoadResult { image: move image, smask: .None }
+}
+
+priv fn get_hidden_file_name(image: Image) -> str fails { Error } {
+    if image.dict.get_view("_FILE_NAME") is .Some(v) {
+        if v is .String(b) {
+            let s = std.text.from_utf8_slice(b.view_of()) catch {
+                Malformed { .. } => fail .InvalidPngImage
+            }
+            return s
+        }
+    }
+    fail .MissingFileNameEntry
+}
+
+/// Materializes a delayed-loading PNG (`LoadPngImageFromFile2`) from raw PNG bytes
+/// after verifying the hidden `_FILE_NAME` entry still exists (`PngBeforeWrite`).
+pub fn png_before_write_bytes(mut image: Image, png_bytes: [u8]) fails { Error } {
+    if !image.delayed_loading {
+        return
+    }
+    let _fname = get_hidden_file_name(image)?
+    let chunks = parse_png_chunks(png_bytes)?
+    let (pixels, _eff_depth) = decode_png_pixels(chunks)?
+    image.dict.stream = .Some(MemStream.from_bytes(pixels.view_of()))
+    if image.delayed_comp_image {
+        image.dict.filter = STREAM_FILTER_FLATE_DECODE
+    }
+    image.delayed_materialized = true
+}
+
+/// Materializes a delayed-loading PNG (`LoadPngImageFromFile2`) by reading `_FILE_NAME`
+/// directly from disk/MemFs (`HPDF_FileReader_New` in `PngBeforeWrite`).
+pub fn png_before_write_from_fs(mut image: Image) needs { std.sys.Fs } fails { Error } {
+    if !image.delayed_loading {
+        return
+    }
+    let fname = get_hidden_file_name(image)?
+    let ms = MemStream.load_from_file(fname)?
+    png_before_write_bytes(mut image, ms.view_of())?
+}
+
+/// Materializes a delayed-loading PNG from its raw PNG cache when writing via `get_contents`
+/// / `save_to_stream` (which do not hold the `std.sys.Fs` capability).
+pub fn png_before_write_from_cache(mut image: Image) fails { Error } {
+    if !image.delayed_loading || image.delayed_materialized {
+        return
+    }
+    let raw = image.delayed_raw_png.clone()
+    png_before_write_bytes(mut image, raw.view_of())?
+}
+
+/// Releases the decoded pixel buffer after serialization (`PngAfterWrite`).
+pub fn png_after_write(mut image: Image) {
+    if !image.delayed_loading {
+        return
+    }
+    if image.dict.stream.is_some() {
+        image.dict.stream = .Some(MemStream.new())
+    }
+    image.delayed_materialized = false
+}
+
+// --- Test fixtures (pure Blood PNG encoder for comprehensive unit tests) ---
+
+priv fn push_png_chunk(mut out: std.bytes.Bytes, tag: [u8; 4], payload: [u8]) {
+    out.push_u32_be(payload.len().to_u32())
+    out.push_bytes(tag)
+    out.push_bytes(payload)
+    let crc = std.hash.crc32_from(std.hash.crc32(tag), payload)
+    out.push_u32_be(crc)
+}
+
+priv fn make_test_png(
+    width: u32,
+    height: u32,
+    bit_depth: u8,
+    color_type: u8,
+    interlace: u8,
+    plte: [u8],
+    trns: [u8],
+    uncompressed_scanlines: [u8]
+) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(PNG_SIG)
+
+    let ihdr = std.bytes.Bytes.with_capacity(13)
+    ihdr.push_u32_be(width)
+    ihdr.push_u32_be(height)
+    ihdr.push_byte(bit_depth)
+    ihdr.push_byte(color_type)
+    ihdr.push_byte(0)
+    ihdr.push_byte(0)
+    ihdr.push_byte(interlace)
+    push_png_chunk(mut out, [0x49, 0x48, 0x44, 0x52], ihdr.view_of())
+
+    if !plte.is_empty() {
+        push_png_chunk(mut out, [0x50, 0x4C, 0x54, 0x45], plte)
+    }
+    if !trns.is_empty() {
+        push_png_chunk(mut out, [0x74, 0x52, 0x4E, 0x53], trns)
+    }
+
+    let z = std.compress.deflate.deflate_zlib(uncompressed_scanlines)
+    push_png_chunk(mut out, [0x49, 0x44, 0x41, 0x54], z.view_of())
+    push_png_chunk(mut out, [0x49, 0x45, 0x4E, 0x44], [])
+    std.bytes.Bytes.into_vec(move out)
+}
+
+test "image_png synthetic Gray, RGB, RGBA, Palette+tRNS, 16bit and filters" {
+    let xref = Xref.new(0)
+
+    // 2x2 RGBA with Sub filter (1) on row 0 and Up filter (2) on row 1
+    let rgba_scan: [u8; 18] = [
+        1, 255, 0, 0, 200, 0, 255, 0, 0,
+        2, 0, 0, 255, 128, 0, 0, 0, 50,
+    ]
+    let rgba_png = make_test_png(2, 2, 8, 6, 0, [], [], rgba_scan)
+    let res_rgba = load_png_image_from_mem_with_xref(mut xref, 1, rgba_png.view_of(), false, COMP_IMAGE)?
+    assert res_rgba.image.validate()
+    assert res_rgba.image.get_width() == 2 && res_rgba.image.get_height() == 2
+    assert res_rgba.image.get_color_space() == .Some("DeviceRGB")
+    assert res_rgba.image.get_bits_per_component() == 8
+    assert res_rgba.image.dict.filter == STREAM_FILTER_FLATE_DECODE
+    if res_rgba.smask is .Some(sm) {
+        assert sm.get_color_space() == .Some("DeviceGray")
+        assert sm.dict.filter == STREAM_FILTER_FLATE_DECODE
+        if sm.dict.stream is .Some(smst) {
+            let av = smst.view_of()
+            assert av.len() == 4
+            assert av[0] == 200 && av[1] == 200
+            assert av[2] == 72 && av[3] == 250
+        } else {
+            assert false
+        }
+    } else {
+        assert false
+    }
+
+    // 2x2 Palette (8-bit) with tRNS
+    let plte: [u8; 9] = [255, 0, 0, 0, 255, 0, 0, 0, 255]
+    let trns: [u8; 2] = [0, 128]
+    let pal_scan: [u8; 6] = [0, 0, 1, 0, 2, 1]
+    let pal_png = make_test_png(2, 2, 8, 3, 0, plte, trns, pal_scan)
+    let res_pal = load_png_image_from_mem_with_xref(mut xref, 1, pal_png.view_of(), false, COMP_NONE)?
+    assert res_pal.image.get_color_space() == .Some("Indexed")
+    if res_pal.smask is .Some(sm2) {
+        if sm2.dict.stream is .Some(st2) {
+            let v2 = st2.view_of()
+            assert v2[0] == 0 && v2[1] == 128 && v2[2] == 255 && v2[3] == 128
+        } else {
+            assert false
+        }
+    } else {
+        assert false
+    }
+
+    // 1x2 16-bit Gray+Alpha (stripped to 8-bit)
+    let ga16_scan: [u8; 10] = [
+        0, 0xAB, 0x11, 0x80, 0x22,
+        0, 0xCD, 0x33, 0x40, 0x44,
+    ]
+    let ga16_png = make_test_png(1, 2, 16, 4, 0, [], [], ga16_scan)
+    let res_ga16 = load_png_image_from_mem_with_xref(mut xref, 1, ga16_png.view_of(), false, COMP_NONE)?
+    assert res_ga16.image.get_bits_per_component() == 8
+    assert res_ga16.image.get_color_space() == .Some("DeviceGray")
+    if res_ga16.image.dict.stream is .Some(gst) {
+        let gv = gst.view_of()
+        assert gv.len() == 2 && gv[0] == 0xAB && gv[1] == 0xCD
+    } else {
+        assert false
+    }
+}
+
+test "image_png Adam7 interlaced, delayed File2, and error handling" {
+    let xref = Xref.new(0)
+
+    // 2x2 8-bit Grayscale Adam7 interlaced:
+    // Pass 1 (0,0 step 8,8): 1x1 -> (0,0) = 0x10
+    // Pass 2 (0,4 step 8,8): empty for 2x2
+    // Pass 3 (4,0 step 8,4): empty
+    // Pass 4 (0,2 step 4,4): empty
+    // Pass 5 (2,0 step 4,2): empty
+    // Pass 6 (0,1 step 2,2): 1x1 -> (0,1) = 0x20
+    // Pass 7 (1,0 step 2,1): 2x1 -> (1,0)=0x30, (1,1)=0x40
+    let adam7_scan: [u8; 7] = [
+        0, 0x10,
+        0, 0x20,
+        0, 0x30, 0x40,
+    ]
+    let inter_png = make_test_png(2, 2, 8, 0, 1, [], [], adam7_scan)
+    let res_a7 = load_png_image_from_mem_with_xref(mut xref, 1, inter_png.view_of(), false, COMP_NONE)?
+    if res_a7.image.dict.stream is .Some(ast) {
+        let av = ast.view_of()
+        assert av.len() == 4
+        assert av[0] == 0x10 && av[1] == 0x20 && av[2] == 0x30 && av[3] == 0x40
+    } else {
+        assert false
+    }
+
+    // Delayed loading + MissingFileNameEntry + cache materialization + after_write cleanup
+    let delayed = load_png_image_from_mem_with_xref(mut xref, 1, inter_png.view_of(), true, COMP_IMAGE)?
+    assert delayed.image.delayed_loading
+    if delayed.image.dict.stream is .Some(dst0) {
+        assert dst0.is_empty()
+    } else {
+        assert false
+    }
+    assert (try png_before_write_from_cache(mut delayed.image)).err() == .Some(.MissingFileNameEntry)
+    let fn_obj = PdfObj.string_from_str("/mem/test.png")?
+    delayed.image.dict.add_hidden("_FILE_NAME", move fn_obj)?
+    png_before_write_from_cache(mut delayed.image)?
+    if delayed.image.dict.stream is .Some(dst1) {
+        assert dst1.len() == 4
+    } else {
+        assert false
+    }
+    png_after_write(mut delayed.image)
+    if delayed.image.dict.stream is .Some(dst2) {
+        assert dst2.is_empty()
+    } else {
+        assert false
+    }
+
+    // Error cases: bad signature, corrupted CRC, missing PLTE for indexed
+    assert (try load_png_image_from_mem_with_xref(mut xref, 1, [1, 2, 3, 4], false, COMP_NONE)).err() == .Some(.InvalidPngImage)
+    let bad_crc = inter_png.clone()
+    bad_crc[15] = bad_crc[15] ^ 0xFF
+    assert (try load_png_image_from_mem_with_xref(mut xref, 1, bad_crc.view_of(), false, COMP_NONE)).err() == .Some(.InvalidPngImage)
+
+    let no_plte = make_test_png(1, 1, 8, 3, 0, [], [], [0, 0])
+    assert (try load_png_image_from_mem_with_xref(mut xref, 1, no_plte.view_of(), false, COMP_NONE)).err() == .Some(.CannotGetPallet)
+}
+
+test "image_png loads all 16 real pngsuite fixtures from upstream" {
+    provide { std.sys.Host } {
+        let xref = Xref.new(0)
+        let files: [str; 16] = [
+            "upstream/libharu/demo/pngsuite/basn0g01.png",
+            "upstream/libharu/demo/pngsuite/basn0g02.png",
+            "upstream/libharu/demo/pngsuite/basn0g04.png",
+            "upstream/libharu/demo/pngsuite/basn0g08.png",
+            "upstream/libharu/demo/pngsuite/basn0g16.png",
+            "upstream/libharu/demo/pngsuite/basn2c08.png",
+            "upstream/libharu/demo/pngsuite/basn2c16.png",
+            "upstream/libharu/demo/pngsuite/basn3p01.png",
+            "upstream/libharu/demo/pngsuite/basn3p02.png",
+            "upstream/libharu/demo/pngsuite/basn3p04.png",
+            "upstream/libharu/demo/pngsuite/basn3p08.png",
+            "upstream/libharu/demo/pngsuite/basn4a08.png",
+            "upstream/libharu/demo/pngsuite/basn4a16.png",
+            "upstream/libharu/demo/pngsuite/basn6a08.png",
+            "upstream/libharu/demo/pngsuite/basn6a16.png",
+            "upstream/libharu/demo/pngsuite/maskimage.png",
+        ]
+        for i in 0..files.len() {
+            let ms = MemStream.load_from_file(files[i])?
+            let res = load_png_image_from_mem_with_xref(mut xref, 1, ms.view_of(), false, COMP_IMAGE)?
+            assert res.image.validate()
+            assert res.image.get_width() == 32 && res.image.get_height() == 32
+        }
+    }
+}

@@ -3,12 +3,12 @@ namespace bpdf
 // Public API and version constants ported from `include/hpdf_version.h` and `include/hpdf.h`.
 //
 // All core types (`Document`, `Page`, `PagesTree`, `Catalog`, `Info`, `GState`,
-// `GStateStack`, `ExtGState`, `Font`, `FontDef`, `Encoder`, `PdfDict`, `PdfArray`,
-// `PdfObj`, `ObjRef`, `Xref`, `MemStream`, `Error`, `Rect`, `Point`, `RgbColor`,
-// `CmykColor`, `Date`, etc.) live in `namespace bpdf` and are directly exported.
+// `GStateStack`, `ExtGState`, `Font`, `FontDef`, `Encoder`, `Image`, `XObject`,
+// `BitPolarity`, `PdfDict`, `PdfArray`, `PdfObj`, `ObjRef`, `Xref`, `MemStream`,
+// `Error`, `Rect`, `Point`, `RgbColor`, `CmykColor`, `Date`, etc.) live in
+// `namespace bpdf` and are directly exported.
 //
-// Scope boundary (strictly F1 + F2 + F3):
-// - F4 (Images: PNG, JPEG, raw, CCITT, `Image` XObjects) -> deferred.
+// Scope boundary (strictly F1 + F2 + F3 + F4):
 // - F5 (Annotations, Destinations, Outlines, PageLabels, NameDict, Shading,
 //       Encryption, PDF/A, U3D) -> deferred.
 // - F6 (CJK pre-built font/encoding tables) -> deferred.
@@ -824,6 +824,212 @@ pub fn page_draw_image_ref(
     page.draw_image_ref(image_ref, x, y, width, height)?
 }
 
+// --- F4 Public API: Images, PNG, JPEG, Raw, CCITT, XObjects (`include/hpdf.h`, `include/hpdf_image.h`) ---
+
+/// Loads a PNG image from a memory buffer (`HPDF_LoadPngImageFromMem`), returning its
+/// index handle in `doc.images`.
+pub fn load_png_image_from_mem(mut doc: Document, buffer: [u8]) -> u64 fails { Error } {
+    doc.load_png_image_from_mem(buffer)?
+}
+
+/// Loads a PNG image from `file_name` (`HPDF_LoadPngImageFromFile`).
+pub fn load_png_image_from_file(
+    mut doc: Document,
+    file_name: str
+) -> u64 needs { std.sys.Fs } fails { Error } {
+    doc.load_png_image_from_file(file_name)?
+}
+
+/// Loads a PNG image from `file_name` with delayed pixel decoding (`HPDF_LoadPngImageFromFile2`).
+pub fn load_png_image_from_file2(
+    mut doc: Document,
+    file_name: str
+) -> u64 needs { std.sys.Fs } fails { Error } {
+    doc.load_png_image_from_file2(file_name)?
+}
+
+/// Loads a JPEG image from `file_name` (`HPDF_LoadJpegImageFromFile`).
+pub fn load_jpeg_image_from_file(
+    mut doc: Document,
+    file_name: str
+) -> u64 needs { std.sys.Fs } fails { Error } {
+    doc.load_jpeg_image_from_file(file_name)?
+}
+
+/// Loads a JPEG image from a memory buffer (`HPDF_LoadJpegImageFromMem`).
+pub fn load_jpeg_image_from_mem(mut doc: Document, buffer: [u8]) -> u64 fails { Error } {
+    doc.load_jpeg_image_from_mem(buffer)?
+}
+
+/// Loads an 8-bpc raw pixel image from `file_name` (`HPDF_LoadRawImageFromFile`).
+pub fn load_raw_image_from_file(
+    mut doc: Document,
+    file_name: str,
+    width: u32,
+    height: u32,
+    color_space: ColorSpace
+) -> u64 needs { std.sys.Fs } fails { Error } {
+    doc.load_raw_image_from_file(file_name, width, height, color_space)?
+}
+
+/// Loads a 1/2/4/8-bpc raw pixel image from memory (`HPDF_LoadRawImageFromMem`).
+pub fn load_raw_image_from_mem(
+    mut doc: Document,
+    buffer: [u8],
+    width: u32,
+    height: u32,
+    color_space: ColorSpace,
+    bits_per_component: u32
+) -> u64 fails { Error } {
+    doc.load_raw_image_from_mem(buffer, width, height, color_space, bits_per_component)?
+}
+
+/// Loads a 1-bit CCITT Group 4 image from memory (`HPDF_Image_LoadRaw1BitImageFromMem`).
+/// Uses `BitPolarity` for `black_is1` to keep zero lint findings while preserving all 7 parameters.
+pub fn image_load_raw1bit_image_from_mem(
+    mut doc: Document,
+    buf: [u8],
+    width: u32,
+    height: u32,
+    line_width: u32,
+    polarity: BitPolarity,
+    top_is_first: bool
+) -> u64 fails { Error } {
+    doc.load_raw1bit_image_from_mem(buf, width, height, line_width, polarity, top_is_first)?
+}
+
+pub fn image_validate(image: Image) -> bool {
+    image.validate()
+}
+
+pub fn image_get_size(image: Image) -> Point {
+    image.get_size()
+}
+
+pub fn image_get_size2(image: Image) -> Point fails { Error } {
+    image.get_size2()?
+}
+
+pub fn image_get_width(image: Image) -> u32 {
+    image.get_width()
+}
+
+pub fn image_get_height(image: Image) -> u32 {
+    image.get_height()
+}
+
+pub fn image_get_bits_per_component(image: Image) -> u32 {
+    image.get_bits_per_component()
+}
+
+pub fn image_get_color_space(image: Image) -> Option<str> {
+    image.get_color_space()
+}
+
+pub fn image_add_smask(mut image: Image, smask: Image) fails { Error } {
+    image.add_smask(smask)?
+}
+
+pub fn doc_image_add_smask(mut doc: Document, image_idx: u64, smask_idx: u64) fails { Error } {
+    doc.image_add_smask(image_idx, smask_idx)?
+}
+
+pub fn image_set_color_mask(
+    mut image: Image,
+    rmin: u32,
+    rmax: u32,
+    gmin: u32,
+    gmax: u32,
+    bmin: u32,
+    bmax: u32
+) fails { Error } {
+    image.set_color_mask(rmin, rmax, gmin, gmax, bmin, bmax)?
+}
+
+pub fn image_set_mask_image(mut image: Image, mut mask_image: Image) fails { Error } {
+    image.set_mask_image(mut mask_image)?
+}
+
+pub fn doc_image_set_mask_image(mut doc: Document, image_idx: u64, mask_idx: u64) fails { Error } {
+    doc.image_set_mask_image(image_idx, mask_idx)?
+}
+
+pub fn image_set_mask(mut image: Image, mask: bool) fails { Error } {
+    image.set_mask(mask)?
+}
+
+pub fn image_set_color_space(mut image: Image, move colorspace: PdfArray) fails { Error } {
+    image.set_color_space(move colorspace)?
+}
+
+pub fn image_set_rendering_intent(mut image: Image, intent: str) fails { Error } {
+    image.set_rendering_intent(intent)?
+}
+
+pub fn image_as_xobject(image: Image) -> XObject {
+    image.as_xobject()
+}
+
+pub fn page_draw_image(
+    mut page: Page,
+    image: Image,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32
+) fails { Error } {
+    page.draw_image(image, x, y, width, height)?
+}
+
+pub fn doc_page_draw_image(
+    mut doc: Document,
+    page_idx: u64,
+    image_idx: u64,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32
+) fails { Error } {
+    doc.page_draw_image(page_idx, image_idx, x, y, width, height)?
+}
+
+/// Creates a Form `XObject` from `doc.images[image_idx]` (`HPDF_Page_CreateXObjectFromImage`).
+pub fn page_create_xobject_from_image(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    image_idx: u64,
+    zoom: bool
+) -> XObject fails { Error } {
+    doc.page_create_xobject_from_image(page_idx, rect, image_idx, zoom)?
+}
+
+/// Creates a Form `XObject` from an `Image` value (`HPDF_Page_CreateXObjectFromImage`).
+pub fn create_xobject_from_image_obj(
+    mut doc: Document,
+    rect: Rect,
+    image: Image,
+    zoom: bool
+) -> XObject fails { Error } {
+    doc.create_xobject_from_image(rect, image, zoom)?
+}
+
+pub fn page_execute_xobject(mut page: Page, obj: XObject) fails { Error } {
+    page.execute_xobject(obj)?
+}
+
+pub fn doc_page_execute_xobject(mut doc: Document, page_idx: u64, obj: XObject) fails { Error } {
+    doc.page_execute_xobject(page_idx, obj)?
+}
+
+pub fn page_execute_image(mut page: Page, image: Image) fails { Error } {
+    page.execute_image(image)?
+}
+
+pub fn doc_page_execute_image(mut doc: Document, page_idx: u64, image_idx: u64) fails { Error } {
+    doc.page_execute_image(page_idx, image_idx)?
+}
+
 pub fn page_show_text_with_advance(mut page: Page, text: str, advance_width: f32) fails { Error } {
     page.show_text_with_advance(text, advance_width)?
 }
@@ -1424,6 +1630,258 @@ test "milestone 3 TempDir Base14, TTF subset, Type1 external pdfinfo/gs/pdftotex
             assert txt_e.stdout.contains("PenguinAttack Subset OK")
             assert txt_e.stdout.contains("UTF8 Unicode Check!")
             assert txt_e.stdout.contains("Nimbus Type1 PFB Check")
+        }
+    }
+}
+
+test "public API F4 image getters, masks, intents, colorspace and standalone XObject" {
+    let doc = new_document_with_compression(COMP_ALL)?
+    let p = add_page(mut doc)?
+
+    // Raw 2x2 RGB + SMask + ColorMask + Intent via public API
+    let rgb = load_raw_image_from_mem(
+        mut doc,
+        [255, 0, 0, 0, 255, 0, 0, 0, 255, 10, 20, 30],
+        2, 2, .DeviceRgb, 8,
+    )?
+    assert image_validate(doc.images[rgb])
+    let sz = image_get_size(doc.images[rgb])
+    let sz2 = image_get_size2(doc.images[rgb])?
+    assert sz.x == 2.0 && sz.y == 2.0 && sz2.x == 2.0 && sz2.y == 2.0
+    assert image_get_width(doc.images[rgb]) == 2
+    assert image_get_height(doc.images[rgb]) == 2
+    assert image_get_bits_per_component(doc.images[rgb]) == 8
+    assert image_get_color_space(doc.images[rgb]) == .Some("DeviceRGB")
+
+    image_set_color_mask(mut doc.images[rgb], 0, 10, 15, 25, 25, 35)?
+    image_set_rendering_intent(mut doc.images[rgb], "Perceptual")?
+
+    let smask = load_raw_image_from_mem(mut doc, [255, 128, 64, 0], 2, 2, .DeviceGray, 8)?
+    doc_image_add_smask(mut doc, rgb, smask)?
+
+    // 1-bit CCITT mask image
+    let mask_1bit = image_load_raw1bit_image_from_mem(
+        mut doc, [0xC0, 0x40], 2, 2, 1, .BlackIs1, true
+    )?
+    assert image_get_bits_per_component(doc.images[mask_1bit]) == 1
+    let rgb_masked = load_raw_image_from_mem(
+        mut doc,
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        2, 2, .DeviceRgb, 8,
+    )?
+    doc_image_set_mask_image(mut doc, rgb_masked, mask_1bit)?
+    assert doc.images[mask_1bit].dict.get_view("ImageMask") is .Some(_)
+
+    // Custom ColorSpace override + standalone image_as_xobject + page_draw_image directly
+    let gray_custom = load_raw_image_from_mem(mut doc, [0x80, 0x40], 2, 1, .DeviceGray, 8)?
+    let cs = PdfArray.new()
+    cs.add_name("CalGray")?
+    image_set_color_space(mut doc.images[gray_custom], move cs)?
+    assert image_get_color_space(doc.images[gray_custom]) == .Some("CalGray")
+
+    let xobj_zoom = page_create_xobject_from_image(
+        mut doc, p, Rect.new(0.0, 0.0, 40.0, 40.0), rgb, true
+    )?
+    let xobj_nozoom = page_create_xobject_from_image(
+        mut doc, p, Rect.new(0.0, 0.0, 20.0, 20.0), rgb_masked, false
+    )?
+
+    page_draw_image(mut doc.pages_tree.pages[p], doc.images[rgb], 20.0, 700.0, 40.0, 40.0)?
+    doc_page_draw_image(mut doc, p, rgb_masked, 80.0, 700.0, 40.0, 40.0)?
+    page_execute_xobject(mut doc.pages_tree.pages[p], xobj_zoom)?
+    doc_page_execute_xobject(mut doc, p, xobj_nozoom)?
+    page_gsave(mut doc.pages_tree.pages[p])?
+    page_concat(mut doc.pages_tree.pages[p], 30.0, 0.0, 0.0, 15.0, 140.0, 700.0)?
+    page_execute_image(mut doc.pages_tree.pages[p], doc.images[gray_custom])?
+    page_grestore(mut doc.pages_tree.pages[p])?
+
+    let bytes = get_contents(mut doc)?
+    let v = bytes.view_of()
+    assert has_bytes(v, "/Intent /Perceptual")
+    assert has_bytes(v, "/Mask [0 10 15 25 25 35]")
+    assert has_bytes(v, "/ImageMask true")
+    assert has_bytes(v, "/ColorSpace [/CalGray]")
+    assert has_bytes(v, "/Subtype /Form")
+    assert has_bytes(v, "/Filter [/CCITTFaxDecode]")
+    assert has_bytes(v, "/DecodeParms [<<")
+}
+
+test "milestone 4 multipage PDF with JPEG, PNG, Raw, CCITT, Form XObject and external tools" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-m4-")?
+        defer dir.close_quiet()
+
+        let doc = new_document_with_compression(COMP_ALL)?
+        set_info_attr(mut doc, .Title, "bpdf Milestone 4 Images")?
+        set_info_attr(mut doc, .Author, "Equipo bpdf")?
+
+        let f_bold = get_font(mut doc, FONT_HELVETICA_BOLD, .Some(ENCODING_WIN_ANSI))?
+        let f_helv = get_font(mut doc, FONT_HELVETICA, .Some(ENCODING_WIN_ANSI))?
+
+        // Page 1: JPEG (file + mem), PNG (RGBA SMask, 16-bit RGB, Palette, ColorMask, MaskImage, File2)
+        let p1 = add_page(mut doc)?
+        page_set_size(mut doc.pages_tree.pages[p1], .A4, .Portrait)?
+        page_begin_text(mut doc.pages_tree.pages[p1])?
+        page_set_font_and_size(mut doc.pages_tree.pages[p1], f_bold, 16.0)?
+        page_text_out(mut doc.pages_tree.pages[p1], 40.0, 800.0, "bpdf Milestone 4 Images")?
+        page_set_font_and_size(mut doc.pages_tree.pages[p1], f_helv, 10.0)?
+        page_text_out(mut doc.pages_tree.pages[p1], 40.0, 780.0, "JPEG Raw PNG CCITT")?
+        page_end_text(mut doc.pages_tree.pages[p1])?
+
+        let jpg_rgb = load_jpeg_image_from_file(mut doc, "upstream/libharu/demo/images/rgb.jpg")?
+        let gray_jpg_stream = MemStream.load_from_file("upstream/libharu/demo/images/gray.jpg")?
+        let jpg_gray = load_jpeg_image_from_mem(mut doc, gray_jpg_stream.view_of())?
+        doc_page_draw_image(mut doc, p1, jpg_rgb, 40.0, 560.0, 120.0, 160.0)?
+        doc_page_draw_image(mut doc, p1, jpg_gray, 180.0, 560.0, 120.0, 160.0)?
+
+        let png_rgba = load_png_image_from_file(mut doc, "upstream/libharu/demo/pngsuite/basn6a08.png")?
+        let png_16_stream = MemStream.load_from_file("upstream/libharu/demo/pngsuite/basn2c16.png")?
+        let png_16 = load_png_image_from_mem(mut doc, png_16_stream.view_of())?
+        let png_pal = load_png_image_from_file(mut doc, "upstream/libharu/demo/pngsuite/basn3p04.png")?
+        let png_cmask = load_png_image_from_file(mut doc, "upstream/libharu/demo/pngsuite/maskimage.png")?
+        image_set_color_mask(mut doc.images[png_cmask], 0, 255, 0, 0, 0, 255)?
+        let png_masked = load_png_image_from_file(mut doc, "upstream/libharu/demo/pngsuite/basn3p02.png")?
+        let png_mask1 = load_png_image_from_file(mut doc, "upstream/libharu/demo/pngsuite/basn0g01.png")?
+        doc_image_set_mask_image(mut doc, png_masked, png_mask1)?
+        let png_file2 = load_png_image_from_file2(mut doc, "upstream/libharu/demo/pngsuite/basn0g08.png")?
+
+        doc_page_draw_image(mut doc, p1, png_rgba, 40.0, 480.0, 48.0, 48.0)?
+        doc_page_draw_image(mut doc, p1, png_16, 100.0, 480.0, 48.0, 48.0)?
+        doc_page_draw_image(mut doc, p1, png_pal, 160.0, 480.0, 48.0, 48.0)?
+        doc_page_draw_image(mut doc, p1, png_cmask, 220.0, 480.0, 48.0, 48.0)?
+        doc_page_draw_image(mut doc, p1, png_masked, 280.0, 480.0, 48.0, 48.0)?
+        doc_page_draw_image(mut doc, p1, png_file2, 340.0, 480.0, 48.0, 48.0)?
+
+        // Page 2: Raw RGB, Raw Gray, 1-bit CCITT, Form XObjects (zoom true/false)
+        let p2 = add_page(mut doc)?
+        page_set_size(mut doc.pages_tree.pages[p2], .Letter, .Landscape)?
+        page_begin_text(mut doc.pages_tree.pages[p2])?
+        page_set_font_and_size(mut doc.pages_tree.pages[p2], f_helv, 12.0)?
+        page_text_out(mut doc.pages_tree.pages[p2], 40.0, 560.0, "Page 2 Raw CCITT FormXObject")?
+        page_end_text(mut doc.pages_tree.pages[p2])?
+
+        let raw_rgb = load_raw_image_from_file(
+            mut doc, "upstream/libharu/demo/rawimage/32_32_rgb.dat", 32, 32, .DeviceRgb
+        )?
+        let raw_gray = load_raw_image_from_file(
+            mut doc, "upstream/libharu/demo/rawimage/32_32_gray.dat", 32, 32, .DeviceGray
+        )?
+        let raw_2color = MemStream.load_from_file("upstream/libharu/demo/rawimage/32_32_2color.dat")?
+        let ccitt_img = image_load_raw1bit_image_from_mem(
+            mut doc, raw_2color.view_of(), 32, 32, 4, .BlackIs1, true
+        )?
+
+        doc_page_draw_image(mut doc, p2, raw_rgb, 40.0, 460.0, 64.0, 64.0)?
+        doc_page_draw_image(mut doc, p2, raw_gray, 120.0, 460.0, 64.0, 64.0)?
+        doc_page_draw_image(mut doc, p2, ccitt_img, 200.0, 460.0, 64.0, 64.0)?
+
+        // Form XObjects with zoom=true and zoom=false
+        let fx_zoom = page_create_xobject_from_image(
+            mut doc, p2, Rect.new(0.0, 0.0, 64.0, 64.0), raw_rgb, true
+        )?
+        let fx_nozoom = page_create_xobject_from_image(
+            mut doc, p2, Rect.new(0.0, 0.0, 1.0, 1.0), png_rgba, false
+        )?
+        page_gsave(mut doc.pages_tree.pages[p2])?
+        page_concat(mut doc.pages_tree.pages[p2], 1.0, 0.0, 0.0, 1.0, 300.0, 460.0)?
+        doc_page_execute_xobject(mut doc, p2, fx_zoom)?
+        page_grestore(mut doc.pages_tree.pages[p2])?
+
+        page_gsave(mut doc.pages_tree.pages[p2])?
+        page_concat(mut doc.pages_tree.pages[p2], 64.0, 0.0, 0.0, 64.0, 380.0, 460.0)?
+        doc_page_execute_xobject(mut doc, p2, fx_nozoom)?
+        page_grestore(mut doc.pages_tree.pages[p2])?
+
+        let pdf_path = dir.join("milestone4.pdf")?
+        save_to_file(mut doc, pdf_path)?
+        let written = MemStream.load_from_file(pdf_path)?
+        let raw = written.view_of()
+
+        // Structural validation
+        assert has_bytes(raw, "%PDF-1.")
+        assert has_bytes(raw, "/Subtype /Image")
+        assert has_bytes(raw, "/Subtype /Form")
+        assert has_bytes(raw, "/Width 240")
+        assert has_bytes(raw, "/Height 320")
+        assert has_bytes(raw, "/ColorSpace /DeviceRGB")
+        assert has_bytes(raw, "/ColorSpace /DeviceGray")
+        assert has_bytes(raw, "/ColorSpace [/Indexed /DeviceRGB")
+        assert has_bytes(raw, "/BitsPerComponent 8")
+        assert has_bytes(raw, "/BitsPerComponent 4")
+        assert has_bytes(raw, "/BitsPerComponent 1")
+        assert has_bytes(raw, "/Filter [/DCTDecode]")
+        assert has_bytes(raw, "/Filter [/FlateDecode]")
+        assert has_bytes(raw, "/Filter [/CCITTFaxDecode]")
+        assert has_bytes(raw, "/DecodeParms [<<")
+        assert has_bytes(raw, "/K -1")
+        assert has_bytes(raw, "/Columns 32")
+        assert has_bytes(raw, "/Rows 32")
+        assert has_bytes(raw, "/BlackIs1 true")
+        assert has_bytes(raw, "/SMask ")
+        assert has_bytes(raw, "/Mask [0 255 0 0 0 255]")
+        assert has_bytes(raw, "/ImageMask true")
+        assert has_bytes(raw, "/XObject")
+        assert has_bytes(raw, "/Resources")
+        assert has_bytes(raw, "/Contents")
+        assert !has_bytes(raw, "_FILE_NAME")
+
+        let xref_needle = std.bytes.of_str("xref\n")
+        let xref_pos = std.bytes.find(raw, 0, raw.len(), xref_needle.view_of())
+        assert xref_pos < raw.len()
+        assert has_bytes(raw, "trailer\n")
+        assert has_bytes(raw, "/Root 1 0 R")
+        assert has_bytes(raw, "/Size ")
+        assert has_bytes(raw, "\nstartxref\n${xref_pos}\n%%EOF\n")
+
+        // External validation: pdfinfo, Ghostscript, pdfimages, pdftotext
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            let cmd = std.sys.command("/usr/bin/pdfinfo")
+            std.sys.arg(mut cmd, pdf_path)
+            let info = std.sys.Process.run(cmd)?
+            assert info.stdout.contains("bpdf Milestone 4 Images")
+            assert info.stdout.contains("Pages:")
+            assert info.stdout.contains("2")
+        }
+
+        if std.sys.Fs.exists("/usr/bin/gs")? {
+            let gs_res = std.sys.Process.run(std.sys.argv_command(["/usr/bin/gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=nullpage", pdf_path.clone()]))?
+            assert gs_res.stderr.is_empty()
+        }
+
+        if std.sys.Fs.exists("/usr/bin/pdfimages")? {
+            let cmd_img = std.sys.command("/usr/bin/pdfimages")
+            std.sys.arg(mut cmd_img, "-list")
+            std.sys.arg(mut cmd_img, pdf_path)
+            let imgs = std.sys.Process.run(cmd_img)?
+            assert imgs.stdout.contains("jpeg")
+            assert imgs.stdout.contains("ccitt")
+            assert imgs.stdout.contains("smask")
+            assert imgs.stdout.contains("240")
+            assert imgs.stdout.contains("320")
+        }
+
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let cmd_txt = std.sys.command("/usr/bin/pdftotext")
+            std.sys.arg(mut cmd_txt, pdf_path)
+            std.sys.arg(mut cmd_txt, "-")
+            let txt = std.sys.Process.run(cmd_txt)?
+            assert txt.stdout.contains("bpdf Milestone 4 Images")
+            assert txt.stdout.contains("JPEG Raw PNG CCITT")
+            assert txt.stdout.contains("Page 2 Raw CCITT FormXObject")
+        }
+
+        if std.sys.Fs.exists("/usr/bin/pdftoppm")? {
+            let ppm_prefix = dir.join("page_render")?
+            let cmd_ppm = std.sys.command("/usr/bin/pdftoppm")
+            std.sys.arg(mut cmd_ppm, "-png")
+            std.sys.arg(mut cmd_ppm, "-r")
+            std.sys.arg(mut cmd_ppm, "72")
+            std.sys.arg(mut cmd_ppm, pdf_path)
+            std.sys.arg(mut cmd_ppm, ppm_prefix)
+            let ppm = std.sys.Process.run(cmd_ppm)?
+            assert ppm.stderr.is_empty()
+            assert std.sys.Fs.exists(dir.join("page_render-1.png")?)?
+            assert std.sys.Fs.exists(dir.join("page_render-2.png")?)?
         }
     }
 }

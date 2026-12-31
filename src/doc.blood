@@ -4,13 +4,13 @@ namespace bpdf
 //
 // Deferred items to later phases:
 // - CJK pre-built font & encoding tables (`HPDF_UseCN/JP/KR*`) -> F6.
-// - Images (`LoadRawImage*`, `LoadJpegImage*`, `LoadPngImage*`) -> F4.
 // - Encryption (`SetPassword`, `SetPermission`, `SetEncryptionMode`), Outlines (`CreateOutline`),
 //   Embedded files (`AttachFile`), Shading (`Shading_New`), PDF/A & ICC (`SetPDFAConformance`,
 //   `OutputIntent`, `ICC_*`) -> F5.
 
 /// Main PDF document handle (`HPDF_Doc_Rec`).
 pub struct Document {
+    pub doc_id: u64,
     pub pdf_version: PdfVer,
     pub catalog: Catalog,
     pub info: Info,
@@ -20,6 +20,7 @@ pub struct Document {
     pub page_per_pages: u32,
     pub cur_page_num: u32,
     pub ext_gstates: Vec<ExtGState>,
+    pub images: Vec<Image>,
     pub fontdefs: Vec<FontDef>,
     pub encoders: Vec<Encoder>,
     pub fonts: Vec<Font>,
@@ -37,6 +38,7 @@ pub struct Document {
 }
 
 priv fn init_fresh_state(mut doc: Document) fails { Error } {
+    doc.doc_id = std.sync.next_unique_id()
     doc.xref = Xref.new(0)
     let catalog_ref = doc.xref.reserve()?
     let root_pages_ref = doc.xref.reserve()?
@@ -53,6 +55,7 @@ priv fn init_fresh_state(mut doc: Document) fails { Error } {
     doc.page_per_pages = 0
     doc.cur_page_num = 0
     doc.ext_gstates.clear()
+    doc.images.clear()
     doc.fonts.clear()
     doc.font_def_indices.clear()
     for i in 0..doc.fontdefs.len() {
@@ -81,6 +84,7 @@ pub fn Document.new() -> Document fails { Error } {
     info.set_attr(.Producer, "Haru Free PDF Library ${VERSION_TEXT}")?
 
     Document {
+        doc_id: std.sync.next_unique_id(),
         pdf_version: .V13,
         catalog: move catalog,
         info: move info,
@@ -90,6 +94,7 @@ pub fn Document.new() -> Document fails { Error } {
         page_per_pages: 0,
         cur_page_num: 0,
         ext_gstates: Vec.new(),
+        images: Vec.new(),
         fontdefs: Vec.new(),
         encoders: Vec.new(),
         fonts: Vec.new(),
@@ -161,6 +166,7 @@ pub fn Document.free_doc_all(mut doc: Document) fails { Error } {
 /// Marks the document handle as closed/invalidated (`HPDF_Free`).
 pub fn Document.close(mut doc: Document) {
     doc.ext_gstates.clear()
+    doc.images.clear()
     doc.fonts.clear()
     doc.font_def_indices.clear()
     doc.fontdefs.clear()
@@ -435,6 +441,323 @@ pub fn Document.create_xobject_as_white_rect(
     let xobj = create_xobject_as_white_rect(xref_ref, Rect.new(left, bottom, right, top))?
     doc.xref.set_obj(xref_ref, .Dict(move xobj))?
     xref_ref
+}
+
+// --- Images & XObjects (F4) ---
+
+/// Loads a PNG image from a memory buffer (`HPDF_LoadPngImageFromMem`), returning its
+/// index in `doc.images`. Applies `COMP_IMAGE` FlateDecode to the image and any `SMask`.
+pub fn Document.load_png_image_from_mem(mut doc: Document, buffer: [u8]) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    let res = load_png_image_from_mem_with_xref(
+        mut doc.xref,
+        doc.doc_id,
+        buffer,
+        false,
+        doc.compression_mode,
+    )?
+    if res.smask is .Some(sm) {
+        doc.images.push(move sm)
+    }
+    doc.images.push(move res.image)
+    doc.images.len() - 1
+}
+
+/// Loads a PNG image from a file path (`HPDF_LoadPngImageFromFile`), returning its index in `doc.images`.
+pub fn Document.load_png_image_from_file(
+    mut doc: Document,
+    filename: str
+) -> u64 needs { std.sys.Fs } fails { Error } {
+    ensure_doc(doc)?
+    let ms = MemStream.load_from_file(filename)?
+    doc.load_png_image_from_mem(ms.view_of())?
+}
+
+/// Loads a PNG image with delayed pixel decoding and hidden `_FILE_NAME` entry
+/// (`HPDF_LoadPngImageFromFile2`).
+pub fn Document.load_png_image_from_file2(
+    mut doc: Document,
+    filename: str
+) -> u64 needs { std.sys.Fs } fails { Error } {
+    ensure_doc(doc)?
+    let ms = MemStream.load_from_file(filename)?
+    let res = load_png_image_from_mem_with_xref(
+        mut doc.xref,
+        doc.doc_id,
+        ms.view_of(),
+        true,
+        doc.compression_mode,
+    )?
+    let fname_obj = PdfObj.string_from_str(filename)?
+    res.image.dict.add_hidden("_FILE_NAME", move fname_obj)?
+    if res.smask is .Some(sm) {
+        doc.images.push(move sm)
+    }
+    doc.images.push(move res.image)
+    doc.images.len() - 1
+}
+
+/// Loads a JPEG image from a file path (`HPDF_LoadJpegImageFromFile`), returning its index in `doc.images`.
+pub fn Document.load_jpeg_image_from_file(
+    mut doc: Document,
+    filename: str
+) -> u64 needs { std.sys.Fs } fails { Error } {
+    ensure_doc(doc)?
+    let ms = MemStream.load_from_file(filename)?
+    let img_ref = doc.xref.reserve()?
+    let img = Image.load_jpeg_from_stream(img_ref, doc.doc_id, ms)?
+    doc.images.push(move img)
+    doc.images.len() - 1
+}
+
+/// Loads a JPEG image from a memory buffer (`HPDF_LoadJpegImageFromMem`), returning its index in `doc.images`.
+pub fn Document.load_jpeg_image_from_mem(mut doc: Document, buffer: [u8]) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    let img_ref = doc.xref.reserve()?
+    let img = Image.load_jpeg_from_mem(img_ref, doc.doc_id, buffer)?
+    doc.images.push(move img)
+    doc.images.len() - 1
+}
+
+/// Loads an 8-bpc raw pixel image from a file (`HPDF_LoadRawImageFromFile`).
+pub fn Document.load_raw_image_from_file(
+    mut doc: Document,
+    filename: str,
+    width: u32,
+    height: u32,
+    color_space: ColorSpace
+) -> u64 needs { std.sys.Fs } fails { Error } {
+    ensure_doc(doc)?
+    let ms = MemStream.load_from_file(filename)?
+    let img_ref = doc.xref.reserve()?
+    let img = Image.load_raw_from_stream(img_ref, doc.doc_id, ms, width, height, color_space)?
+    if (doc.compression_mode & COMP_IMAGE) != 0 {
+        img.dict.filter = STREAM_FILTER_FLATE_DECODE
+    }
+    doc.images.push(move img)
+    doc.images.len() - 1
+}
+
+/// Loads a 1-bit CCITT Group 4 image from memory (`HPDF_Image_LoadRaw1BitImageFromMem`).
+pub fn Document.load_raw1bit_image_from_mem(
+    mut doc: Document,
+    buf: [u8],
+    width: u32,
+    height: u32,
+    line_width: u32,
+    polarity: BitPolarity,
+    top_is_first: bool
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    let img_ref = doc.xref.reserve()?
+    let img = Image.load_1bit_from_mem(
+        img_ref,
+        doc.doc_id,
+        buf,
+        width,
+        height,
+        line_width,
+        polarity,
+        top_is_first,
+        doc.compression_mode,
+    )?
+    doc.images.push(move img)
+    doc.images.len() - 1
+}
+
+/// Loads a raw 1/2/4/8-bpc image from memory (`HPDF_LoadRawImageFromMem`).
+/// When `color_space == .DeviceGray && bits_per_component == 1`, delegates to CCITT 1-bit encoding
+/// matching libharu.
+pub fn Document.load_raw_image_from_mem(
+    mut doc: Document,
+    buf: [u8],
+    width: u32,
+    height: u32,
+    color_space: ColorSpace,
+    bits_per_component: u32
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if color_space == .DeviceGray && bits_per_component == 1 {
+        return doc.load_raw1bit_image_from_mem(
+            buf,
+            width,
+            height,
+            (width + 7) / 8,
+            .BlackIs1,
+            true,
+        )?
+    }
+    let img_ref = doc.xref.reserve()?
+    let img = Image.load_raw_from_mem(
+        img_ref,
+        doc.doc_id,
+        buf,
+        width,
+        height,
+        color_space,
+        bits_per_component,
+    )?
+    if (doc.compression_mode & COMP_IMAGE) != 0 {
+        img.dict.filter = STREAM_FILTER_FLATE_DECODE
+    }
+    doc.images.push(move img)
+    doc.images.len() - 1
+}
+
+/// Attaches `doc.images[smask_idx]` as `/SMask` on `doc.images[image_idx]` (`HPDF_Image_AddSMask`).
+pub fn Document.image_add_smask(
+    mut doc: Document,
+    image_idx: u64,
+    smask_idx: u64
+) fails { Error } {
+    ensure_doc(doc)?
+    if image_idx >= doc.images.len() || smask_idx >= doc.images.len() {
+        fail .InvalidImage
+    }
+    if !doc.images[smask_idx].validate() {
+        fail .InvalidImage
+    }
+    if doc.images[smask_idx].get_color_space() != .Some(COL_GRAY) {
+        fail .InvalidColorSpace
+    }
+    let smask_ref = doc.images[smask_idx].self_ref
+    if !doc.images[image_idx].validate() {
+        fail .InvalidImage
+    }
+    if doc.images[image_idx].dict.get_view("SMask") is .Some(sm) {
+        if sm is .Boolean(_) {
+            fail .InvalidOperation
+        }
+    }
+    doc.images[image_idx].dict.add_ref("SMask", smask_ref.id, smask_ref.gen)?
+}
+
+/// Marks `doc.images[mask_idx]` as `/ImageMask true` and attaches it as `/Mask` on
+/// `doc.images[image_idx]` (`HPDF_Image_SetMaskImage`).
+pub fn Document.image_set_mask_image(
+    mut doc: Document,
+    image_idx: u64,
+    mask_idx: u64
+) fails { Error } {
+    ensure_doc(doc)?
+    if image_idx >= doc.images.len() || mask_idx >= doc.images.len() {
+        fail .InvalidImage
+    }
+    if !doc.images[image_idx].validate() {
+        fail .InvalidImage
+    }
+    doc.images[mask_idx].set_mask(true)?
+    let mask_ref = doc.images[mask_idx].self_ref
+    doc.images[image_idx].dict.add_ref("Mask", mask_ref.id, mask_ref.gen)?
+}
+
+/// Creates a Form `XObject` displaying `image` inside `rect` (`HPDF_Page_CreateXObjectFromImage`).
+pub fn Document.create_xobject_from_image(
+    mut doc: Document,
+    rect: Rect,
+    image: Image,
+    zoom: bool
+) -> XObject fails { Error } {
+    ensure_doc(doc)?
+    if !image.validate() || (image.doc_id != 0 && image.doc_id != doc.doc_id) {
+        fail .InvalidImage
+    }
+    let xref_ref = doc.xref.reserve()?
+    let xobj = create_xobject_from_image(xref_ref, rect, image, zoom)?
+    doc.xref.set_obj(xref_ref, .Dict(move xobj))?
+    XObject {
+        self_ref: xref_ref,
+        doc_id: doc.doc_id,
+        kind: .Form,
+        valid: true,
+    }
+}
+
+/// Creates a Form `XObject` displaying `doc.images[image_idx]` inside `rect`
+/// (`HPDF_Page_CreateXObjectFromImage`).
+pub fn Document.page_create_xobject_from_image(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    image_idx: u64,
+    zoom: bool
+) -> XObject fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+        fail .InvalidPage
+    }
+    if image_idx >= doc.images.len() || !doc.images[image_idx].validate() {
+        fail .InvalidImage
+    }
+    let xref_ref = doc.xref.reserve()?
+    let xobj = create_xobject_from_image(xref_ref, rect, doc.images[image_idx], zoom)?
+    doc.xref.set_obj(xref_ref, .Dict(move xobj))?
+    XObject {
+        self_ref: xref_ref,
+        doc_id: doc.doc_id,
+        kind: .Form,
+        valid: true,
+    }
+}
+
+/// Executes a validated `XObject` on `doc.pages_tree.pages[page_idx]` (`HPDF_Page_ExecuteXObject`).
+pub fn Document.page_execute_xobject(
+    mut doc: Document,
+    page_idx: u64,
+    xobj: XObject
+) fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() {
+        fail .InvalidPage
+    }
+    if !xobj.validate() {
+        fail .InvalidObject
+    }
+    if xobj.doc_id != 0 && xobj.doc_id != doc.doc_id {
+        fail .PageInvalidXobject
+    }
+    doc.pages_tree.pages[page_idx].execute_xobject(xobj)?
+}
+
+/// Executes `doc.images[image_idx]` on `doc.pages_tree.pages[page_idx]` via `Do`.
+pub fn Document.page_execute_image(
+    mut doc: Document,
+    page_idx: u64,
+    image_idx: u64
+) fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() {
+        fail .InvalidPage
+    }
+    if image_idx >= doc.images.len() {
+        fail .InvalidObject
+    }
+    let xobj = doc.images[image_idx].as_xobject()
+    doc.pages_tree.pages[page_idx].execute_xobject(xobj)?
+}
+
+/// Draws `doc.images[image_idx]` on `doc.pages_tree.pages[page_idx]` (`HPDF_Page_DrawImage`).
+pub fn Document.page_draw_image(
+    mut doc: Document,
+    page_idx: u64,
+    image_idx: u64,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32
+) fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() {
+        fail .InvalidPage
+    }
+    if image_idx >= doc.images.len() || !doc.images[image_idx].validate() {
+        fail .InvalidImage
+    }
+    let xobj = doc.images[image_idx].as_xobject()
+    doc.pages_tree.pages[page_idx].gsave()?
+    doc.pages_tree.pages[page_idx].concat(width, 0.0, 0.0, height, x, y)?
+    doc.pages_tree.pages[page_idx].execute_xobject(xobj)?
+    doc.pages_tree.pages[page_idx].grestore()?
 }
 
 // --- Fonts & Encoders ---
@@ -885,6 +1208,13 @@ priv fn internal_save_to_stream(mut doc: Document, mut out: MemStream) fails { E
         }
     }
 
+    for i in 0..doc.images.len() {
+        if doc.images[i].delayed_loading && !doc.images[i].delayed_materialized {
+            png_before_write_from_cache(mut doc.images[i])?
+        }
+        doc.images[i].write_to_xref(mut doc.xref)?
+    }
+
     doc.pages_tree.prepare_and_write_to_xref(mut doc.xref)?
     doc.catalog.write_to_xref(mut doc.xref)?
     doc.info.write_to_xref(mut doc.xref)?
@@ -896,6 +1226,13 @@ priv fn internal_save_to_stream(mut doc: Document, mut out: MemStream) fails { E
     doc.xref.trailer.add_ref("Info", doc.info.self_ref.id, doc.info.self_ref.gen)?
 
     doc.xref.write_to_stream(mut out)?
+
+    for i in 0..doc.images.len() {
+        if doc.images[i].delayed_loading {
+            png_after_write(mut doc.images[i])
+            doc.xref.set_obj(doc.images[i].self_ref, .Dict(doc.images[i].dict.clone()))?
+        }
+    }
 }
 
 /// Serializes the document into `doc.stream` (`HPDF_SaveToStream`).
@@ -941,6 +1278,18 @@ pub fn Document.reset_stream(mut doc: Document) fails { Error } {
 /// Serializes the document and writes it to `path` via `std.sys.Fs` (`HPDF_SaveToFile`).
 pub fn Document.save_to_file(mut doc: Document, path: str) needs { std.sys.Fs } fails { Error } {
     ensure_doc(doc)?
+    errdefer {
+        for i in 0..doc.images.len() {
+            if doc.images[i].delayed_loading {
+                png_after_write(mut doc.images[i])
+            }
+        }
+    }
+    for i in 0..doc.images.len() {
+        if doc.images[i].delayed_loading {
+            png_before_write_from_fs(mut doc.images[i])?
+        }
+    }
     let out = MemStream.new()
     internal_save_to_stream(mut doc, mut out)?
     out.save_to_file(path)?
@@ -1137,5 +1486,77 @@ test "doc Base14, Type1, TTF, UTF-8 fonts and encoder lifecycle" {
         doc.free_doc_all()?
         assert doc.fontdefs.is_empty()
         assert doc.encoders.is_empty()
+    }
+}
+
+test "doc images loading, File2 delayed disk reload, masks, and XObject lifecycle" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-doc-img-")?
+        defer dir.close_quiet()
+
+        let doc = Document.new()?
+        doc.set_compression_mode(COMP_ALL)?
+
+        // Load JPEG, PNG, Raw, and 1-bit CCITT images
+        let jpg = doc.load_jpeg_image_from_file("upstream/libharu/demo/images/rgb.jpg")?
+        assert doc.images[jpg].get_width() == 240 && doc.images[jpg].get_height() == 320
+        assert doc.images[jpg].dict.filter == STREAM_FILTER_DCT_DECODE
+
+        let png_rgba = doc.load_png_image_from_file("upstream/libharu/demo/pngsuite/basn6a08.png")?
+        assert doc.images[png_rgba].get_width() == 32
+        assert doc.images[png_rgba].dict.get_view("SMask").is_some()
+
+        // Copy basn2c08.png to TempDir for File2 delayed disk reload + deletion test
+        let temp_png = dir.join("delayed.png")?
+        let png_src = MemStream.load_from_file("upstream/libharu/demo/pngsuite/basn2c08.png")?
+        std.sys.Fs.write(temp_png, png_src.view_of().to_vec())?
+        let png_f2 = doc.load_png_image_from_file2(temp_png)?
+        assert doc.images[png_f2].delayed_loading
+        assert doc.images[png_f2].get_width() == 32
+
+        let raw_rgb = doc.load_raw_image_from_file(
+            "upstream/libharu/demo/rawimage/32_32_rgb.dat", 32, 32, .DeviceRgb
+        )?
+        let raw_1bit = doc.load_raw_image_from_mem(
+            [0xFF, 0x00, 0xAA, 0x55], 16, 2, .DeviceGray, 1
+        )?
+        assert doc.images[raw_1bit].dict.filter == STREAM_FILTER_CCITT_DECODE
+
+        let p = doc.add_page()?
+        doc.page_draw_image(p, jpg, 20.0, 400.0, 120.0, 160.0)?
+        doc.page_draw_image(p, png_rgba, 160.0, 400.0, 64.0, 64.0)?
+        doc.page_draw_image(p, png_f2, 240.0, 400.0, 64.0, 64.0)?
+        doc.page_draw_image(p, raw_rgb, 320.0, 400.0, 64.0, 64.0)?
+        doc.page_draw_image(p, raw_1bit, 400.0, 400.0, 64.0, 32.0)?
+
+        let xobj = doc.page_create_xobject_from_image(
+            p, Rect.new(0.0, 0.0, 64.0, 64.0), png_rgba, true
+        )?
+        doc.page_execute_xobject(p, xobj)?
+
+        let pdf_path = dir.join("doc_img.pdf")?
+        doc.save_to_file(pdf_path)?
+        assert std.sys.Fs.exists(pdf_path)?
+        // After save_to_file, delayed File2 decoded stream is released
+        assert !doc.images[png_f2].delayed_materialized
+
+        // Idempotent get_contents without touching File2 disk source
+        let bytes1 = doc.get_contents()?
+        let bytes2 = doc.get_contents()?
+        assert std.bytes.cmp(bytes1.view_of(), bytes2.view_of()) == .Equal
+        assert bytes_contain_str(bytes1.view_of(), "/Filter [/DCTDecode]")
+        assert bytes_contain_str(bytes1.view_of(), "/Filter [/CCITTFaxDecode]")
+        assert bytes_contain_str(bytes1.view_of(), "/SMask ")
+        assert bytes_contain_str(bytes1.view_of(), "/Subtype /Form")
+        assert !bytes_contain_str(bytes1.view_of(), "_FILE_NAME")
+
+        // Deleting disk file causes save_to_file for File2 to fail .FileOpenError
+        std.sys.Fs.remove(temp_png)?
+        assert (try doc.save_to_file(dir.join("should_fail.pdf")?)).err() == .Some(.FileOpenError)
+
+        // Cross-document XObject rejection
+        let doc2 = Document.new()?
+        let p2 = doc2.add_page()?
+        assert (try doc2.page_execute_xobject(p2, xobj)).err() == .Some(.PageInvalidXobject)
     }
 }

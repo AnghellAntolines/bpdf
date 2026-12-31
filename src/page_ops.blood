@@ -2,9 +2,8 @@ namespace bpdf
 
 // Page content stream operators ported from `src/hpdf_page_operator.c`.
 //
-// Deferred F4/F5 items:
-// - `Page_DrawImage` / `Page_ExecuteXObject` / `Page_SetShading` accept `ObjRef`
-//   instead of `HPDF_Image` (F4) or `HPDF_Shading` (F5).
+// Deferred F5 items:
+// - `Page_SetShading` accepts `ObjRef` instead of `HPDF_Shading` (F5).
 
 priv const KAPPA: f32 = 0.552
 
@@ -648,14 +647,52 @@ pub fn Page.set_color_stroke_scn(mut p: Page, comps: [f32], pattern_name: Option
 
 // --- XObjects ---
 
-/// `Do`: Executes an XObject referenced by `xobj_ref`.
+/// `Do`: Executes a validated `XObject` (`HPDF_Page_ExecuteXObject`).
+pub fn Page.execute_xobject(mut p: Page, obj: XObject) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION)?
+    if !obj.validate() {
+        fail .InvalidObject
+    }
+    let local_name = p.get_xobject_name(obj.self_ref)?
+    write_op_name(mut p.active_stream, local_name, "Do")
+}
+
+/// `Do`: Executes a validated `Image` XObject (`HPDF_Page_ExecuteXObject` with an `Image`).
+pub fn Page.execute_image(mut p: Page, image: Image) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION)?
+    if !image.validate() {
+        fail .InvalidObject
+    }
+    p.execute_xobject(image.as_xobject())?
+}
+
+/// Draws a validated `Image` at `(x, y)` scaled to `(width, height)` (`HPDF_Page_DrawImage`).
+pub fn Page.draw_image(
+    mut p: Page,
+    image: Image,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32
+) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION)?
+    if !image.validate() {
+        fail .InvalidObject
+    }
+    p.gsave()?
+    p.concat(width, 0.0, 0.0, height, x, y)?
+    p.execute_image(image)?
+    p.grestore()?
+}
+
+/// `Do`: Executes an XObject referenced by `xobj_ref` (F2 low-level helper).
 pub fn Page.execute_xobject_ref(mut p: Page, xobj_ref: ObjRef) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION)?
     let local_name = p.get_xobject_name(xobj_ref)?
     write_op_name(mut p.active_stream, local_name, "Do")
 }
 
-/// Draws an image/form XObject at `(x, y)` scaled to `(width, height)`.
+/// Draws an image/form XObject at `(x, y)` scaled to `(width, height)` (F2 low-level helper).
 pub fn Page.draw_image_ref(
     mut p: Page,
     image_ref: ObjRef,
