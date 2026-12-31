@@ -2,11 +2,7 @@ namespace bpdf
 
 // Page content stream operators ported from `src/hpdf_page_operator.c`.
 //
-// Deferred F3/F4/F5 items:
-// - `Page_ShowText` / `Page_TextOut` / `Page_TextRect` font-metric width calculation
-//   and encoder-based string encoding depend on `Font`/`FontDef`/`Encoder` (F3);
-//   low-level raw/advance operators (`show_text_raw`, `show_text_array_raw`, etc.)
-//   are provided here for F2 and future F3 integration.
+// Deferred F4/F5 items:
 // - `Page_DrawImage` / `Page_ExecuteXObject` / `Page_SetShading` accept `ObjRef`
 //   instead of `HPDF_Image` (F4) or `HPDF_Shading` (F5).
 
@@ -738,7 +734,30 @@ pub fn Page.set_text_leading(mut p: Page, value: f32) fails { Error } {
     p.gstate.states[gi].text_leading = value
 }
 
-/// `Tf`: Low-level font & size operator taking a font `ObjRef` and `WritingMode` (full `Font` is F3).
+/// `Tf`: Sets the active `Font` and `size` in points (`HPDF_Page_SetFontAndSize`).
+pub fn Page.set_font_and_size(mut p: Page, font: Font, size: f32) fails { Error } {
+    p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
+    if !font.validate() {
+        fail .PageInvalidFont
+    }
+    if size <= 0.0 || size > MAX_FONTSIZE {
+        fail .PageInvalidFontSize
+    }
+    let local_name = p.get_local_font_name(font.self_ref)?
+    let fidx = p.register_page_font(font)
+    p.active_stream.write_escape_name(local_name)
+    p.active_stream.write_byte(0x20)
+    p.active_stream.write_real(size)
+    p.active_stream.write_str(" Tf\n")
+
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].font_ref = .Some(font.self_ref)
+    p.gstate.states[gi].font_idx = .Some(fidx)
+    p.gstate.states[gi].font_size = size
+    p.gstate.states[gi].writing_mode = font.writing_mode
+}
+
+/// `Tf`: Low-level font & size operator taking a font `ObjRef` and `WritingMode` (F2 compatibility).
 pub fn Page.set_font_and_size_ref(
     mut p: Page,
     font_ref: ObjRef,
@@ -755,8 +774,17 @@ pub fn Page.set_font_and_size_ref(
     p.active_stream.write_real(size)
     p.active_stream.write_str(" Tf\n")
 
+    let existing_idx: Option<u64> = for i in 0..p.page_fonts.len() {
+        if p.page_fonts[i].self_ref == font_ref {
+            break .Some(i)
+        }
+    } else {
+        .None
+    }
+
     let gi = top_gs_idx(p)
     p.gstate.states[gi].font_ref = .Some(font_ref)
+    p.gstate.states[gi].font_idx = existing_idx
     p.gstate.states[gi].font_size = size
     p.gstate.states[gi].writing_mode = writing_mode
 }
@@ -963,12 +991,341 @@ pub fn text_pos_abs_to_rel(tm: TransMatrix, x_abs: f32, y_abs: f32) -> (f32, f32
     }
 }
 
-/// Low-level `TextOut` moving to `(xpos, ypos)` and emitting `Tj` (font width deferred to F3).
+/// Low-level `TextOut` moving to `(xpos, ypos)` and emitting `Tj` (F2 compatibility).
 pub fn Page.text_out_raw(mut p: Page, xpos: f32, ypos: f32, text: str) fails { Error } {
     p.check_state(GMODE_TEXT_OBJECT)?
     let rel = text_pos_abs_to_rel(p.text_matrix, xpos, ypos)
     p.move_text_pos(rel.0, rel.1)?
     p.show_text_raw(text)?
+}
+
+// --- Full F3 font-metric & encoder-aware text showing operators ---
+
+priv fn active_font_idx(p: Page) -> u64 fails { Error } {
+    match p.gstate.current().font_idx {
+        .Some(fidx) => {
+            if fidx >= p.page_fonts.len() {
+                fail .PageInvalidFont
+            }
+            fidx
+        }
+        .None => fail .PageFontNotFound,
+    }
+}
+
+priv fn internal_write_text_bytes(mut p: Page, fidx: u64, text: [u8]) {
+    let ftype = p.page_fonts[fidx].font_type
+    if ftype is .Type0Tt | .Type0Cid {
+        p.active_stream.write_byte(0x3C) // '<'
+        let encoded = p.page_fonts[fidx].encoder.encode_text(text)
+        p.active_stream.write_binary(encoded.view_of())
+        p.active_stream.write_byte(0x3E) // '>'
+    } else {
+        p.active_stream.write_escape_text(text)
+    }
+    p.record_rendered_bytes(fidx, text)
+}
+
+/// `Tj`: Shows `text` bytes at the current text position using the active `Font`
+/// and advances `text_pos` by the computed width (`HPDF_Page_ShowText`).
+pub fn Page.show_text_bytes(mut p: Page, text: [u8]) fails { Error } {
+    p.check_state(GMODE_TEXT_OBJECT)?
+    if text.is_empty() {
+        return
+    }
+    let fidx = active_font_idx(p)?
+    let tw = p.text_width_bytes(text)?
+    if tw == 0.0 {
+        return
+    }
+    internal_write_text_bytes(mut p, fidx, text)
+    p.active_stream.write_str(" Tj\n")
+    advance_text_pos_by_width(mut p, tw)
+}
+
+/// `Tj`: Shows UTF-8/ASCII `text` using the active `Font` (`HPDF_Page_ShowText`).
+pub fn Page.show_text(mut p: Page, text: str) fails { Error } {
+    let bytes = std.bytes.of_str(text)
+    p.show_text_bytes(bytes.view_of())?
+}
+
+/// `TJ`: Emits a text positioning array encoding each `.Text` item with the active `Font`
+/// and recording rendered glyphs for TrueType subsetting.
+pub fn Page.show_text_array(mut p: Page, items: [TextArrayItem]) fails { Error } {
+    p.check_state(GMODE_TEXT_OBJECT)?
+    let fidx = active_font_idx(p)?
+    p.active_stream.write_byte(0x5B) // '['
+    for i in 0..items.len() {
+        match items[i] {
+            .Text(s) => {
+                let raw = std.bytes.of_str(s)
+                internal_write_text_bytes(mut p, fidx, raw.view_of())
+            }
+            .Kern(k) => p.active_stream.write_real(k),
+        }
+        if i + 1 < items.len() {
+            p.active_stream.write_byte(0x20)
+        }
+    }
+    p.active_stream.write_str("] TJ\n")
+}
+
+priv fn internal_show_text_next_line(mut p: Page, fidx: u64, text: [u8]) fails { Error } {
+    internal_write_text_bytes(mut p, fidx, text)
+    p.active_stream.write_str(" '\n")
+
+    let tw = if text.is_empty() { 0.0 } else { p.text_width_bytes(text)? }
+    let leading = p.gstate.current().text_leading
+    p.text_matrix.x -= leading * p.text_matrix.c
+    p.text_matrix.y -= leading * p.text_matrix.d
+    p.text_pos = Point.new(p.text_matrix.x, p.text_matrix.y)
+    advance_text_pos_by_width(mut p, tw)
+}
+
+/// `'`: Moves to next line using `text_leading` and shows `text` (`HPDF_Page_ShowTextNextLine`).
+pub fn Page.show_text_next_line_bytes(mut p: Page, text: [u8]) fails { Error } {
+    p.check_state(GMODE_TEXT_OBJECT)?
+    let fidx = active_font_idx(p)?
+    if text.is_empty() {
+        p.move_to_next_line()?
+        return
+    }
+    internal_show_text_next_line(mut p, fidx, text)?
+}
+
+/// `'`: Moves to next line and shows `text` (`HPDF_Page_ShowTextNextLine`).
+pub fn Page.show_text_next_line(mut p: Page, text: str) fails { Error } {
+    let bytes = std.bytes.of_str(text)
+    p.show_text_next_line_bytes(bytes.view_of())?
+}
+
+/// `"`: Sets word/char spacing, moves to next line, and shows `text` (`HPDF_Page_ShowTextNextLineEx`).
+pub fn Page.show_text_next_line_ex_bytes(
+    mut p: Page,
+    word_space: f32,
+    char_space: f32,
+    text: [u8]
+) fails { Error } {
+    p.check_state(GMODE_TEXT_OBJECT)?
+    if word_space < MIN_WORDSPACE || word_space > MAX_WORDSPACE {
+        fail .PageOutOfRange
+    }
+    if char_space < MIN_CHARSPACE || char_space > MAX_CHARSPACE {
+        fail .PageOutOfRange
+    }
+    let fidx = active_font_idx(p)?
+    if text.is_empty() {
+        p.move_to_next_line()?
+        return
+    }
+    p.active_stream.write_real(word_space)
+    p.active_stream.write_byte(0x20)
+    p.active_stream.write_real(char_space)
+    p.active_stream.write_byte(0x20)
+    internal_write_text_bytes(mut p, fidx, text)
+    p.active_stream.write_str(" \"\n")
+
+    let gi = top_gs_idx(p)
+    p.gstate.states[gi].word_space = word_space
+    p.gstate.states[gi].char_space = char_space
+    let tw = p.text_width_bytes(text)?
+    let leading = p.gstate.states[gi].text_leading
+    p.text_matrix.x += leading * p.text_matrix.b
+    p.text_matrix.y -= leading * p.text_matrix.a
+    p.text_pos = Point.new(p.text_matrix.x, p.text_matrix.y)
+    advance_text_pos_by_width(mut p, tw)
+}
+
+/// `"`: Sets word/char spacing, moves to next line, and shows `text` (`HPDF_Page_ShowTextNextLineEx`).
+pub fn Page.show_text_next_line_ex(
+    mut p: Page,
+    word_space: f32,
+    char_space: f32,
+    text: str
+) fails { Error } {
+    let bytes = std.bytes.of_str(text)
+    p.show_text_next_line_ex_bytes(word_space, char_space, bytes.view_of())?
+}
+
+/// Moves to `(xpos, ypos)` and displays `text` (`HPDF_Page_TextOut`).
+pub fn Page.text_out_bytes(mut p: Page, xpos: f32, ypos: f32, text: [u8]) fails { Error } {
+    p.check_state(GMODE_TEXT_OBJECT)?
+    let rel = text_pos_abs_to_rel(p.text_matrix, xpos, ypos)
+    p.move_text_pos(rel.0, rel.1)?
+    p.show_text_bytes(text)?
+}
+
+/// Moves to `(xpos, ypos)` and displays `text` (`HPDF_Page_TextOut`).
+pub fn Page.text_out(mut p: Page, xpos: f32, ypos: f32, text: str) fails { Error } {
+    let bytes = std.bytes.of_str(text)
+    p.text_out_bytes(xpos, ypos, bytes.view_of())?
+}
+
+priv fn count_non_trail_chars(enc: Encoder, slice: [u8]) -> u64 {
+    let state = enc.set_parse_text(slice.len())
+    let count: u64 = 0
+    for _i in 0..slice.len() {
+        let btype = enc.byte_type_step(slice, mut state)
+        if btype != .Trail {
+            count += 1
+        }
+    }
+    count
+}
+
+/// Renders `text` bytes inside `(left, top, right, bottom)` with word-wrapping and `align`
+/// (`HPDF_Page_TextRect`). Returns total bytes consumed; fails with `.PageInsufficientSpace`
+/// if the rectangle cannot fit the full text.
+pub fn Page.text_rect_bytes(
+    mut p: Page,
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+    text: [u8],
+    align: TextAlignment
+) -> u64 fails { Error } {
+    p.check_state(GMODE_TEXT_OBJECT)?
+    let fidx = active_font_idx(p)?
+    if text.len() > LIMIT_MAX_STRING_LEN {
+        fail .StringOutOfRange
+    }
+    if text.is_empty() {
+        return 0
+    }
+
+    let bbox = p.page_fonts[fidx].get_bbox()
+    let font_size = p.gstate.current().font_size
+    if p.gstate.current().text_leading == 0.0 {
+        p.set_text_leading((bbox.top - bbox.bottom) / 1000.0 * font_size)?
+    }
+
+    let cur_top = top - bbox.top / 1000.0 * font_size + p.gstate.current().text_leading
+    let cur_bottom = bottom - bbox.bottom / 1000.0 * font_size
+
+    let save_char_space = p.gstate.current().char_space
+    let char_space_changed = false
+    let pos_initialized = false
+    let is_insufficient_space = false
+    let rendered_len: u64 = 0
+
+    let buf = std.bytes.Bytes.with_capacity(text.len())
+    buf.push_bytes(text)
+    let total_len = buf.len()
+    let offset: u64 = 0
+
+    while offset < total_len {
+        let gi = top_gs_idx(p)
+        p.gstate.states[gi].char_space = 0.0
+
+        let rest_slice = buf.view_range(offset, total_len)
+        let measured = p.measure_text_bytes(rest_slice, right - left, true)?
+        let line_len = measured.0
+        let rw = measured.1
+        if line_len == 0 {
+            is_insufficient_space = true
+            break
+        }
+
+        rendered_len += line_len
+        let tmp_len = line_len
+        let line_break = false
+        while tmp_len > 0 && is_white_space(rest_slice[tmp_len - 1]) {
+            tmp_len -= 1
+            if rest_slice[tmp_len] == 0x0A || rest_slice[tmp_len] == 0x0D {
+                line_break = true
+            }
+        }
+
+        match align {
+            .Right => {
+                let rel = text_pos_abs_to_rel(p.text_matrix, right - rw, cur_top)
+                let ym = if !pos_initialized {
+                    pos_initialized = true
+                    rel.1
+                } else {
+                    0.0
+                }
+                p.move_text_pos(rel.0, ym)?
+            }
+            .Center => {
+                let rel = text_pos_abs_to_rel(p.text_matrix, left + (right - left - rw) / 2.0, cur_top)
+                let ym = if !pos_initialized {
+                    pos_initialized = true
+                    rel.1
+                } else {
+                    0.0
+                }
+                p.move_text_pos(rel.0, ym)?
+            }
+            .Justify => {
+                if !pos_initialized {
+                    pos_initialized = true
+                    let rel = text_pos_abs_to_rel(p.text_matrix, left, cur_top)
+                    p.move_text_pos(rel.0, rel.1)?
+                }
+                if line_break || offset + line_len >= total_len {
+                    p.set_char_space(save_char_space)?
+                    char_space_changed = false
+                } else {
+                    let line_slice = buf.view_range(offset, offset + tmp_len)
+                    let num_char = count_non_trail_chars(p.page_fonts[fidx].encoder, line_slice)
+                    let x_adjust: f32 = if num_char <= 1 {
+                        0.0
+                    } else {
+                        (right - left - rw) / (num_char - 1).to_f32()
+                    }
+                    p.set_char_space(x_adjust)?
+                    char_space_changed = true
+                }
+            }
+            .Left => {
+                if !pos_initialized {
+                    pos_initialized = true
+                    let rel = text_pos_abs_to_rel(p.text_matrix, left, cur_top)
+                    p.move_text_pos(rel.0, rel.1)?
+                }
+            }
+        }
+
+        let draw_slice = buf.view_range(offset, offset + tmp_len)
+        internal_show_text_next_line(mut p, fidx, draw_slice)?
+
+        offset += line_len
+        if offset >= total_len {
+            break
+        }
+        if p.text_pos.y - p.gstate.current().text_leading < cur_bottom {
+            is_insufficient_space = true
+            break
+        }
+    }
+
+    if char_space_changed && save_char_space != p.gstate.current().char_space {
+        p.set_char_space(save_char_space)?
+    } else if !char_space_changed {
+        let gi = top_gs_idx(p)
+        p.gstate.states[gi].char_space = save_char_space
+    }
+
+    if is_insufficient_space {
+        fail .PageInsufficientSpace
+    }
+    rendered_len
+}
+
+/// String wrapper around `Page.text_rect_bytes` (`HPDF_Page_TextRect`).
+pub fn Page.text_rect(
+    mut p: Page,
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+    text: str,
+    align: TextAlignment
+) -> u64 fails { Error } {
+    let bytes = std.bytes.of_str(text)
+    p.text_rect_bytes(left, top, right, bottom, bytes.view_of(), align)?
 }
 
 // --- Slide show transition & multi-stream management ---
@@ -1243,4 +1600,69 @@ test "page_ops slideshow and multi content streams" {
     assert out.contains("/Trans")
     assert out.contains("/Dur 3")
     assert out.contains("/Contents [4 0 R 5 0 R 99 0 R 6 0 R]")
+}
+
+test "page_ops F3 fonts, text_width, measure_text, show_text, text_out, and text_rect" {
+    let xref = Xref.new(0)
+    let helv_ref = xref.reserve()?
+    let helv = Font.new_type1(
+        helv_ref,
+        FontDef.new_base14(FONT_HELVETICA)?,
+        Encoder.new_basic(ENCODING_WIN_ANSI)?,
+    )?
+
+    let p = Page.new(xref.reserve()?, xref.reserve()?)?
+    // Calling show_text before setting font fails PageFontNotFound
+    p.begin_text()?
+    assert (try p.show_text("Hi")) == .Err(.PageFontNotFound)
+
+    p.set_font_and_size(helv.clone_lightweight(), 12.0)?
+    assert p.get_current_font().is_some()
+    assert p.get_current_font_ref() == .Some(helv_ref)
+    assert p.get_current_font_size() == 12.0
+
+    let tw_hi = p.text_width("Hi")?
+    // Helvetica 'H' = 722, 'i' = 222 -> (722 + 222) * 12 / 1000 = 11.328
+    assert tw_hi > 11.3 && tw_hi < 11.4
+
+    let measured = p.measure_text("Hello world", 40.0, true)?
+    assert measured.0 > 0 && measured.0 < 11
+    assert measured.1 <= 40.0
+
+    p.text_out(72.0, 720.0, "Hello")?
+    assert p.text_pos.x > 72.0
+    p.set_text_leading(14.0)?
+    p.show_text_next_line("Next")?
+    p.show_text_next_line_ex(1.0, 0.5, "Spaced")?
+    p.end_text()?
+
+    let stream_txt = p.active_stream.buf.to_str()?
+    assert stream_txt.contains("/F1 12 Tf\n")
+    assert stream_txt.contains("(Hello) Tj\n")
+    assert stream_txt.contains("(Next) '\n")
+    assert stream_txt.contains("1 0.5 (Spaced) \"\n")
+
+    // Test TextRect across all 4 alignments + overflow error
+    let p_rect = Page.new(xref.reserve()?, xref.reserve()?)?
+    p_rect.begin_text()?
+    p_rect.set_font_and_size(helv, 10.0)?
+    let n1 = p_rect.text_rect(50.0, 700.0, 200.0, 620.0, "Left aligned line", .Left)?
+    assert n1 == 17
+    let n2 = p_rect.text_rect(50.0, 600.0, 200.0, 520.0, "Centered", .Center)?
+    assert n2 == 8
+    let n3 = p_rect.text_rect(50.0, 500.0, 200.0, 420.0, "Right", .Right)?
+    assert n3 == 5
+    let n4 = p_rect.text_rect(
+        50.0, 400.0, 140.0, 300.0,
+        "Justified paragraph wraps cleanly across lines.",
+        .Justify,
+    )?
+    assert n4 == 47
+    let tiny = try p_rect.text_rect(
+        50.0, 200.0, 80.0, 192.0,
+        "Far too much text for this tiny box",
+        .Left,
+    )
+    assert tiny == .Err(.PageInsufficientSpace)
+    p_rect.end_text()?
 }

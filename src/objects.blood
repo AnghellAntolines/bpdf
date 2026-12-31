@@ -59,6 +59,7 @@ pub enum PdfObj {
     Real(f32),
     Name(str),
     String(Vec<u8>),
+    StringEncoded(Vec<u8>, Vec<u8>),
     Binary(Vec<u8>),
     Direct(Vec<u8>),
     Ref(ObjRef),
@@ -111,6 +112,42 @@ pub fn PdfObj.string_from_bytes(b: [u8]) -> PdfObj fails { Error } {
     .String(b.to_vec())
 }
 
+/// Creates a PDF string object whose serialized bytes are UTF-16BE (`<FEFF...>`)
+/// produced by `e` from a Blood UTF-8 `str`, while retaining the UTF-8 bytes for
+/// `get_attr`. For single-byte encoders the scalars are mapped through the code page.
+pub fn PdfObj.string_with_encoder(s: str, e: Encoder) -> PdfObj fails { Error } {
+    if s.len() > LIMIT_MAX_STRING_LEN {
+        fail .StringOutOfRange
+    }
+    if !e.validate() {
+        fail .InvalidEncoder
+    }
+    let enc = e.clone()
+    if enc.encoder_type == .Uninitialized {
+        enc.ensure_initialized()?
+    }
+    let raw = std.bytes.of_str(s)
+    let encoded = enc.encode_pdf_string_text(s)
+    .StringEncoded(move raw, move encoded)
+}
+
+/// Byte-slice variant of `PdfObj.string_with_encoder` for non-UTF-8 single/double-byte encodings.
+pub fn PdfObj.string_from_bytes_with_encoder(b: [u8], e: Encoder) -> PdfObj fails { Error } {
+    if b.len() > LIMIT_MAX_STRING_LEN {
+        fail .StringOutOfRange
+    }
+    if !e.validate() {
+        fail .InvalidEncoder
+    }
+    let enc = e.clone()
+    if enc.encoder_type == .Uninitialized {
+        enc.ensure_initialized()?
+    }
+    let raw = b.to_vec()
+    let encoded = enc.encode_pdf_string(raw.view_of())
+    .StringEncoded(move raw, move encoded)
+}
+
 pub fn PdfObj.binary(b: [u8]) -> PdfObj fails { Error } {
     if b.len() > LIMIT_MAX_STRING_LEN {
         fail .BinaryLengthErr
@@ -133,7 +170,7 @@ pub fn PdfObj.obj_class(obj: view PdfObj) -> ObjClass {
         .Number(_) => .Number,
         .Real(_) => .Real,
         .Name(_) => .Name,
-        .String(_) => .String,
+        .String(_) | .StringEncoded(_, _) => .String,
         .Binary(_) => .Binary,
         .Direct(_) => .Direct,
         .Ref(_) => .Ref,
@@ -429,6 +466,11 @@ pub fn PdfObj.write(obj: PdfObj, mut out: MemStream) fails { Error } {
         .Real(v) => out.write_real(v),
         .Name(s) => out.write_escape_name(s),
         .String(b) => out.write_escape_text(b.view_of()),
+        .StringEncoded(_, encoded) => {
+            out.write_byte(0x3C) // '<'
+            out.write_binary(encoded.view_of())
+            out.write_byte(0x3E) // '>'
+        }
         .Binary(b) => {
             if b.is_empty() {
                 out.write_str("<>")
@@ -568,4 +610,39 @@ test "objects array insert, dict remove and validation errors" {
     assert long_res.is_err()
     let real_res = try PdfObj.real(LIMIT_MAX_REAL * 2.0)
     assert real_res.is_err()
+}
+
+test "objects encoded string serialization" {
+    let win = Encoder.new_basic(ENCODING_WIN_ANSI)?
+    // Euro sign (0x80 -> U+20AC) and 'A' (0x41 -> U+0041) in WinAnsiEncoding
+    let win_bytes: [u8; 2] = [0x80, 0x41]
+    let obj_win = PdfObj.string_from_bytes_with_encoder(win_bytes, win)?
+    assert obj_win.obj_class() == .String
+    let ms1 = MemStream.new()
+    obj_win.write(mut ms1)?
+    assert ms1.buf.to_str()? == "<FEFF20AC0041>"
+
+    let iso2 = Encoder.new_basic(ENCODING_ISO8859_2)?
+    let iso_bytes: [u8; 1] = [0xA1] // Aogonek U+0104
+    let obj_iso = PdfObj.string_from_bytes_with_encoder(iso_bytes, iso2)?
+    let ms2 = MemStream.new()
+    obj_iso.write(mut ms2)?
+    assert ms2.buf.to_str()? == "<FEFF0104>"
+
+    let utf8 = new_utf8_encoder()
+    let obj_utf = PdfObj.string_with_encoder("Caf\u{00E9}", utf8)?
+    let ms3 = MemStream.new()
+    obj_utf.write(mut ms3)?
+    assert ms3.buf.to_str()? == "<FEFF00430061006600E9>"
+
+    // Blood str input is UTF-8: a single-byte encoder maps the scalars to its code page.
+    let obj_win_text = PdfObj.string_with_encoder("Caf\u{00E9} \u{20AC}", win)?
+    let ms4 = MemStream.new()
+    obj_win_text.write(mut ms4)?
+    assert ms4.buf.to_str()? == "<FEFF00430061006600E9002020AC>"
+
+    let obj_iso_text = PdfObj.string_with_encoder("\u{0104}\u{0141}", iso2)?
+    let ms5 = MemStream.new()
+    obj_iso_text.write(mut ms5)?
+    assert ms5.buf.to_str()? == "<FEFF01040141>"
 }

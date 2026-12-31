@@ -4,7 +4,8 @@ namespace bpdf
 
 /// Snapshot of the PDF graphics state (`HPDF_GState_Rec`).
 /// Stored inside `GStateStack` without heap-chased pointers.
-/// Font handles belong to F3; `font_ref` stores the indirect `/Font` resource reference.
+/// `font_ref` stores the indirect `/Font` resource reference and `font_idx`
+/// indexes into `Page.page_fonts`.
 @derive(Show)
 pub struct GState {
     pub trans_matrix: TransMatrix,
@@ -32,6 +33,7 @@ pub struct GState {
     pub gray_stroke: f32,
 
     pub font_ref: Option<ObjRef>,
+    pub font_idx: Option<u64>,
     pub font_size: f32,
     pub writing_mode: WritingMode,
 
@@ -70,6 +72,7 @@ pub fn GState.default_state() -> GState {
         gray_stroke: 0.0,
 
         font_ref: .None,
+        font_idx: .None,
         font_size: 0.0,
         writing_mode: .Horizontal,
 

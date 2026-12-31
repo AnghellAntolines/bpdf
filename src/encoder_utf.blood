@@ -1,0 +1,154 @@
+namespace bpdf
+
+// UTF-8 CMap encoder ported from `src/hpdf_encoder_utf.c`.
+
+priv const UTF8_NOTDEF_RANGE: CidRange = CidRange { from: 0x0000, to: 0x001F, cid: 1 }
+priv const UTF8_SPACE_RANGE: CidRange = CidRange { from: 0x0000, to: 0xFFFF, cid: 0 }
+
+/// Creates an uninitialized `"UTF-8"` CMap encoder (for registration via `use_utf_encodings`).
+pub fn new_utf8_encoder() -> Encoder {
+    Encoder.new_cmap(ENCODING_UTF8, true)
+}
+
+/// Initializes an `Encoder` as a `"UTF-8"` CMap encoder (`UTF8_Init`).
+pub fn init_utf8_encoder(mut e: Encoder) fails { Error } {
+    e.init_cmap_attr()?
+    let cid_ranges: [CidRange; 2] = [
+        CidRange { from: 0x0000, to: 0xFFFF, cid: 0 },
+        CidRange { from: 0xFFFF, to: 0xFFFF, cid: 0 },
+    ]
+    e.add_cmap(cid_ranges)?
+    e.add_code_space_range(UTF8_SPACE_RANGE)?
+    e.add_notdef_range(UTF8_NOTDEF_RANGE)?
+    let taken = std.mem.replace(mut e.cmap, .None)
+    match move taken {
+        .Some(cm) => {
+            cm.registry = "Adobe"
+            cm.ordering = "Identity-H"
+            cm.supplement = 0
+            cm.writing_mode = .Horizontal
+            cm.uid_offset = -1
+            e.cmap = .Some(move cm)
+        }
+        .None => fail .InvalidEncoder,
+    }
+    e.encoder_type = .DoubleByte
+}
+
+/// Advances UTF-8 byte classification inside `state` (`UTF8_Encoder_ByteType_Func`).
+/// Stores decoded UTF-8 byte accumulator in `state` instead of mutating the `Encoder`.
+pub fn utf8_byte_type_step(text: [u8], mut state: ParseTextRec) -> ByteType {
+    if state.index == 0 {
+        state.utf8_current_byte = 0
+    }
+    if state.index >= state.len || state.index >= text.len() {
+        return .Unknown
+    }
+    let byte = text[state.index]
+    state.index += 1
+
+    if state.utf8_current_byte == 0 {
+        state.utf8_bytes[0] = byte
+        state.utf8_current_byte = 1
+
+        if (byte & 0x80) == 0 {
+            state.utf8_current_byte = 0
+            state.utf8_end_byte = 0
+            state.byte_type = .Single
+            return .Single
+        }
+
+        if (byte & 0xF8) == 0xF0 {
+            state.utf8_end_byte = 3
+        } else if (byte & 0xF0) == 0xE0 {
+            state.utf8_end_byte = 2
+        } else if (byte & 0xE0) == 0xC0 {
+            state.utf8_end_byte = 1
+        } else {
+            state.utf8_current_byte = 0
+        }
+    } else {
+        let idx = state.utf8_current_byte.to_u64()
+        if idx < 8 {
+            state.utf8_bytes[idx] = byte
+        }
+        if state.utf8_current_byte == state.utf8_end_byte {
+            state.utf8_current_byte = 0
+            state.byte_type = .Single
+            return .Single
+        }
+        state.utf8_current_byte += 1
+    }
+
+    state.byte_type = .Trail
+    .Trail
+}
+
+/// Decodes the UTF-8 byte sequence accumulated in `state` to UCS-2 (`UTF8_Encoder_ToUnicode_Func`).
+/// Code points outside the BMP (`> 0xFFFF`) map to ASCII space (`0x0020`).
+pub fn utf8_state_to_unicode(state: ParseTextRec) -> u16 {
+    let b0 = state.utf8_bytes[0].to_u32()
+    let b1 = state.utf8_bytes[1].to_u32()
+    let b2 = state.utf8_bytes[2].to_u32()
+    let b3 = state.utf8_bytes[3].to_u32()
+
+    let val: u32 = match state.utf8_end_byte {
+        3 => ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F),
+        2 => ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F),
+        1 => ((b0 & 0x1F) << 6) | (b1 & 0x3F),
+        0 => b0,
+        _ => 32,
+    }
+    if val > 65535 {
+        return 32
+    }
+    val.to_u16()
+}
+
+/// Encodes a UTF-8 byte slice to big-endian UTF-16 bytes (`UTF8_Encoder_EncodeText_Func`).
+pub fn utf8_encode_text(e: Encoder, text: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(text.len() * 2)
+    let state = e.set_parse_text(text.len())
+    for _i in 0..text.len() {
+        let btype = e.byte_type_step(text, mut state)
+        if btype != .Trail {
+            let u = utf8_state_to_unicode(state)
+            out.push_u16_be(u)
+        }
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+test "encoder_utf UTF-8 decoding, byte types and UTF-16BE encoding" {
+    let enc = new_utf8_encoder()
+    assert enc.get_type() == .Uninitialized
+    enc.ensure_initialized()?
+    assert enc.get_type() == .DoubleByte
+    assert enc.get_writing_mode() == .Horizontal
+
+    // "Aá€𝄞" -> 'A' (1B), 'á' U+00E1 (2B), '€' U+20AC (3B), '𝄞' U+1D11E (>FFFF -> 0x0020)
+    let txt = "A\u{00E1}\u{20AC}\u{1D11E}"
+    let raw = std.bytes.of_str(txt)
+    let b = raw.view_of()
+    assert b.len() == 10
+
+    assert enc.get_byte_type(b, 0) == .Single // 'A'
+    assert enc.get_byte_type(b, 1) == .Trail  // lead of 'á'
+    assert enc.get_byte_type(b, 2) == .Single // end of 'á'
+    assert enc.get_byte_type(b, 3) == .Trail  // byte 0 of '€'
+    assert enc.get_byte_type(b, 4) == .Trail  // byte 1 of '€'
+    assert enc.get_byte_type(b, 5) == .Single // byte 2 of '€'
+
+    let encoded = enc.encode_text(b)
+    // 4 scalars -> 8 bytes UTF-16BE: 00 41, 00 E1, 20 AC, 00 20
+    assert encoded.len() == 8
+    assert encoded[0] == 0x00 && encoded[1] == 0x41
+    assert encoded[2] == 0x00 && encoded[3] == 0xE1
+    assert encoded[4] == 0x20 && encoded[5] == 0xAC
+    assert encoded[6] == 0x00 && encoded[7] == 0x20
+
+    let pdf_str = enc.encode_pdf_string(b)
+    assert pdf_str.len() == 10
+    assert pdf_str[0] == 0xFE && pdf_str[1] == 0xFF
+    assert pdf_str[6] == 0x20 && pdf_str[7] == 0xAC
+}

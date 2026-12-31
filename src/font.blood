@@ -1,0 +1,275 @@
+namespace bpdf
+
+// Font instance abstraction and metric queries ported from
+// `src/hpdf_font.c` and `include/hpdf_font.h`.
+
+@derive(Copy, Eq, Show)
+pub enum FontType {
+    Type1,
+    TrueType,
+    Type3,
+    Type0Cid,
+    Type0Tt,
+    CidType0,
+    CidType2,
+    MmType1,
+}
+
+/// PDF font instance (`HPDF_Font_Rec`) combining a `FontDef`, an `Encoder`,
+/// cached single-byte widths, and its PDF indirect object reference.
+pub struct Font {
+    pub self_ref: ObjRef,
+    pub font_type: FontType,
+    pub writing_mode: WritingMode,
+    pub fontdef: FontDef,
+    pub encoder: Encoder,
+    pub widths: Vec<i16>,
+    pub used: Vec<u8>,
+    pub filter: u32,
+    pub dict: PdfDict,
+    pub descendant_ref: Option<ObjRef>,
+    pub map_stream_ref: Option<ObjRef>,
+    pub cmap_stream_ref: Option<ObjRef>,
+    pub valid: bool,
+}
+
+/// Validates a `Font` handle (`HPDF_Font_Validate`).
+pub fn Font.validate(f: Font) -> bool {
+    f.valid && f.fontdef.validate() && f.encoder.validate()
+}
+
+/// Returns the PostScript/base font name (`HPDF_Font_GetFontName`).
+pub fn Font.get_font_name(f: Font) -> str {
+    if !f.validate() {
+        return ""
+    }
+    f.fontdef.base_font.clone()
+}
+
+/// Returns the encoder name (`HPDF_Font_GetEncodingName`).
+pub fn Font.get_encoding_name(f: Font) -> str {
+    if !f.validate() {
+        return ""
+    }
+    f.encoder.name.clone()
+}
+
+/// Returns the width in 1000-unit em space for Unicode `code` (`HPDF_Font_GetUnicodeWidth`).
+pub fn Font.get_unicode_width(f: Font, code: u16) -> i32 {
+    if !f.validate() {
+        return 0
+    }
+    match f.fontdef.def_type {
+        .Type1 => f.fontdef.type1_get_width(code).to_i32(),
+        .TrueType => f.fontdef.tt_get_char_width_pure(code).to_i32(),
+        .Cid => {
+            if f.encoder.cmap is .Some(cm) {
+                for i in 0..cm.unicode_map.len() {
+                    if cm.unicode_map[i] == code && i < cm.cid_map.len() {
+                        return f.fontdef.cid_get_width(cm.cid_map[i]).to_i32()
+                    }
+                }
+            }
+            0
+        }
+        .Uninitialized => 0,
+    }
+}
+
+/// Returns the font bounding box (`HPDF_Font_GetBBox`).
+pub fn Font.get_bbox(f: Font) -> Rect {
+    if f.validate() {
+        return f.fontdef.font_bbox
+    }
+    Rect.new(0.0, 0.0, 0.0, 0.0)
+}
+
+/// Returns font ascent (`HPDF_Font_GetAscent`).
+pub fn Font.get_ascent(f: Font) -> i32 {
+    if f.validate() {
+        return f.fontdef.ascent.to_i32()
+    }
+    0
+}
+
+/// Returns font descent (`HPDF_Font_GetDescent`).
+pub fn Font.get_descent(f: Font) -> i32 {
+    if f.validate() {
+        return f.fontdef.descent.to_i32()
+    }
+    0
+}
+
+/// Returns font x-height (`HPDF_Font_GetXHeight`).
+pub fn Font.get_x_height(f: Font) -> u32 {
+    if f.validate() {
+        return f.fontdef.x_height.to_u32()
+    }
+    0
+}
+
+/// Returns font cap-height (`HPDF_Font_GetCapHeight`).
+pub fn Font.get_cap_height(f: Font) -> u32 {
+    if f.validate() {
+        return f.fontdef.cap_height.to_u32()
+    }
+    0
+}
+
+/// Computes `TextWidth` metrics for `text` (`HPDF_Font_TextWidth`).
+pub fn Font.text_width(f: Font, text: [u8]) -> TextWidth fails { Error } {
+    if !f.validate() {
+        return TextWidth { numchars: 0, numwords: 0, width: 0, numspace: 0 }
+    }
+    if text.len() > LIMIT_MAX_STRING_LEN {
+        fail .StringOutOfRange
+    }
+    match f.font_type {
+        .Type1 => type1_font_text_width(f, text)?,
+        .TrueType => tt_font_text_width(f, text)?,
+        .Type0Cid | .Type0Tt => type0_font_text_width(f, text),
+        _ => fail .InvalidObject,
+    }
+}
+
+/// Measures how many bytes of `text` fit within `width` (`HPDF_Font_MeasureText`),
+/// returning `(byte_len, real_width)`.
+pub fn Font.measure_text(
+    f: Font,
+    text: [u8],
+    width: f32,
+    font_size: f32,
+    char_space: f32,
+    word_space: f32,
+    wordwrap: bool
+) -> (u64, f32) fails { Error } {
+    if !f.validate() {
+        return (0, 0.0)
+    }
+    if text.len() > LIMIT_MAX_STRING_LEN {
+        fail .StringOutOfRange
+    }
+    match f.font_type {
+        .Type1 => type1_font_measure_text(f, text, width, font_size, char_space, word_space, wordwrap),
+        .TrueType => tt_font_measure_text(f, text, width, font_size, char_space, word_space, wordwrap),
+        .Type0Cid | .Type0Tt => type0_font_measure_text(f, text, width, font_size, char_space, word_space, wordwrap),
+        _ => fail .InvalidObject,
+    }
+}
+
+/// Returns a lightweight copy of `f` without raw binary font streams (`font_data` / `tt.stream`).
+pub fn Font.clone_lightweight(f: Font) -> Font {
+    Font {
+        self_ref: f.self_ref,
+        font_type: f.font_type,
+        writing_mode: f.writing_mode,
+        fontdef: f.fontdef.clone_lightweight(),
+        encoder: f.encoder.clone(),
+        widths: f.widths.clone(),
+        used: f.used.clone(),
+        filter: f.filter,
+        dict: f.dict.clone(),
+        descendant_ref: f.descendant_ref,
+        map_stream_ref: f.map_stream_ref,
+        cmap_stream_ref: f.cmap_stream_ref,
+        valid: f.valid,
+    }
+}
+
+/// Creates a PDF `/FontDescriptor` dictionary and optional embedded font stream in `xref`,
+/// caching `fontdef.descriptor_ref` so multiple encodings share one descriptor.
+pub fn ensure_font_descriptor(
+    mut fontdef: FontDef,
+    filter: u32,
+    mut xref: Xref
+) -> ObjRef fails { Error } {
+    if fontdef.descriptor_ref is .Some(dref) {
+        return dref
+    }
+    let dref = xref.reserve()?
+    let desc = PdfDict.new()
+    desc.add_name("Type", "FontDescriptor")?
+    desc.add_number("Ascent", fontdef.ascent.to_i32())?
+    desc.add_number("Descent", fontdef.descent.to_i32())?
+    desc.add_number("Flags", fontdef.flags.to_i32())?
+    let bbox_arr = PdfArray.from_box(fontdef.font_bbox)?
+    desc.add("FontBBox", .Array(move bbox_arr))?
+    desc.add_number("ItalicAngle", fontdef.italic_angle.to_i32())?
+    desc.add_number("StemV", fontdef.stemv.to_i32())?
+    desc.add_number("XHeight", fontdef.x_height.to_i32())?
+
+    match fontdef.def_type {
+        .Type1 => {
+            desc.add_name("FontName", fontdef.base_font)?
+            if fontdef.type1 is .Some(t1) {
+                if t1.char_set is .Some(cs) {
+                    desc.add_name("CharSet", cs)?
+                }
+                if t1.font_data is .Some(fdata) {
+                    let fref = xref.reserve()?
+                    let fdict = PdfDict.new_stream()
+                    fdict.filter = filter
+                    fdict.stream = .Some(MemStream.from_bytes(fdata.view_of()))
+                    fdict.add_number("Length1", t1.length1.to_i32())?
+                    fdict.add_number("Length2", t1.length2.to_i32())?
+                    fdict.add_number("Length3", t1.length3.to_i32())?
+                    xref.set_obj(fref, .Dict(move fdict))?
+                    desc.add_ref("FontFile", fref.id, fref.gen)?
+                }
+            }
+        }
+        .TrueType => {
+            desc.add_number("CapHeight", fontdef.cap_height.to_i32())?
+            let font_name = if fontdef.tt is .Some(tt) {
+                if !tt.base_font.is_empty() { tt.base_font.clone() } else { fontdef.base_font.clone() }
+            } else {
+                fontdef.base_font.clone()
+            }
+            desc.add_name("FontName", font_name)?
+            let char_set_opt: Option<str> = if fontdef.tt is .Some(tt2) { tt2.char_set.clone() } else { .None }
+            if char_set_opt is .Some(cs) {
+                desc.add_name("CharSet", cs)?
+            }
+            let is_embed = if fontdef.tt is .Some(tt3) { tt3.embedding } else { false }
+            if is_embed {
+                let fref = xref.reserve()?
+                let fstream = MemStream.new()
+                fontdef.tt_save_font_data(mut fstream)?
+                let len1 = if fontdef.tt is .Some(tt4) { tt4.length1 } else { 0 }
+                let fdict = PdfDict.new_stream()
+                fdict.filter = filter
+                fdict.stream = .Some(move fstream)
+                fdict.add_number("Length1", len1.to_i32())?
+                fdict.add_number("Length2", 0)?
+                fdict.add_number("Length3", 0)?
+                xref.set_obj(fref, .Dict(move fdict))?
+                desc.add_ref("FontFile2", fref.id, fref.gen)?
+            }
+        }
+        .Cid => {
+            desc.add_number("CapHeight", fontdef.cap_height.to_i32())?
+            desc.add_number("MissingWidth", fontdef.missing_width.to_i32())?
+            desc.add_name("FontName", fontdef.base_font)?
+        }
+        .Uninitialized => fail .InvalidFontdefType,
+    }
+
+    xref.set_obj(dref, .Dict(move desc))?
+    fontdef.descriptor_ref = .Some(dref)
+    dref
+}
+
+test "font getters and validation" {
+    let fd = FontDef.new_base14(FONT_HELVETICA)?
+    let enc = Encoder.new_basic(ENCODING_WIN_ANSI)?
+    let f = Font.new_type1(ObjRef.new(10, 0), move fd, move enc)?
+    assert f.validate()
+    assert f.get_font_name() == "Helvetica"
+    assert f.get_encoding_name() == "WinAnsiEncoding"
+    assert f.get_ascent() == 718
+    assert f.get_descent() == -207
+    assert f.get_x_height() == 523
+    assert f.get_cap_height() == 718
+    assert f.get_unicode_width(0x0041) == 667
+    assert f.get_bbox().right == 1000.0
+}

@@ -1,0 +1,342 @@
+namespace bpdf
+
+// Type1 font definition (`.afm` + `.pfb`) ported from `src/hpdf_fontdef_type1.c`.
+
+/// Creates a blank Type1 `FontDef` (`HPDF_Type1FontDef_New`).
+pub fn FontDef.new_type1() -> FontDef {
+    FontDef {
+        sig_bytes: FONTDEF_SIG_BYTES,
+        base_font: "",
+        def_type: .Type1,
+        ascent: 0,
+        descent: 0,
+        flags: FONT_STD_CHARSET,
+        font_bbox: Rect.new(0.0, 0.0, 0.0, 0.0),
+        italic_angle: 0,
+        stemv: 0,
+        avg_width: 0,
+        max_width: 0,
+        missing_width: 0,
+        stemh: 0,
+        x_height: 0,
+        cap_height: 0,
+        descriptor_ref: .None,
+        valid: false,
+        type1: .Some(Type1FontDefAttr {
+            first_char: 0,
+            last_char: 0,
+            widths: Vec.new(),
+            leading: 0,
+            char_set: .None,
+            encoding_scheme: "",
+            length1: 0,
+            length2: 0,
+            length3: 0,
+            is_base14font: false,
+            is_fixed_pitch: false,
+            font_data: .None,
+        }),
+        tt: .None,
+        cid: .None,
+    }
+}
+
+priv fn get_keyword_token(src: [u8], pos: u64) -> Option<(str, u64)> fails { Error } {
+    let n = src.len()
+    let i = pos
+    while i < n && is_white_space(src[i]) {
+        i += 1
+    }
+    if i >= n {
+        return .None
+    }
+    let start = i
+    while i < n && !is_white_space(src[i]) && (i - start) < LIMIT_MAX_NAME_LEN {
+        i += 1
+    }
+    let tok = std.text.from_utf8_slice(src[start..i]) catch {
+        Malformed { .. } => fail .InvalidAfmHeader
+    }
+    while i < n && is_white_space(src[i]) {
+        i += 1
+    }
+    .Some((tok, i))
+}
+
+priv fn slice_trimmed_str(src: [u8], pos: u64) -> str fails { Error } {
+    let n = src.len()
+    let start = pos
+    while start < n && is_white_space(src[start]) {
+        start += 1
+    }
+    let end = n
+    while end > start && is_white_space(src[end - 1]) {
+        end -= 1
+    }
+    std.text.from_utf8_slice(src[start..end]) catch {
+        Malformed { .. } => fail .InvalidAfmHeader
+    }
+}
+
+priv fn load_afm(mut fd: FontDef, mut stream: MemStream) fails { Error } {
+    let line0 = stream.read_ln() ?? fail .InvalidAfmHeader
+    let (kw0, _) = get_keyword_token(line0.view_of(), 0)? ?? fail .InvalidAfmHeader
+    if kw0 != "StartFontMetrics" {
+        fail .InvalidAfmHeader
+    }
+
+    let taken_t1 = std.mem.replace(mut fd.type1, .None)
+    let t1 = match move taken_t1 {
+        .Some(v) => v,
+        .None => fail .InvalidFontdefData,
+    }
+    errdefer {
+        fd.type1 = .Some(move t1)
+    }
+
+    let widths_count: u64 = 0
+    loop {
+        let line = stream.read_ln() ?? fail .StreamEof
+        let line_v = line.view_of()
+        let kw_res = get_keyword_token(line_v, 0)?
+        if kw_res is .None {
+            continue
+        }
+        let (kw, rest_pos) = kw_res ?? ("", 0)
+        let rest_slice = line_v[rest_pos..line_v.len()]
+
+        if kw == "FontName" {
+            fd.base_font = slice_trimmed_str(line_v, rest_pos)?
+        } else if kw == "Weight" {
+            if slice_trimmed_str(line_v, rest_pos)? == "Bold" {
+                fd.flags = fd.flags | FONT_FOURCE_BOLD
+            }
+        } else if kw == "IsFixedPitch" {
+            if slice_trimmed_str(line_v, rest_pos)? == "true" {
+                fd.flags = fd.flags | FONT_FIXED_WIDTH
+                t1.is_fixed_pitch = true
+            }
+        } else if kw == "ItalicAngle" {
+            fd.italic_angle = atoi(rest_slice).to_i16()
+            if fd.italic_angle != 0 {
+                fd.flags = fd.flags | FONT_ITALIC
+            }
+        } else if kw == "CharacterSet" {
+            let cs = slice_trimmed_str(line_v, rest_pos)?
+            if !cs.is_empty() {
+                t1.char_set = .Some(cs)
+            }
+        } else if kw == "FontBBox" {
+            let p = rest_pos
+            if get_keyword_token(line_v, p)? is .Some((b0, p1)) {
+                fd.font_bbox.left = atoi(std.bytes.of_str(b0).view_of()).to_f32()
+                p = p1
+            }
+            if get_keyword_token(line_v, p)? is .Some((b1, p2)) {
+                fd.font_bbox.bottom = atoi(std.bytes.of_str(b1).view_of()).to_f32()
+                p = p2
+            }
+            if get_keyword_token(line_v, p)? is .Some((b2, p3)) {
+                fd.font_bbox.right = atoi(std.bytes.of_str(b2).view_of()).to_f32()
+                p = p3
+            }
+            if get_keyword_token(line_v, p)? is .Some((b3, _)) {
+                fd.font_bbox.top = atoi(std.bytes.of_str(b3).view_of()).to_f32()
+            }
+        } else if kw == "EncodingScheme" {
+            t1.encoding_scheme = slice_trimmed_str(line_v, rest_pos)?
+        } else if kw == "CapHeight" {
+            let v = atoi(rest_slice)
+            fd.cap_height = if v < 0 { 0 } else { v.to_u16() }
+        } else if kw == "Ascender" {
+            fd.ascent = atoi(rest_slice).to_i16()
+        } else if kw == "Descender" {
+            fd.descent = atoi(rest_slice).to_i16()
+        } else if kw == "STDHW" {
+            let v = atoi(rest_slice)
+            fd.stemh = if v < 0 { 0 } else { v.to_u16() }
+        } else if kw == "STDHV" {
+            let v = atoi(rest_slice)
+            fd.stemv = if v < 0 { 0 } else { v.to_u16() }
+        } else if kw == "StartCharMetrics" {
+            let cnt = atoi(rest_slice)
+            if cnt < 0 || cnt.to_u64() > LIMIT_MAX_ARRAY {
+                fail .InvalidCharMetricsData
+            }
+            widths_count = cnt.to_u64()
+            break
+        }
+    }
+
+    let widths: Vec<CharData> = Vec.with_capacity(widths_count)
+    for _i in 0..widths_count {
+        let line = stream.read_ln() ?? fail .StreamEof
+        let lv = line.view_of()
+
+        let (ckw, p_after_c) = get_keyword_token(lv, 0)? ?? fail .InvalidCharMetricsData
+        if ckw == "CX" {
+            fail .InvalidCharMetricsData
+        }
+        if ckw != "C" {
+            fail .InvalidCharMetricsData
+        }
+        let (code_tok, _) = get_keyword_token(lv, p_after_c)? ?? fail .InvalidCharMetricsData
+        let char_cd = atoi(std.bytes.of_str(code_tok).view_of()).to_i16()
+
+        // WX Character width
+        let wx_pos = str_str(lv, std.bytes.of_str("WX ").view_of(), 0) ?? fail .InvalidWxData
+        let (wx_tok, _) = get_keyword_token(lv, wx_pos + 3)? ?? fail .InvalidWxData
+        if wx_tok.is_empty() {
+            fail .InvalidWxData
+        }
+        let char_width = atoi(std.bytes.of_str(wx_tok).view_of()).to_i16()
+
+        // N PostScript glyph name
+        let n_pos = str_str(lv, std.bytes.of_str("N ").view_of(), 0) ?? fail .InvalidNData
+        let (name_tok, _) = get_keyword_token(lv, n_pos + 2)? ?? fail .InvalidNData
+        let unicode = glyph_name_to_unicode(name_tok)
+
+        widths.push(CharData {
+            char_cd: char_cd,
+            unicode: unicode,
+            width: char_width,
+        })
+    }
+
+    t1.widths = move widths
+    fd.valid = true
+    fd.type1 = .Some(move t1)
+}
+
+priv fn load_type1_font_data(mut fd: FontDef, font_stream: MemStream) fails { Error } {
+    let raw = font_stream.view_of()
+    let eexec_needle = std.bytes.of_str("eexec")
+    let clear_needle = std.bytes.of_str("cleartomark")
+
+    let pos1 = str_str(raw, eexec_needle.view_of(), 0) ?? fail .UnsupportedType1Font
+    let len1 = pos1 + 6
+    let pos2 = str_str(raw, clear_needle.view_of(), 0) ?? fail .UnsupportedType1Font
+
+    let len2 = if pos2 >= len1 + 520 {
+        pos2 - 520 - len1
+    } else if pos2 > len1 {
+        pos2 - len1
+    } else {
+        fail .UnsupportedType1Font
+    }
+    if len1 == 0 || len2 == 0 || raw.len() < len1 + len2 {
+        fail .UnsupportedType1Font
+    }
+    let len3 = raw.len() - len1 - len2
+
+    let taken_t1 = std.mem.replace(mut fd.type1, .None)
+    match move taken_t1 {
+        .Some(t1) => {
+            t1.length1 = len1.to_u32()
+            t1.length2 = len2.to_u32()
+            t1.length3 = len3.to_u32()
+            t1.font_data = .Some(MemStream.from_bytes(raw))
+            fd.type1 = .Some(move t1)
+        }
+        .None => fail .InvalidFontdefData,
+    }
+}
+
+/// Loads a Type1 font definition from an AFM stream and optional PFB/PFA stream (`HPDF_Type1FontDef_Load`).
+pub fn FontDef.load_type1(mut afm: MemStream, font_data: Option<MemStream>) -> FontDef fails { Error } {
+    let fd = FontDef.new_type1()
+    afm.seek(0, .SeekSet)?
+    load_afm(mut fd, mut afm)?
+    if font_data is .Some(fdata) {
+        load_type1_font_data(mut fd, fdata)?
+    }
+    fd
+}
+
+/// Populates the width table of a Type1 `FontDef` (`HPDF_Type1FontDef_SetWidths`),
+/// stopping at sentinel `unicode == 0xFFFF`.
+pub fn FontDef.type1_set_widths(mut fd: FontDef, widths: [CharData]) fails { Error } {
+    let taken_t1 = std.mem.replace(mut fd.type1, .None)
+    match move taken_t1 {
+        .Some(t1) => {
+            let dst: Vec<CharData> = Vec.with_capacity(widths.len())
+            for i in 0..widths.len() {
+                if widths[i].unicode == 0xFFFF {
+                    break
+                }
+                let cd = widths[i]
+                if cd.unicode == 0x0020 {
+                    fd.missing_width = cd.width
+                }
+                dst.push(cd)
+            }
+            t1.widths = move dst
+            fd.type1 = .Some(move t1)
+        }
+        .None => fail .InvalidFontdefData,
+    }
+}
+
+/// Looks up the width of a Unicode character in a Type1 `FontDef` (`HPDF_Type1FontDef_GetWidth`).
+pub fn FontDef.type1_get_width(fd: FontDef, unicode: u16) -> i16 {
+    if fd.type1 is .Some(t1) {
+        for i in 0..t1.widths.len() {
+            if t1.widths[i].unicode == unicode {
+                return t1.widths[i].width
+            }
+        }
+    }
+    fd.missing_width
+}
+
+/// Looks up the width of a glyph by PostScript name (`HPDF_Type1FontDef_GetWidthByName`).
+pub fn FontDef.type1_get_width_by_name(fd: FontDef, glyph_name: str) -> i16 {
+    fd.type1_get_width(glyph_name_to_unicode(glyph_name))
+}
+
+test "fontdef_type1 AFM parsing, PFB lengths and error handling" {
+    let afm_txt = "StartFontMetrics 2.0\nFontName TestCustomType1\nWeight Bold\nIsFixedPitch true\nItalicAngle -12\nCharacterSet ExtendedRoman\nFontBBox -50 -200 900 850\nEncodingScheme AdobeStandardEncoding\nCapHeight 700\nAscender 720\nDescender -180\nSTDHW 60\nSTDHV 85\nStartCharMetrics 3\nC 32 ; WX 250 ; N space ; B 0 0 0 0 ;\nC 65 ; WX 667 ; N A ; B 10 0 650 700 ;\nC 66 ; WX 611 ; N B ; B 20 0 580 700 ;\nEndCharMetrics\n"
+    let afm = MemStream.from_bytes(std.bytes.of_str(afm_txt).view_of())
+
+    let pfb = MemStream.new()
+    pfb.write_str("%!PS-AdobeFont-1.0\ncurrentfile eexec\n")
+    for _i in 0..20 {
+        pfb.write_byte(0xAA)
+    }
+    for _i in 0..520 {
+        pfb.write_byte(0x30)
+    }
+    pfb.write_str("cleartomark\n")
+
+    let fd = FontDef.load_type1(mut afm, .Some(pfb))?
+    assert fd.validate()
+    assert fd.base_font == "TestCustomType1"
+    assert (fd.flags & FONT_FOURCE_BOLD) != 0
+    assert (fd.flags & FONT_FIXED_WIDTH) != 0
+    assert (fd.flags & FONT_ITALIC) != 0
+    assert fd.ascent == 720
+    assert fd.descent == -180
+    assert fd.cap_height == 700
+    assert fd.stemv == 85
+    assert fd.type1_get_width(0x0041) == 667
+    assert fd.type1_get_width_by_name("B") == 611
+    if fd.type1 is .Some(t1) {
+        assert t1.length1 > 0 && t1.length2 == 20 && t1.length3 == 532
+        assert t1.font_data.is_some()
+    } else {
+        assert false
+    }
+
+    // Error cases
+    let bad_hdr = MemStream.from_bytes(std.bytes.of_str("NotAFM\n").view_of())
+    assert (try FontDef.load_type1(mut bad_hdr, .None)).err() == .Some(.InvalidAfmHeader)
+
+    let bad_cx = MemStream.from_bytes(std.bytes.of_str("StartFontMetrics 2.0\nStartCharMetrics 1\nCX 0 ; WX 500 ; N A ;\n").view_of())
+    assert (try FontDef.load_type1(mut bad_cx, .None)).err() == .Some(.InvalidCharMetricsData)
+
+    let bad_wx = MemStream.from_bytes(std.bytes.of_str("StartFontMetrics 2.0\nStartCharMetrics 1\nC 65 ; N A ;\n").view_of())
+    assert (try FontDef.load_type1(mut bad_wx, .None)).err() == .Some(.InvalidWxData)
+
+    let bad_n = MemStream.from_bytes(std.bytes.of_str("StartFontMetrics 2.0\nStartCharMetrics 1\nC 65 ; WX 500 ;\n").view_of())
+    assert (try FontDef.load_type1(mut bad_n, .None)).err() == .Some(.InvalidNData)
+}

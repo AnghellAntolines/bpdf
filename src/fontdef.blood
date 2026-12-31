@@ -1,0 +1,346 @@
+namespace bpdf
+
+// Base font definition structures and lifecycle ported from
+// `src/hpdf_fontdef.c` and `include/hpdf_fontdef.h`.
+
+pub const FONTDEF_SIG_BYTES: u32 = 0x464F4E54
+
+// PDF FontDescriptor flags (`include/hpdf_fontdef.h`)
+pub const FONT_FIXED_WIDTH: u32 = 1
+pub const FONT_SERIF: u32 = 2
+pub const FONT_SYMBOLIC: u32 = 4
+pub const FONT_SCRIPT: u32 = 8
+pub const FONT_STD_CHARSET: u32 = 32
+pub const FONT_ITALIC: u32 = 64
+pub const FONT_ALL_CAP: u32 = 65536
+pub const FONT_SMALL_CAP: u32 = 131072
+pub const FONT_FOURCE_BOLD: u32 = 262144
+
+pub const CID_W_TYPE_FROM_TO: u32 = 0
+pub const CID_W_TYPE_FROM_ARRAY: u32 = 1
+pub const TTF_FONT_TAG_LEN: u64 = 6
+
+@derive(Copy, Eq, Show)
+pub struct CharData {
+    pub char_cd: i16,
+    pub unicode: u16,
+    pub width: i16,
+}
+
+@derive(Copy, Eq, Show)
+pub enum FontDefType {
+    Type1,
+    TrueType,
+    Cid,
+    Uninitialized,
+}
+
+@derive(Copy, Eq, Show)
+pub struct CidWidth {
+    pub cid: u16,
+    pub width: i16,
+}
+
+pub struct Type1FontDefAttr {
+    pub first_char: u8,
+    pub last_char: u8,
+    pub widths: Vec<CharData>,
+    pub leading: i16,
+    pub char_set: Option<str>,
+    pub encoding_scheme: str,
+    pub length1: u32,
+    pub length2: u32,
+    pub length3: u32,
+    pub is_base14font: bool,
+    pub is_fixed_pitch: bool,
+    pub font_data: Option<MemStream>,
+}
+
+@derive(Copy, Eq, Show)
+pub struct TtfTable {
+    pub tag: [u8; 4],
+    pub check_sum: u32,
+    pub offset: u32,
+    pub length: u32,
+}
+
+pub struct TtfOffsetTbl {
+    pub sfnt_version: u32,
+    pub num_tables: u16,
+    pub search_range: u16,
+    pub entry_selector: u16,
+    pub range_shift: u16,
+    pub tables: Vec<TtfTable>,
+}
+
+pub struct TtfCmapRange {
+    pub format: u16,
+    pub length: u16,
+    pub language: u16,
+    pub seg_count_x2: u16,
+    pub search_range: u16,
+    pub entry_selector: u16,
+    pub range_shift: u16,
+    pub end_count: Vec<u16>,
+    pub reserved_pad: u16,
+    pub start_count: Vec<u16>,
+    pub id_delta: Vec<i16>,
+    pub id_range_offset: Vec<u16>,
+    pub glyph_id_array: Vec<u16>,
+}
+
+pub struct TtfGlyphOffsets {
+    pub base_offset: u32,
+    pub offsets: Vec<u32>,
+    pub flgs: Vec<u8>,
+}
+
+@derive(Copy, Eq, Show)
+pub struct TtfLongHorMetric {
+    pub advance_width: u16,
+    pub lsb: i16,
+}
+
+@derive(Copy, Eq, Show)
+pub struct TtfFontHeader {
+    pub version_number: [u8; 4],
+    pub font_revision: u32,
+    pub check_sum_adjustment: u32,
+    pub magic_number: u32,
+    pub flags: u16,
+    pub units_per_em: u16,
+    pub created: [u8; 8],
+    pub modified: [u8; 8],
+    pub x_min: i16,
+    pub y_min: i16,
+    pub x_max: i16,
+    pub y_max: i16,
+    pub mac_style: u16,
+    pub lowest_rec_ppem: u16,
+    pub font_direction_hint: i16,
+    pub index_to_loc_format: i16,
+    pub glyph_data_format: i16,
+}
+
+@derive(Copy, Eq, Show)
+pub struct TtfNameRecord {
+    pub platform_id: u16,
+    pub encoding_id: u16,
+    pub language_id: u16,
+    pub name_id: u16,
+    pub length: u16,
+    pub offset: u16,
+}
+
+pub struct TtfNamingTable {
+    pub format: u16,
+    pub count: u16,
+    pub string_offset: u16,
+    pub name_records: Vec<TtfNameRecord>,
+}
+
+pub struct TTFontDefAttr {
+    pub base_font: str,
+    pub first_char: u8,
+    pub last_char: u8,
+    pub char_set: Option<str>,
+    pub tag_name: [u8; 7],
+    pub tag_name2: [u8; 14],
+    pub header: TtfFontHeader,
+    pub glyph_tbl: TtfGlyphOffsets,
+    pub num_glyphs: u16,
+    pub name_tbl: TtfNamingTable,
+    pub h_metric: Vec<TtfLongHorMetric>,
+    pub num_h_metric: u16,
+    pub offset_tbl: TtfOffsetTbl,
+    pub cmap: TtfCmapRange,
+    pub fs_type: u16,
+    pub sfamilyclass: [u8; 2],
+    pub panose: [u8; 10],
+    pub code_page_range1: u32,
+    pub code_page_range2: u32,
+    pub length1: u32,
+    pub embedding: bool,
+    pub is_cidfont: bool,
+    pub stream: Option<MemStream>,
+}
+
+pub struct CIDFontDefAttr {
+    pub widths: Vec<CidWidth>,
+    pub dw: i16,
+    pub dw2: [i16; 2],
+}
+
+/// Unified font definition (`HPDF_FontDef_Rec`).
+pub struct FontDef {
+    pub sig_bytes: u32,
+    pub base_font: str,
+    pub def_type: FontDefType,
+    pub ascent: i16,
+    pub descent: i16,
+    pub flags: u32,
+    pub font_bbox: Rect,
+    pub italic_angle: i16,
+    pub stemv: u16,
+    pub avg_width: i16,
+    pub max_width: i16,
+    pub missing_width: i16,
+    pub stemh: u16,
+    pub x_height: u16,
+    pub cap_height: u16,
+    pub descriptor_ref: Option<ObjRef>,
+    pub valid: bool,
+    pub type1: Option<Type1FontDefAttr>,
+    pub tt: Option<TTFontDefAttr>,
+    pub cid: Option<CIDFontDefAttr>,
+}
+
+/// Validates a `FontDef` signature (`HPDF_FontDef_Validate`).
+pub fn FontDef.validate(fd: FontDef) -> bool {
+    fd.sig_bytes == FONTDEF_SIG_BYTES
+}
+
+/// Resets per-document cached descriptor and glyph usage marks (`HPDF_FontDef_Cleanup`).
+pub fn FontDef.cleanup(mut fd: FontDef) {
+    if !fd.validate() {
+        return
+    }
+    fd.descriptor_ref = .None
+    let taken_tt = std.mem.replace(mut fd.tt, .None)
+    match move taken_tt {
+        .Some(tt) => {
+            for i in 0..tt.glyph_tbl.flgs.len() {
+                tt.glyph_tbl.flgs[i] = 0
+            }
+            if !tt.glyph_tbl.flgs.is_empty() {
+                tt.glyph_tbl.flgs[0] = 1
+            }
+            fd.tt = .Some(move tt)
+        }
+        .None => {}
+    }
+}
+
+/// Clears internal buffers and invalidates `fd` (`HPDF_FontDef_Free`).
+pub fn FontDef.free(mut fd: FontDef) {
+    fd.descriptor_ref = .None
+    fd.valid = false
+    fd.sig_bytes = 0
+    fd.type1 = .None
+    fd.tt = .None
+    fd.cid = .None
+}
+
+/// Clones `fd` without raw embedded font streams (`font_data` / `tt.stream`),
+/// so `Page` font handles never duplicate binary font files on graphics state clones.
+pub fn FontDef.clone_lightweight(fd: FontDef) -> FontDef {
+    let type1_light: Option<Type1FontDefAttr> = match fd.type1 {
+        .Some(t1) => .Some(Type1FontDefAttr {
+            first_char: t1.first_char,
+            last_char: t1.last_char,
+            widths: t1.widths.clone(),
+            leading: t1.leading,
+            char_set: t1.char_set.clone(),
+            encoding_scheme: t1.encoding_scheme.clone(),
+            length1: t1.length1,
+            length2: t1.length2,
+            length3: t1.length3,
+            is_base14font: t1.is_base14font,
+            is_fixed_pitch: t1.is_fixed_pitch,
+            font_data: .None,
+        }),
+        .None => .None,
+    }
+    let tt_light: Option<TTFontDefAttr> = match fd.tt {
+        .Some(tt) => .Some(TTFontDefAttr {
+            base_font: tt.base_font.clone(),
+            first_char: tt.first_char,
+            last_char: tt.last_char,
+            char_set: tt.char_set.clone(),
+            tag_name: tt.tag_name,
+            tag_name2: tt.tag_name2,
+            header: tt.header,
+            glyph_tbl: TtfGlyphOffsets {
+                base_offset: tt.glyph_tbl.base_offset,
+                offsets: Vec.new(),
+                flgs: Vec.new(),
+            },
+            num_glyphs: tt.num_glyphs,
+            name_tbl: TtfNamingTable {
+                format: tt.name_tbl.format,
+                count: 0,
+                string_offset: 0,
+                name_records: Vec.new(),
+            },
+            h_metric: tt.h_metric.clone(),
+            num_h_metric: tt.num_h_metric,
+            offset_tbl: TtfOffsetTbl {
+                sfnt_version: tt.offset_tbl.sfnt_version,
+                num_tables: 0,
+                search_range: 0,
+                entry_selector: 0,
+                range_shift: 0,
+                tables: Vec.new(),
+            },
+            cmap: TtfCmapRange {
+                format: tt.cmap.format,
+                length: tt.cmap.length,
+                language: tt.cmap.language,
+                seg_count_x2: tt.cmap.seg_count_x2,
+                search_range: tt.cmap.search_range,
+                entry_selector: tt.cmap.entry_selector,
+                range_shift: tt.cmap.range_shift,
+                end_count: tt.cmap.end_count.clone(),
+                reserved_pad: tt.cmap.reserved_pad,
+                start_count: tt.cmap.start_count.clone(),
+                id_delta: tt.cmap.id_delta.clone(),
+                id_range_offset: tt.cmap.id_range_offset.clone(),
+                glyph_id_array: tt.cmap.glyph_id_array.clone(),
+            },
+            fs_type: tt.fs_type,
+            sfamilyclass: tt.sfamilyclass,
+            panose: tt.panose,
+            code_page_range1: tt.code_page_range1,
+            code_page_range2: tt.code_page_range2,
+            length1: tt.length1,
+            embedding: tt.embedding,
+            is_cidfont: tt.is_cidfont,
+            stream: .None,
+        }),
+        .None => .None,
+    }
+    FontDef {
+        sig_bytes: fd.sig_bytes,
+        base_font: fd.base_font.clone(),
+        def_type: fd.def_type,
+        ascent: fd.ascent,
+        descent: fd.descent,
+        flags: fd.flags,
+        font_bbox: fd.font_bbox,
+        italic_angle: fd.italic_angle,
+        stemv: fd.stemv,
+        avg_width: fd.avg_width,
+        max_width: fd.max_width,
+        missing_width: fd.missing_width,
+        stemh: fd.stemh,
+        x_height: fd.x_height,
+        cap_height: fd.cap_height,
+        descriptor_ref: fd.descriptor_ref,
+        valid: fd.valid,
+        type1: move type1_light,
+        tt: move tt_light,
+        cid: fd.cid.clone(),
+    }
+}
+
+test "fontdef base validation, cleanup and free" {
+    let fd = FontDef.new_type1()
+    assert fd.validate()
+    assert fd.def_type == .Type1
+    assert fd.flags == FONT_STD_CHARSET
+    fd.descriptor_ref = .Some(ObjRef.new(12, 0))
+    fd.cleanup()
+    assert fd.descriptor_ref.is_none()
+    fd.free()
+    assert !fd.validate()
+}

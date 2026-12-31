@@ -1,0 +1,110 @@
+namespace bpdf
+
+// CID font definition base ported from `src/hpdf_fontdef_cid.c`.
+
+/// Creates a new CID `FontDef` (`HPDF_CIDFontDef_New`), initially `.Uninitialized`.
+pub fn FontDef.new_cid(name: str) -> FontDef {
+    FontDef {
+        sig_bytes: FONTDEF_SIG_BYTES,
+        base_font: name.clone(),
+        def_type: .Uninitialized,
+        ascent: 0,
+        descent: 0,
+        flags: 0,
+        font_bbox: Rect.new(0.0, 0.0, 0.0, 0.0),
+        italic_angle: 0,
+        stemv: 0,
+        avg_width: 0,
+        max_width: 0,
+        missing_width: 500,
+        stemh: 0,
+        x_height: 0,
+        cap_height: 0,
+        descriptor_ref: .None,
+        valid: false,
+        type1: .None,
+        tt: .None,
+        cid: .Some(CIDFontDefAttr {
+            widths: Vec.with_capacity(DEF_CHAR_WIDTHS_NUM),
+            dw: 1000,
+            dw2: [880, -1000],
+        }),
+    }
+}
+
+/// Appends CID width entries (`HPDF_CIDFontDef_AddWidth`, stops at `cid == 0xFFFF`).
+pub fn FontDef.cid_add_widths(mut fd: FontDef, widths: [CidWidth]) fails { Error } {
+    let taken = std.mem.replace(mut fd.cid, .None)
+    match move taken {
+        .Some(c) => {
+            for i in 0..widths.len() {
+                if widths[i].cid == 0xFFFF {
+                    break
+                }
+                c.widths.push(widths[i])
+            }
+            fd.cid = .Some(move c)
+        }
+        .None => fail .InvalidFontdefData,
+    }
+}
+
+/// Looks up the advance width of `cid`, returning `DW` (`1000` by default) if absent.
+pub fn FontDef.cid_get_width(fd: FontDef, cid: u16) -> i16 {
+    if fd.cid is .Some(c) {
+        for i in 0..c.widths.len() {
+            if c.widths[i].cid == cid {
+                return c.widths[i].width
+            }
+        }
+        return c.dw
+    }
+    0
+}
+
+/// Style flags for CID font synthetic bold/italic styling.
+@derive(Copy, Eq, Show)
+pub struct CidFontStyle {
+    pub bold: bool,
+    pub italic: bool,
+}
+
+/// Applies synthetic bold/italic flags to a CID font definition (`HPDF_CIDFontDef_ChangeStyle`).
+pub fn FontDef.cid_change_style(mut fd: FontDef, style: CidFontStyle) fails { Error } {
+    if !fd.validate() || fd.cid.is_none() {
+        fail .InvalidFontdefData
+    }
+    if style.bold {
+        fd.stemv = fd.stemv * 2
+        fd.flags = fd.flags | FONT_FOURCE_BOLD
+    }
+    if style.italic {
+        fd.italic_angle -= 11
+        fd.flags = fd.flags | FONT_ITALIC
+    }
+}
+
+test "fontdef_cid widths lookup and style flags" {
+    let fd = FontDef.new_cid("TestCID")
+    assert fd.validate()
+    assert fd.def_type == .Uninitialized
+    assert fd.missing_width == 500
+    assert fd.cid_get_width(42) == 1000
+
+    let ws: [CidWidth; 3] = [
+        CidWidth { cid: 1, width: 500 },
+        CidWidth { cid: 42, width: 750 },
+        CidWidth { cid: 0xFFFF, width: 0 },
+    ]
+    fd.cid_add_widths(ws)?
+    assert fd.cid_get_width(1) == 500
+    assert fd.cid_get_width(42) == 750
+    assert fd.cid_get_width(99) == 1000
+
+    fd.stemv = 80
+    fd.cid_change_style(CidFontStyle { bold: true, italic: true })?
+    assert fd.stemv == 160
+    assert (fd.flags & FONT_FOURCE_BOLD) != 0
+    assert (fd.flags & FONT_ITALIC) != 0
+    assert fd.italic_angle == -11
+}

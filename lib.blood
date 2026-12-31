@@ -3,16 +3,15 @@ namespace bpdf
 // Public API and version constants ported from `include/hpdf_version.h` and `include/hpdf.h`.
 //
 // All core types (`Document`, `Page`, `PagesTree`, `Catalog`, `Info`, `GState`,
-// `GStateStack`, `ExtGState`, `PdfDict`, `PdfArray`, `PdfObj`, `ObjRef`, `Xref`,
-// `MemStream`, `Error`, `Rect`, `Point`, `RgbColor`, `CmykColor`, `Date`, etc.)
-// live in `namespace bpdf` and are directly exported from the `bpdf` package.
+// `GStateStack`, `ExtGState`, `Font`, `FontDef`, `Encoder`, `PdfDict`, `PdfArray`,
+// `PdfObj`, `ObjRef`, `Xref`, `MemStream`, `Error`, `Rect`, `Point`, `RgbColor`,
+// `CmykColor`, `Date`, etc.) live in `namespace bpdf` and are directly exported.
 //
-// Scope boundary (strictly F1 + F2):
-// - F3 (Fonts, Encoders, `TextWidth`, `MeasureText`, `TextOut`, `TextRect`) -> deferred.
+// Scope boundary (strictly F1 + F2 + F3):
 // - F4 (Images: PNG, JPEG, raw, CCITT, `Image` XObjects) -> deferred.
 // - F5 (Annotations, Destinations, Outlines, PageLabels, NameDict, Shading,
 //       Encryption, PDF/A, U3D) -> deferred.
-// - F6 (CJK fonts/encodings) -> deferred.
+// - F6 (CJK pre-built font/encoding tables) -> deferred.
 
 // --- Version constants (`include/hpdf_version.h`) ---
 
@@ -460,6 +459,246 @@ pub fn page_show_text_next_line_ex_raw(
 
 pub fn page_text_out_raw(mut page: Page, xpos: f32, ypos: f32, text: str) fails { Error } {
     page.text_out_raw(xpos, ypos, text)?
+}
+
+// --- F3 Public API: Fonts, Encoders, Metric Text Operators (`include/hpdf.h`) ---
+
+/// Obtains (or creates and caches) a document `Font` handle (`HPDF_GetFont`).
+pub fn get_font(mut doc: Document, font_name: str, encoding_name: Option<str>) -> Font fails { Error } {
+    doc.get_font(font_name, encoding_name)?
+}
+
+/// Obtains a `FontDef` by name (`HPDF_GetFontDef`).
+pub fn get_font_def(mut doc: Document, font_name: str) -> FontDef fails { Error } {
+    doc.get_font_def(font_name)?
+}
+
+/// Obtains (or instantiates) a document `Encoder` by name (`HPDF_GetEncoder`).
+pub fn get_encoder(mut doc: Document, encoding_name: str) -> Encoder fails { Error } {
+    doc.get_encoder(encoding_name)?
+}
+
+/// Returns the document's active metadata `Encoder`, if any (`HPDF_GetCurrentEncoder`).
+pub fn get_current_encoder(doc: Document) -> Option<Encoder> {
+    doc.get_current_encoder()
+}
+
+/// Sets the active metadata `Encoder` (`HPDF_SetCurrentEncoder`).
+pub fn set_current_encoder(mut doc: Document, encoding_name: str) fails { Error } {
+    doc.set_current_encoder(encoding_name)?
+}
+
+/// Enables the `"UTF-8"` CMap encoder on `doc` (`HPDF_UseUTFEncodings`).
+pub fn use_utf_encodings(mut doc: Document) fails { Error } {
+    doc.use_utf_encodings()?
+}
+
+/// Loads a Type1 font from `.afm` and optional `.pfb` files (`HPDF_LoadType1FontFromFile`).
+pub fn load_type1_font_from_file(
+    mut doc: Document,
+    afm_file_name: str,
+    data_file_name: Option<str>
+) -> str needs { std.sys.Fs } fails { Error } {
+    doc.load_type1_font_from_file(afm_file_name, data_file_name)?
+}
+
+/// Loads a TrueType font `.ttf` from disk (`HPDF_LoadTTFontFromFile`).
+pub fn load_ttfont_from_file(
+    mut doc: Document,
+    file_name: str,
+    embedding: bool
+) -> str needs { std.sys.Fs } fails { Error } {
+    doc.load_ttfont_from_file(file_name, embedding)?
+}
+
+/// Loads a TrueType font from a `.ttc` collection at `index` (`HPDF_LoadTTFontFromFile2`).
+pub fn load_ttfont_from_file2(
+    mut doc: Document,
+    file_name: str,
+    index: u32,
+    embedding: bool
+) -> str needs { std.sys.Fs } fails { Error } {
+    doc.load_ttfont_from_file2(file_name, index, embedding)?
+}
+
+/// Loads a TrueType font from memory (`HPDF_LoadTTFontFromMemory`).
+pub fn load_ttfont_from_memory(
+    mut doc: Document,
+    buffer: [u8],
+    embedding: bool
+) -> str fails { Error } {
+    doc.load_ttfont_from_memory(buffer, embedding)?
+}
+
+/// Loads a standalone `FontDef` from a TrueType file (`HPDF_GetTTFontDefFromFile`).
+pub fn get_ttfont_def_from_file(
+    doc: Document,
+    file_name: str,
+    embedding: bool
+) -> FontDef needs { std.sys.Fs } fails { Error } {
+    doc.get_ttfont_def_from_file(file_name, embedding)?
+}
+
+pub fn font_validate(font: Font) -> bool {
+    font.validate()
+}
+
+pub fn font_get_font_name(font: Font) -> str {
+    font.get_font_name()
+}
+
+pub fn font_get_encoding_name(font: Font) -> str {
+    font.get_encoding_name()
+}
+
+pub fn font_get_unicode_width(font: Font, code: u16) -> i32 {
+    font.get_unicode_width(code)
+}
+
+pub fn font_get_bbox(font: Font) -> Rect {
+    font.get_bbox()
+}
+
+pub fn font_get_ascent(font: Font) -> i32 {
+    font.get_ascent()
+}
+
+pub fn font_get_descent(font: Font) -> i32 {
+    font.get_descent()
+}
+
+pub fn font_get_x_height(font: Font) -> u32 {
+    font.get_x_height()
+}
+
+pub fn font_get_cap_height(font: Font) -> u32 {
+    font.get_cap_height()
+}
+
+pub fn font_text_width(font: Font, text: [u8]) -> TextWidth fails { Error } {
+    font.text_width(text)?
+}
+
+pub fn font_measure_text(
+    font: Font,
+    text: [u8],
+    width: f32,
+    font_size: f32,
+    char_space: f32,
+    word_space: f32,
+    wordwrap: bool
+) -> (u64, f32) fails { Error } {
+    font.measure_text(text, width, font_size, char_space, word_space, wordwrap)?
+}
+
+pub fn encoder_get_type(encoder: Encoder) -> EncoderType {
+    encoder.get_type()
+}
+
+pub fn encoder_get_byte_type(encoder: Encoder, text: [u8], index: u64) -> ByteType {
+    encoder.get_byte_type(text, index)
+}
+
+pub fn encoder_get_unicode(encoder: Encoder, code: u16) -> u16 {
+    encoder.get_unicode(code)
+}
+
+pub fn encoder_get_writing_mode(encoder: Encoder) -> WritingMode {
+    encoder.get_writing_mode()
+}
+
+pub fn page_set_font_and_size(mut page: Page, font: Font, size: f32) fails { Error } {
+    page.set_font_and_size(font, size)?
+}
+
+pub fn page_get_current_font(page: Page) -> Option<Font> {
+    page.get_current_font()
+}
+
+pub fn page_text_width(page: Page, text: str) -> f32 fails { Error } {
+    page.text_width(text)?
+}
+
+pub fn page_text_width_bytes(page: Page, text: [u8]) -> f32 fails { Error } {
+    page.text_width_bytes(text)?
+}
+
+pub fn page_measure_text(page: Page, text: str, width: f32, wordwrap: bool) -> (u64, f32) fails { Error } {
+    page.measure_text(text, width, wordwrap)?
+}
+
+pub fn page_measure_text_bytes(page: Page, text: [u8], width: f32, wordwrap: bool) -> (u64, f32) fails { Error } {
+    page.measure_text_bytes(text, width, wordwrap)?
+}
+
+pub fn page_show_text(mut page: Page, text: str) fails { Error } {
+    page.show_text(text)?
+}
+
+pub fn page_show_text_bytes(mut page: Page, text: [u8]) fails { Error } {
+    page.show_text_bytes(text)?
+}
+
+pub fn page_show_text_array(mut page: Page, items: [TextArrayItem]) fails { Error } {
+    page.show_text_array(items)?
+}
+
+pub fn page_show_text_next_line(mut page: Page, text: str) fails { Error } {
+    page.show_text_next_line(text)?
+}
+
+pub fn page_show_text_next_line_bytes(mut page: Page, text: [u8]) fails { Error } {
+    page.show_text_next_line_bytes(text)?
+}
+
+pub fn page_show_text_next_line_ex(
+    mut page: Page,
+    word_space: f32,
+    char_space: f32,
+    text: str
+) fails { Error } {
+    page.show_text_next_line_ex(word_space, char_space, text)?
+}
+
+pub fn page_show_text_next_line_ex_bytes(
+    mut page: Page,
+    word_space: f32,
+    char_space: f32,
+    text: [u8]
+) fails { Error } {
+    page.show_text_next_line_ex_bytes(word_space, char_space, text)?
+}
+
+pub fn page_text_out(mut page: Page, xpos: f32, ypos: f32, text: str) fails { Error } {
+    page.text_out(xpos, ypos, text)?
+}
+
+pub fn page_text_out_bytes(mut page: Page, xpos: f32, ypos: f32, text: [u8]) fails { Error } {
+    page.text_out_bytes(xpos, ypos, text)?
+}
+
+pub fn page_text_rect(
+    mut page: Page,
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+    text: str,
+    align: TextAlignment
+) -> u64 fails { Error } {
+    page.text_rect(left, top, right, bottom, text, align)?
+}
+
+pub fn page_text_rect_bytes(
+    mut page: Page,
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+    text: [u8],
+    align: TextAlignment
+) -> u64 fails { Error } {
+    page.text_rect_bytes(left, top, right, bottom, text, align)?
 }
 
 // --- Additional F2 public API wrappers (`include/hpdf.h`) ---
@@ -991,6 +1230,200 @@ test "milestone 2 TempDir save_to_file and external pdfinfo/gs validation" {
             assert g2.stderr.is_empty()
             let g3 = std.sys.Process.run(std.sys.argv_command(["/usr/bin/gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=nullpage", doc_file.clone()]))?
             assert g3.stderr.is_empty()
+        }
+    }
+}
+
+priv fn build_milestone3_base14_pdf(compress: bool) -> Vec<u8> fails { Error } {
+    let mode = if compress { COMP_ALL } else { COMP_NONE }
+    let doc = new_document_with_compression(mode)?
+    use_utf_encodings(mut doc)?
+    set_current_encoder(mut doc, ENCODING_UTF8)?
+
+    set_info_attr(mut doc, .Title, "Cat\u{00E1}logo de Fuentes F3")?
+    set_info_attr(mut doc, .Author, "Equipo bpdf")?
+    set_info_attr(mut doc, .Subject, "Base14 WinAnsi Texto y Rect\u{00E1}ngulo")?
+
+    let f_helv_bold = get_font(mut doc, FONT_HELVETICA_BOLD, .Some(ENCODING_WIN_ANSI))?
+    let f_helv = get_font(mut doc, FONT_HELVETICA, .Some(ENCODING_WIN_ANSI))?
+    let f_times = get_font(mut doc, FONT_TIMES_ROMAN, .Some(ENCODING_WIN_ANSI))?
+    let f_courier = get_font(mut doc, FONT_COURIER, .Some(ENCODING_WIN_ANSI))?
+
+    // Page 1: Base14 fonts + WinAnsi accented characters + TextRect alignments
+    let p1 = add_page(mut doc)?
+    page_set_size(mut doc.pages_tree.pages[p1], .A4, .Portrait)?
+    page_begin_text(mut doc.pages_tree.pages[p1])?
+    page_set_font_and_size(mut doc.pages_tree.pages[p1], f_helv_bold.clone_lightweight(), 18.0)?
+    page_text_out(mut doc.pages_tree.pages[p1], 50.0, 780.0, "bpdf Milestone 3 Typography")?
+
+    page_set_font_and_size(mut doc.pages_tree.pages[p1], f_helv.clone_lightweight(), 12.0)?
+    // "Hola bpdf - Café y España" encoded in WinAnsi (0xE9 = eacute, 0xF1 = ntilde)
+    let win_accented: [u8; 25] = [
+        0x48, 0x6F, 0x6C, 0x61, 0x20, 0x62, 0x70, 0x64, 0x66, 0x20,
+        0x2D, 0x20, 0x43, 0x61, 0x66, 0xE9, 0x20, 0x79, 0x20, 0x45,
+        0x73, 0x70, 0x61, 0xF1, 0x61,
+    ]
+    page_text_out_bytes(mut doc.pages_tree.pages[p1], 50.0, 745.0, win_accented)?
+    page_set_text_leading(mut doc.pages_tree.pages[p1], 16.0)?
+    page_show_text_next_line(mut doc.pages_tree.pages[p1], "Second line via T*/quote")?
+
+    page_set_font_and_size(mut doc.pages_tree.pages[p1], f_times.clone_lightweight(), 12.0)?
+    page_text_out(mut doc.pages_tree.pages[p1], 50.0, 690.0, "Times Roman Sample")?
+
+    page_set_font_and_size(mut doc.pages_tree.pages[p1], f_courier, 11.0)?
+    page_text_out(mut doc.pages_tree.pages[p1], 50.0, 665.0, "Courier Monospace")?
+
+    page_set_font_and_size(mut doc.pages_tree.pages[p1], f_helv, 11.0)?
+    let _n = page_text_rect(
+        mut doc.pages_tree.pages[p1],
+        50.0, 620.0, 320.0, 520.0,
+        "Wrapped paragraph inside TextRect validating line measurement and font widths.",
+        .Justify,
+    )?
+    page_end_text(mut doc.pages_tree.pages[p1])?
+
+    // Page 2: Additional Base14 family coverage + alignment check
+    let p2 = add_page(mut doc)?
+    page_set_size(mut doc.pages_tree.pages[p2], .Letter, .Portrait)?
+    page_begin_text(mut doc.pages_tree.pages[p2])?
+    page_set_font_and_size(mut doc.pages_tree.pages[p2], f_helv_bold, 14.0)?
+    let _c = page_text_rect(
+        mut doc.pages_tree.pages[p2],
+        72.0, 740.0, 540.0, 680.0,
+        "Centered Page Two Header",
+        .Center,
+    )?
+    page_end_text(mut doc.pages_tree.pages[p2])?
+
+    get_contents(mut doc)?
+}
+
+test "public API F3 font metrics, encoders, and milestone 3 structural PDF" {
+    let doc = new_document()?
+    use_utf_encodings(mut doc)?
+    let enc_win = get_encoder(mut doc, ENCODING_WIN_ANSI)?
+    assert encoder_get_type(enc_win) == .SingleByte
+    assert encoder_get_writing_mode(enc_win) == .Horizontal
+    assert encoder_get_unicode(enc_win, 0x80) == 0x20AC
+    assert encoder_get_byte_type(enc_win, std.bytes.of_str("A").view_of(), 0) == .Single
+
+    let f = get_font(mut doc, FONT_HELVETICA, .Some(ENCODING_WIN_ANSI))?
+    assert font_validate(f)
+    assert font_get_font_name(f) == "Helvetica"
+    assert font_get_encoding_name(f) == "WinAnsiEncoding"
+    assert font_get_ascent(f) == 718
+    assert font_get_descent(f) == -207
+    assert font_get_x_height(f) == 523
+    assert font_get_cap_height(f) == 718
+    assert font_get_unicode_width(f, 0x0041) == 667
+    assert font_get_bbox(f).top == 931.0
+
+    let tw = font_text_width(f, std.bytes.of_str("Hello world").view_of())?
+    assert tw.numchars == 11 && tw.numwords == 2 && tw.numspace == 1 && tw.width > 0
+    let m = font_measure_text(f, std.bytes.of_str("Hello world").view_of(), 45.0, 12.0, 0.0, 0.0, true)?
+    assert m.0 == 6
+
+    let p = add_page(mut doc)?
+    page_set_font_and_size(mut doc.pages_tree.pages[p], f, 12.0)?
+    assert page_get_current_font(doc.pages_tree.pages[p]).is_some()
+    assert page_text_width(doc.pages_tree.pages[p], "Hi")? > 11.0
+    assert page_measure_text(doc.pages_tree.pages[p], "Hello world", 45.0, true)?.0 == 6
+    close_document(mut doc)
+
+    let pdf_raw = build_milestone3_base14_pdf(false)?
+    let vr = pdf_raw.view_of()
+    assert has_bytes(vr, "/BaseFont /Helvetica")
+    assert has_bytes(vr, "/BaseFont /Helvetica-Bold")
+    assert has_bytes(vr, "/BaseFont /Times-Roman")
+    assert has_bytes(vr, "/BaseFont /Courier")
+    assert has_bytes(vr, "/Encoding /WinAnsiEncoding")
+    assert has_bytes(vr, "/Title <FEFF")
+    assert has_bytes(vr, "/Count 2")
+}
+
+test "milestone 3 TempDir Base14, TTF subset, Type1 external pdfinfo/gs/pdftotext validation" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-m3-")?
+        defer dir.close_quiet()
+
+        // 1. Standard Base14 + UTF-8 metadata multipage PDF
+        let m3_base14_path = dir.join("m3_base14.pdf")?
+        let base14_bytes = build_milestone3_base14_pdf(false)?
+        std.sys.Fs.write(m3_base14_path, base14_bytes)?
+
+        // 2. Mixed embedded TrueType (subsetted single-byte + Type0 UTF-8) + Type1 PFB PDF
+        let doc = new_document_with_compression(COMP_TEXT)?
+        use_utf_encodings(mut doc)?
+        set_current_encoder(mut doc, ENCODING_UTF8)?
+        set_info_attr(mut doc, .Title, "Embedded Fonts M3 \u{00E9}")?
+
+        let ttf_name = load_ttfont_from_file(mut doc, "upstream/libharu/demo/ttfont/PenguinAttack.ttf", true)?
+        let f_tt_win = get_font(mut doc, ttf_name, .Some(ENCODING_WIN_ANSI))?
+        let f_tt_utf = get_font(mut doc, ttf_name, .Some(ENCODING_UTF8))?
+        let t1_name = load_type1_font_from_file(
+            mut doc,
+            "upstream/libharu/demo/type1/a010013l.afm",
+            .Some("upstream/libharu/demo/type1/a010013l.pfb"),
+        )?
+        let f_t1 = get_font(mut doc, t1_name, .Some(ENCODING_WIN_ANSI))?
+        let f_helv = get_font(mut doc, FONT_HELVETICA, .Some(ENCODING_WIN_ANSI))?
+
+        let p = add_page(mut doc)?
+        page_begin_text(mut doc.pages_tree.pages[p])?
+        page_set_font_and_size(mut doc.pages_tree.pages[p], f_helv, 12.0)?
+        page_text_out(mut doc.pages_tree.pages[p], 60.0, 760.0, "Base14 Helvetica Check")?
+        page_set_font_and_size(mut doc.pages_tree.pages[p], f_tt_win, 14.0)?
+        page_text_out(mut doc.pages_tree.pages[p], 60.0, 720.0, "PenguinAttack Subset OK")?
+        page_set_font_and_size(mut doc.pages_tree.pages[p], f_tt_utf, 14.0)?
+        page_text_out(mut doc.pages_tree.pages[p], 60.0, 680.0, "UTF8 Unicode Check!")?
+        page_set_font_and_size(mut doc.pages_tree.pages[p], f_t1, 14.0)?
+        page_text_out(mut doc.pages_tree.pages[p], 60.0, 640.0, "Nimbus Type1 PFB Check")?
+        page_end_text(mut doc.pages_tree.pages[p])?
+
+        let m3_embed_path = dir.join("m3_embedded.pdf")?
+        save_to_file(mut doc, m3_embed_path)?
+
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            let cmd_ib = std.sys.command("/usr/bin/pdfinfo")
+            std.sys.arg(mut cmd_ib, m3_base14_path)
+            let info_b = std.sys.Process.run(cmd_ib)?
+            assert info_b.stdout.contains("Cat\u{00E1}logo de Fuentes F3")
+            assert info_b.stdout.contains("Pages:")
+            assert info_b.stdout.contains("2")
+
+            let cmd_ie = std.sys.command("/usr/bin/pdfinfo")
+            std.sys.arg(mut cmd_ie, m3_embed_path)
+            let info_e = std.sys.Process.run(cmd_ie)?
+            assert info_e.stdout.contains("Embedded Fonts M3 \u{00E9}")
+        }
+
+        if std.sys.Fs.exists("/usr/bin/gs")? {
+            let g_b = std.sys.Process.run(std.sys.argv_command(["/usr/bin/gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=nullpage", m3_base14_path.clone()]))?
+            assert g_b.stderr.is_empty()
+
+            let g_e = std.sys.Process.run(std.sys.argv_command(["/usr/bin/gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=nullpage", m3_embed_path.clone()]))?
+            assert g_e.stderr.is_empty()
+        }
+
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let cmd_tb = std.sys.command("/usr/bin/pdftotext")
+            std.sys.arg(mut cmd_tb, m3_base14_path)
+            std.sys.arg(mut cmd_tb, "-")
+            let txt_b = std.sys.Process.run(cmd_tb)?
+            assert txt_b.stdout.contains("bpdf Milestone 3 Typography")
+            assert txt_b.stdout.contains("Hola bpdf - Caf\u{00E9} y Espa\u{00F1}a")
+            assert txt_b.stdout.contains("Times Roman Sample")
+            assert txt_b.stdout.contains("Courier Monospace")
+            assert txt_b.stdout.contains("Centered Page Two Header")
+
+            let cmd_te = std.sys.command("/usr/bin/pdftotext")
+            std.sys.arg(mut cmd_te, m3_embed_path)
+            std.sys.arg(mut cmd_te, "-")
+            let txt_e = std.sys.Process.run(cmd_te)?
+            assert txt_e.stdout.contains("Base14 Helvetica Check")
+            assert txt_e.stdout.contains("PenguinAttack Subset OK")
+            assert txt_e.stdout.contains("UTF8 Unicode Check!")
+            assert txt_e.stdout.contains("Nimbus Type1 PFB Check")
         }
     }
 }

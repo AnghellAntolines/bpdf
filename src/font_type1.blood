@@ -1,0 +1,202 @@
+namespace bpdf
+
+// Type1 font object, metric calculation, and PDF serialization ported from
+// `src/hpdf_font_type1.c`.
+
+/// Creates a Type1 `Font` instance (`HPDF_Type1Font_New`).
+pub fn Font.new_type1(
+    self_ref: ObjRef,
+    move fontdef: FontDef,
+    move encoder: Encoder
+) -> Font fails { Error } {
+    if encoder.encoder_type != .SingleByte {
+        fail .InvalidEncoderType
+    }
+    if fontdef.def_type != .Type1 {
+        fail .InvalidFontdefType
+    }
+
+    let widths: Vec<i16> = Vec.filled(256, 0)
+    if encoder.basic is .Some(benc) {
+        let first = benc.first_char.to_u64()
+        let last = benc.last_char.to_u64()
+        for i in first..=last {
+            let u = benc.unicode_map[i]
+            widths[i] = fontdef.type1_get_width(u)
+        }
+    }
+
+    let dict = PdfDict.new()
+    dict.add_name("Type", "Font")?
+    dict.add_name("BaseFont", fontdef.base_font)?
+    dict.add_name("Subtype", "Type1")?
+
+    let is_base14 = if fontdef.type1 is .Some(t1) { t1.is_base14font } else { false }
+    if !is_base14 && fontdef.missing_width != 0 {
+        dict.add_number("MissingWidth", fontdef.missing_width.to_i32())?
+    }
+
+    Font {
+        self_ref: self_ref,
+        font_type: .Type1,
+        writing_mode: .Horizontal,
+        fontdef: move fontdef,
+        encoder: move encoder,
+        widths: move widths,
+        used: Vec.new(),
+        filter: STREAM_FILTER_NONE,
+        dict: move dict,
+        descendant_ref: .None,
+        map_stream_ref: .None,
+        cmap_stream_ref: .None,
+        valid: true,
+    }
+}
+
+/// Computes `TextWidth` for a Type1 single-byte font (`Type1Font_TextWidth`).
+pub fn type1_font_text_width(f: Font, text: [u8]) -> TextWidth fails { Error } {
+    if f.widths.len() < 256 {
+        fail .FontInvalidWidthsTable
+    }
+    let tw = TextWidth { numchars: 0, numwords: 0, width: 0, numspace: 0 }
+    let b: u8 = 0
+    for i in 0..text.len() {
+        b = text[i]
+        tw.numchars += 1
+        let w = f.widths[b.to_u64()]
+        if w > 0 {
+            tw.width += w.to_u32()
+        }
+        if is_white_space(b) {
+            tw.numspace += 1
+            tw.numwords += 1
+        }
+    }
+    if !is_white_space(b) {
+        tw.numwords += 1
+    }
+    tw
+}
+
+/// Measures text fitting inside `width` (`Type1Font_MeasureText`).
+pub fn type1_font_measure_text(
+    f: Font,
+    text: [u8],
+    width: f32,
+    font_size: f32,
+    char_space: f32,
+    word_space: f32,
+    wordwrap: bool
+) -> (u64, f32) {
+    let w: f32 = 0.0
+    let tmp_len: u64 = 0
+    let real_w: f32 = 0.0
+    for i in 0..text.len() {
+        let b = text[i]
+        if is_white_space(b) {
+            tmp_len = i + 1
+            real_w = w
+            w += word_space
+        } else if !wordwrap {
+            tmp_len = i
+            real_w = w
+        }
+        let cw = if b.to_u64() < f.widths.len() { f.widths[b.to_u64()].to_f32() } else { 0.0 }
+        w += cw * font_size / 1000.0
+        if w > width || b == 0x0A {
+            return (tmp_len, real_w)
+        }
+        if i > 0 {
+            w += char_space
+        }
+    }
+    (text.len(), w)
+}
+
+/// Materializes the Type1 `/Font` dictionary (plus `/Widths`, `/Encoding`, and `/FontDescriptor`
+/// when non-Base14) into `xref`.
+pub fn Font.type1_write_to_xref(f: Font, mut fontdef: FontDef, mut xref: Xref) fails { Error } {
+    let out = f.dict.clone()
+    let is_base14 = if fontdef.type1 is .Some(t1) { t1.is_base14font } else { false }
+    if !is_base14 {
+        let dref = ensure_font_descriptor(mut fontdef, f.filter, mut xref)?
+        out.add_ref("FontDescriptor", dref.id, dref.gen)?
+    }
+
+    let has_diffs = if f.encoder.basic is .Some(be) { be.has_differences } else { false }
+    if !is_base14 || has_diffs {
+        if f.encoder.basic is .Some(be) {
+            let first = be.first_char.to_u64()
+            let last = be.last_char.to_u64()
+            out.add_number("FirstChar", first.to_i32())?
+            out.add_number("LastChar", last.to_i32())?
+            let warr = PdfArray.new()
+            for i in first..=last {
+                warr.add_number(f.widths[i].to_i32())?
+            }
+            out.add("Widths", .Array(move warr))?
+        }
+    }
+
+    f.encoder.write_to_dict(mut out)?
+    xref.set_obj(f.self_ref, .Dict(move out))?
+}
+
+test "font_type1 base14, custom AFM, widths and PDF serialization" {
+    let xref = Xref.new(0)
+    let fd_helv = FontDef.new_base14(FONT_HELVETICA)?
+    let enc_win = Encoder.new_basic(ENCODING_WIN_ANSI)?
+    let fref = xref.reserve()?
+    let f = Font.new_type1(fref, move fd_helv, move enc_win)?
+
+    let tw = f.text_width(std.bytes.of_str("Hello World").view_of())?
+    assert tw.numchars == 11
+    assert tw.numwords == 2
+    assert tw.numspace == 1
+    assert tw.width > 0
+
+    let (fit_len, fit_w) = f.measure_text(
+        std.bytes.of_str("Hello World").view_of(),
+        35.0,
+        12.0,
+        0.0,
+        0.0,
+        true
+    )?
+    assert fit_len == 6 // "Hello " wraps before "World"
+    assert fit_w > 0.0 && fit_w <= 35.0
+
+    let fd_copy = FontDef.new_base14(FONT_HELVETICA)?
+    f.type1_write_to_xref(mut fd_copy, mut xref)?
+    if xref.get_entry_by_id(fref.id) is .Some(entry) {
+        let ms = MemStream.new()
+        entry.obj.write(mut ms)?
+        let text = ms.buf.to_str()?
+        assert text.contains("/Type /Font")
+        assert text.contains("/BaseFont /Helvetica")
+        assert text.contains("/Subtype /Type1")
+        assert text.contains("/Encoding /WinAnsiEncoding")
+        assert !text.contains("/Widths") // Base14 without differences omits Widths
+    } else {
+        assert false
+    }
+
+    // Base14 with ISO8859-2 differences must emit FirstChar/LastChar/Widths/Encoding dict
+    let fd_h2 = FontDef.new_base14(FONT_HELVETICA)?
+    let enc_iso = Encoder.new_basic(ENCODING_ISO8859_2)?
+    let fref2 = xref.reserve()?
+    let f2 = Font.new_type1(fref2, move fd_h2, move enc_iso)?
+    let fd_h2_c = FontDef.new_base14(FONT_HELVETICA)?
+    f2.type1_write_to_xref(mut fd_h2_c, mut xref)?
+    if xref.get_entry_by_id(fref2.id) is .Some(e2) {
+        let ms2 = MemStream.new()
+        e2.obj.write(mut ms2)?
+        let t2 = ms2.buf.to_str()?
+        assert t2.contains("/FirstChar 32")
+        assert t2.contains("/LastChar 255")
+        assert t2.contains("/Widths [")
+        assert t2.contains("/Differences [")
+    } else {
+        assert false
+    }
+}

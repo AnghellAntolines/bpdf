@@ -4,7 +4,6 @@ namespace bpdf
 // `src/hpdf_pages.c` and `include/hpdf_pages.h`.
 //
 // Deferred items:
-// - `Page_TextWidth` and `Page_MeasureText` depend on `Font`/`FontDef` (F3).
 // - `Page_CreateXObjectFromImage` depends on `Image` (F4).
 // - `Page_CreateDestination`, `Page_Create*Annot`, `Page_Create3D*` depend on F5.
 
@@ -87,6 +86,15 @@ pub fn PagesNode.validate(node: PagesNode) -> bool {
     false
 }
 
+/// Tracks a glyph/character code rendered on a `Page` so embedded/subset fonts
+/// include every used glyph at document serialization time.
+@derive(Copy, Eq, Show)
+pub struct UsedFontCode {
+    pub font_ref: ObjRef,
+    pub code: u16,
+    pub is_unicode: bool,
+}
+
 /// Single PDF `/Page` object, its `/Resources`, graphics state stack, and active content stream.
 pub struct Page {
     pub self_ref: ObjRef,
@@ -98,6 +106,8 @@ pub struct Page {
     pub xobjects_res: PdfDict,
     pub ext_gstates_res: PdfDict,
     pub shadings_res: PdfDict,
+    pub page_fonts: Vec<Font>,
+    pub used_font_codes: Vec<UsedFontCode>,
     pub gstate: GStateStack,
     pub gmode: u32,
     pub str_pos: Point,
@@ -147,6 +157,8 @@ pub fn Page.new(self_ref: ObjRef, contents_ref: ObjRef) -> Page fails { Error } 
         xobjects_res: PdfDict.new(),
         ext_gstates_res: PdfDict.new(),
         shadings_res: PdfDict.new(),
+        page_fonts: Vec.new(),
+        used_font_codes: Vec.new(),
         gstate: GStateStack.new(),
         gmode: GMODE_PAGE_DESCRIPTION,
         str_pos: Point.new(0.0, 0.0),
@@ -367,7 +379,92 @@ pub fn Page.get_shading_name(mut p: Page, shading_ref: ObjRef) -> str fails { Er
     register_resource_ref(mut p.shadings_res, "Sh", shading_ref, false)?
 }
 
-// --- Page state getters ---
+// --- Page state & font metric getters ---
+
+/// Registers (or reuses) a lightweight copy of `font` inside `p.page_fonts`,
+/// returning its local index.
+pub fn Page.register_page_font(mut p: Page, font: Font) -> u64 {
+    for i in 0..p.page_fonts.len() {
+        if p.page_fonts[i].self_ref == font.self_ref {
+            return i
+        }
+    }
+    p.page_fonts.push(font.clone_lightweight())
+    p.page_fonts.len() - 1
+}
+
+/// Records a character or Unicode code as used for subsetted/embedded TTF generation.
+pub fn Page.record_used_code(mut p: Page, font_ref: ObjRef, code: u16, is_unicode: bool) {
+    for i in 0..p.used_font_codes.len() {
+        let entry = p.used_font_codes[i]
+        if entry.font_ref == font_ref && entry.code == code && entry.is_unicode == is_unicode {
+            return
+        }
+    }
+    p.used_font_codes.push(UsedFontCode {
+        font_ref: font_ref,
+        code: code,
+        is_unicode: is_unicode,
+    })
+}
+
+/// Records all character/Unicode codes in `text` for font index `font_idx`.
+pub fn Page.record_rendered_bytes(mut p: Page, font_idx: u64, text: [u8]) {
+    if font_idx >= p.page_fonts.len() || text.is_empty() {
+        return
+    }
+    let f = p.page_fonts[font_idx].clone_lightweight()
+    match f.font_type {
+        .TrueType => {
+            for i in 0..text.len() {
+                p.record_used_code(f.self_ref, text[i].to_u16(), false)
+            }
+        }
+        .Type0Tt => {
+            if f.encoder.is_utf8 {
+                let state = f.encoder.set_parse_text(text.len())
+                for i in 0..text.len() {
+                    let btype = f.encoder.byte_type_step(text, mut state)
+                    if btype != .Trail {
+                        let u = f.encoder.to_unicode_with_state(text[i].to_u16(), state)
+                        p.record_used_code(f.self_ref, u, true)
+                    }
+                }
+            } else {
+                let state = f.encoder.set_parse_text(text.len())
+                for i in 0..text.len() {
+                    let b = text[i]
+                    let btype = f.encoder.byte_type_step(text, mut state)
+                    let code: u16 = if btype == .Lead && i + 1 < text.len() {
+                        (b.to_u16() << 8) | text[i + 1].to_u16()
+                    } else if btype == .Trail {
+                        0
+                    } else {
+                        b.to_u16()
+                    }
+                    if btype != .Trail {
+                        let u = f.encoder.to_unicode(code)
+                        p.record_used_code(f.self_ref, u, true)
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Returns the active `Font` on `p` (`HPDF_Page_GetCurrentFont`).
+pub fn Page.get_current_font(p: Page) -> Option<Font> {
+    if !p.validate() {
+        return .None
+    }
+    if p.gstate.current().font_idx is .Some(idx) {
+        if idx < p.page_fonts.len() {
+            return .Some(p.page_fonts[idx].clone_lightweight())
+        }
+    }
+    .None
+}
 
 pub fn Page.get_current_font_ref(p: Page) -> Option<ObjRef> {
     if p.validate() { return p.gstate.current().font_ref }
@@ -380,6 +477,67 @@ pub fn Page.get_current_font_size(p: Page) -> f32 {
         if cur.font_ref.is_some() { return cur.font_size }
     }
     0.0
+}
+
+/// Computes the rendered width of `text` in user units (`HPDF_Page_TextWidth`).
+pub fn Page.text_width_bytes(p: Page, text: [u8]) -> f32 fails { Error } {
+    if !p.validate() || text.is_empty() {
+        return 0.0
+    }
+    let cur = p.gstate.current()
+    let fidx = match cur.font_idx {
+        .Some(i) => i,
+        .None => fail .PageFontNotFound,
+    }
+    if fidx >= p.page_fonts.len() {
+        fail .PageInvalidFont
+    }
+    let tw = p.page_fonts[fidx].text_width(text)?
+    let w = cur.word_space * tw.numspace.to_f32()
+        + tw.width.to_f32() * cur.font_size / 1000.0
+        + cur.char_space * tw.numchars.to_f32()
+    w
+}
+
+/// Computes the rendered width of UTF-8/ASCII `text` in user units (`HPDF_Page_TextWidth`).
+pub fn Page.text_width(p: Page, text: str) -> f32 fails { Error } {
+    let bytes = std.bytes.of_str(text)
+    p.text_width_bytes(bytes.view_of())?
+}
+
+/// Measures how many bytes of `text` fit within `width` (`HPDF_Page_MeasureText`),
+/// returning `(byte_count, real_width)`.
+pub fn Page.measure_text_bytes(
+    p: Page,
+    text: [u8],
+    width: f32,
+    wordwrap: bool
+) -> (u64, f32) fails { Error } {
+    if !p.validate() || text.is_empty() {
+        return (0, 0.0)
+    }
+    let cur = p.gstate.current()
+    let fidx = match cur.font_idx {
+        .Some(i) => i,
+        .None => fail .PageFontNotFound,
+    }
+    if fidx >= p.page_fonts.len() {
+        fail .PageInvalidFont
+    }
+    p.page_fonts[fidx].measure_text(
+        text,
+        width,
+        cur.font_size,
+        cur.char_space,
+        cur.word_space,
+        wordwrap,
+    )?
+}
+
+/// String wrapper around `Page.measure_text_bytes` (`HPDF_Page_MeasureText`).
+pub fn Page.measure_text(p: Page, text: str, width: f32, wordwrap: bool) -> (u64, f32) fails { Error } {
+    let bytes = std.bytes.of_str(text)
+    p.measure_text_bytes(bytes.view_of(), width, wordwrap)?
 }
 
 pub fn Page.get_trans_matrix(p: Page) -> TransMatrix {

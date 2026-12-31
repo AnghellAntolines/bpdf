@@ -1,0 +1,2743 @@
+namespace bpdf
+
+// Font encodings and Unicode/glyph-name tables ported from
+// `src/hpdf_encoder.c` and `include/hpdf_encoder.h`.
+
+pub const ENCODER_SIG_BYTES: u32 = 0x454E4344
+pub const CHAR_NOTDEF: str = ".notdef"
+pub const BASIC_ENCODER_FIRST_CHAR: u8 = 32
+pub const BASIC_ENCODER_LAST_CHAR: u8 = 255
+
+pub const ENCODING_FONT_SPECIFIC: str = "FontSpecific"
+pub const ENCODING_STANDARD: str = "StandardEncoding"
+pub const ENCODING_MAC_ROMAN: str = "MacRomanEncoding"
+pub const ENCODING_WIN_ANSI: str = "WinAnsiEncoding"
+pub const ENCODING_ISO8859_2: str = "ISO8859-2"
+pub const ENCODING_ISO8859_3: str = "ISO8859-3"
+pub const ENCODING_ISO8859_4: str = "ISO8859-4"
+pub const ENCODING_ISO8859_5: str = "ISO8859-5"
+pub const ENCODING_ISO8859_6: str = "ISO8859-6"
+pub const ENCODING_ISO8859_7: str = "ISO8859-7"
+pub const ENCODING_ISO8859_8: str = "ISO8859-8"
+pub const ENCODING_ISO8859_9: str = "ISO8859-9"
+pub const ENCODING_ISO8859_10: str = "ISO8859-10"
+pub const ENCODING_ISO8859_11: str = "ISO8859-11"
+pub const ENCODING_ISO8859_13: str = "ISO8859-13"
+pub const ENCODING_ISO8859_14: str = "ISO8859-14"
+pub const ENCODING_ISO8859_15: str = "ISO8859-15"
+pub const ENCODING_ISO8859_16: str = "ISO8859-16"
+pub const ENCODING_CP1250: str = "CP1250"
+pub const ENCODING_CP1251: str = "CP1251"
+pub const ENCODING_CP1252: str = "CP1252"
+pub const ENCODING_CP1253: str = "CP1253"
+pub const ENCODING_CP1254: str = "CP1254"
+pub const ENCODING_CP1255: str = "CP1255"
+pub const ENCODING_CP1256: str = "CP1256"
+pub const ENCODING_CP1257: str = "CP1257"
+pub const ENCODING_CP1258: str = "CP1258"
+pub const ENCODING_KOI8_R: str = "KOI8-R"
+pub const ENCODING_UTF8: str = "UTF-8"
+
+@derive(Copy, Eq, Show)
+pub enum EncodingType {
+    Standard,
+    MacRoman,
+    WinAnsi,
+    FontSpecific,
+}
+
+@derive(Copy, Eq, Show)
+pub enum BaseEncodings {
+    Standard,
+    WinAnsi,
+    MacRoman,
+    FontSpecific,
+}
+
+@derive(Copy, Eq, Show)
+pub struct ParseTextRec {
+    pub index: u64,
+    pub len: u64,
+    pub byte_type: ByteType,
+    pub utf8_current_byte: u8,
+    pub utf8_end_byte: u8,
+    pub utf8_bytes: [u8; 8],
+}
+
+@derive(Copy, Eq, Show)
+pub struct CidRange {
+    pub from: u16,
+    pub to: u16,
+    pub cid: u16,
+}
+
+@derive(Copy, Eq, Show)
+pub struct UnicodeMapEntry {
+    pub code: u16,
+    pub unicode: u16,
+}
+
+@derive(Eq, Show)
+pub struct UnicodeGlyphPair {
+    pub unicode: u16,
+    pub glyph_name: str,
+}
+
+pub struct BasicEncoderAttr {
+    pub base_encoding: str,
+    pub first_char: u8,
+    pub last_char: u8,
+    pub unicode_map: Vec<u16>,
+    pub has_differences: bool,
+    pub differences: Vec<u8>,
+}
+
+pub struct CMapEncoderAttr {
+    pub is_utf8: bool,
+    pub unicode_map: Vec<u16>,
+    pub cid_map: Vec<u16>,
+    pub jww_line_head: Vec<u16>,
+    pub cmap_range: Vec<CidRange>,
+    pub notdef_range: Vec<CidRange>,
+    pub code_space_range: Vec<CidRange>,
+    pub writing_mode: WritingMode,
+    pub registry: str,
+    pub ordering: str,
+    pub supplement: i32,
+    pub uid_offset: i32,
+    pub xuid: [u32; 3],
+}
+
+pub struct Encoder {
+    pub sig_bytes: u32,
+    pub name: str,
+    pub encoder_type: EncoderType,
+    pub is_utf8: bool,
+    pub basic: Option<BasicEncoderAttr>,
+    pub cmap: Option<CMapEncoderAttr>,
+}
+
+priv const UNICODE_GLYPH_NAME_MAP: [UnicodeGlyphPair; 1052] = [
+    UnicodeGlyphPair { unicode: 0x0000, glyph_name: ".notdef" },
+    UnicodeGlyphPair { unicode: 0x0020, glyph_name: "space" },
+    UnicodeGlyphPair { unicode: 0x0021, glyph_name: "exclam" },
+    UnicodeGlyphPair { unicode: 0x0022, glyph_name: "quotedbl" },
+    UnicodeGlyphPair { unicode: 0x0023, glyph_name: "numbersign" },
+    UnicodeGlyphPair { unicode: 0x0024, glyph_name: "dollar" },
+    UnicodeGlyphPair { unicode: 0x0025, glyph_name: "percent" },
+    UnicodeGlyphPair { unicode: 0x0026, glyph_name: "ampersand" },
+    UnicodeGlyphPair { unicode: 0x0027, glyph_name: "quotesingle" },
+    UnicodeGlyphPair { unicode: 0x0028, glyph_name: "parenleft" },
+    UnicodeGlyphPair { unicode: 0x0029, glyph_name: "parenright" },
+    UnicodeGlyphPair { unicode: 0x002A, glyph_name: "asterisk" },
+    UnicodeGlyphPair { unicode: 0x002B, glyph_name: "plus" },
+    UnicodeGlyphPair { unicode: 0x002C, glyph_name: "comma" },
+    UnicodeGlyphPair { unicode: 0x002D, glyph_name: "hyphen" },
+    UnicodeGlyphPair { unicode: 0x002E, glyph_name: "period" },
+    UnicodeGlyphPair { unicode: 0x002F, glyph_name: "slash" },
+    UnicodeGlyphPair { unicode: 0x0030, glyph_name: "zero" },
+    UnicodeGlyphPair { unicode: 0x0031, glyph_name: "one" },
+    UnicodeGlyphPair { unicode: 0x0032, glyph_name: "two" },
+    UnicodeGlyphPair { unicode: 0x0033, glyph_name: "three" },
+    UnicodeGlyphPair { unicode: 0x0034, glyph_name: "four" },
+    UnicodeGlyphPair { unicode: 0x0035, glyph_name: "five" },
+    UnicodeGlyphPair { unicode: 0x0036, glyph_name: "six" },
+    UnicodeGlyphPair { unicode: 0x0037, glyph_name: "seven" },
+    UnicodeGlyphPair { unicode: 0x0038, glyph_name: "eight" },
+    UnicodeGlyphPair { unicode: 0x0039, glyph_name: "nine" },
+    UnicodeGlyphPair { unicode: 0x003A, glyph_name: "colon" },
+    UnicodeGlyphPair { unicode: 0x003B, glyph_name: "semicolon" },
+    UnicodeGlyphPair { unicode: 0x003C, glyph_name: "less" },
+    UnicodeGlyphPair { unicode: 0x003D, glyph_name: "equal" },
+    UnicodeGlyphPair { unicode: 0x003E, glyph_name: "greater" },
+    UnicodeGlyphPair { unicode: 0x003F, glyph_name: "question" },
+    UnicodeGlyphPair { unicode: 0x0040, glyph_name: "at" },
+    UnicodeGlyphPair { unicode: 0x0041, glyph_name: "A" },
+    UnicodeGlyphPair { unicode: 0x0042, glyph_name: "B" },
+    UnicodeGlyphPair { unicode: 0x0043, glyph_name: "C" },
+    UnicodeGlyphPair { unicode: 0x0044, glyph_name: "D" },
+    UnicodeGlyphPair { unicode: 0x0045, glyph_name: "E" },
+    UnicodeGlyphPair { unicode: 0x0046, glyph_name: "F" },
+    UnicodeGlyphPair { unicode: 0x0047, glyph_name: "G" },
+    UnicodeGlyphPair { unicode: 0x0048, glyph_name: "H" },
+    UnicodeGlyphPair { unicode: 0x0049, glyph_name: "I" },
+    UnicodeGlyphPair { unicode: 0x004A, glyph_name: "J" },
+    UnicodeGlyphPair { unicode: 0x004B, glyph_name: "K" },
+    UnicodeGlyphPair { unicode: 0x004C, glyph_name: "L" },
+    UnicodeGlyphPair { unicode: 0x004D, glyph_name: "M" },
+    UnicodeGlyphPair { unicode: 0x004E, glyph_name: "N" },
+    UnicodeGlyphPair { unicode: 0x004F, glyph_name: "O" },
+    UnicodeGlyphPair { unicode: 0x0050, glyph_name: "P" },
+    UnicodeGlyphPair { unicode: 0x0051, glyph_name: "Q" },
+    UnicodeGlyphPair { unicode: 0x0052, glyph_name: "R" },
+    UnicodeGlyphPair { unicode: 0x0053, glyph_name: "S" },
+    UnicodeGlyphPair { unicode: 0x0054, glyph_name: "T" },
+    UnicodeGlyphPair { unicode: 0x0055, glyph_name: "U" },
+    UnicodeGlyphPair { unicode: 0x0056, glyph_name: "V" },
+    UnicodeGlyphPair { unicode: 0x0057, glyph_name: "W" },
+    UnicodeGlyphPair { unicode: 0x0058, glyph_name: "X" },
+    UnicodeGlyphPair { unicode: 0x0059, glyph_name: "Y" },
+    UnicodeGlyphPair { unicode: 0x005A, glyph_name: "Z" },
+    UnicodeGlyphPair { unicode: 0x005B, glyph_name: "bracketleft" },
+    UnicodeGlyphPair { unicode: 0x005C, glyph_name: "backslash" },
+    UnicodeGlyphPair { unicode: 0x005D, glyph_name: "bracketright" },
+    UnicodeGlyphPair { unicode: 0x005E, glyph_name: "asciicircum" },
+    UnicodeGlyphPair { unicode: 0x005F, glyph_name: "underscore" },
+    UnicodeGlyphPair { unicode: 0x0060, glyph_name: "grave" },
+    UnicodeGlyphPair { unicode: 0x0061, glyph_name: "a" },
+    UnicodeGlyphPair { unicode: 0x0062, glyph_name: "b" },
+    UnicodeGlyphPair { unicode: 0x0063, glyph_name: "c" },
+    UnicodeGlyphPair { unicode: 0x0064, glyph_name: "d" },
+    UnicodeGlyphPair { unicode: 0x0065, glyph_name: "e" },
+    UnicodeGlyphPair { unicode: 0x0066, glyph_name: "f" },
+    UnicodeGlyphPair { unicode: 0x0067, glyph_name: "g" },
+    UnicodeGlyphPair { unicode: 0x0068, glyph_name: "h" },
+    UnicodeGlyphPair { unicode: 0x0069, glyph_name: "i" },
+    UnicodeGlyphPair { unicode: 0x006A, glyph_name: "j" },
+    UnicodeGlyphPair { unicode: 0x006B, glyph_name: "k" },
+    UnicodeGlyphPair { unicode: 0x006C, glyph_name: "l" },
+    UnicodeGlyphPair { unicode: 0x006D, glyph_name: "m" },
+    UnicodeGlyphPair { unicode: 0x006E, glyph_name: "n" },
+    UnicodeGlyphPair { unicode: 0x006F, glyph_name: "o" },
+    UnicodeGlyphPair { unicode: 0x0070, glyph_name: "p" },
+    UnicodeGlyphPair { unicode: 0x0071, glyph_name: "q" },
+    UnicodeGlyphPair { unicode: 0x0072, glyph_name: "r" },
+    UnicodeGlyphPair { unicode: 0x0073, glyph_name: "s" },
+    UnicodeGlyphPair { unicode: 0x0074, glyph_name: "t" },
+    UnicodeGlyphPair { unicode: 0x0075, glyph_name: "u" },
+    UnicodeGlyphPair { unicode: 0x0076, glyph_name: "v" },
+    UnicodeGlyphPair { unicode: 0x0077, glyph_name: "w" },
+    UnicodeGlyphPair { unicode: 0x0078, glyph_name: "x" },
+    UnicodeGlyphPair { unicode: 0x0079, glyph_name: "y" },
+    UnicodeGlyphPair { unicode: 0x007A, glyph_name: "z" },
+    UnicodeGlyphPair { unicode: 0x007B, glyph_name: "braceleft" },
+    UnicodeGlyphPair { unicode: 0x007C, glyph_name: "bar" },
+    UnicodeGlyphPair { unicode: 0x007D, glyph_name: "braceright" },
+    UnicodeGlyphPair { unicode: 0x007E, glyph_name: "asciitilde" },
+    UnicodeGlyphPair { unicode: 0x00A0, glyph_name: "space" },
+    UnicodeGlyphPair { unicode: 0x00A1, glyph_name: "exclamdown" },
+    UnicodeGlyphPair { unicode: 0x00A2, glyph_name: "cent" },
+    UnicodeGlyphPair { unicode: 0x00A3, glyph_name: "sterling" },
+    UnicodeGlyphPair { unicode: 0x00A4, glyph_name: "currency" },
+    UnicodeGlyphPair { unicode: 0x00A5, glyph_name: "yen" },
+    UnicodeGlyphPair { unicode: 0x00A6, glyph_name: "brokenbar" },
+    UnicodeGlyphPair { unicode: 0x00A7, glyph_name: "section" },
+    UnicodeGlyphPair { unicode: 0x00A8, glyph_name: "dieresis" },
+    UnicodeGlyphPair { unicode: 0x00A9, glyph_name: "copyright" },
+    UnicodeGlyphPair { unicode: 0x00AA, glyph_name: "ordfeminine" },
+    UnicodeGlyphPair { unicode: 0x00AB, glyph_name: "guillemotleft" },
+    UnicodeGlyphPair { unicode: 0x00AC, glyph_name: "logicalnot" },
+    UnicodeGlyphPair { unicode: 0x00AD, glyph_name: "hyphen" },
+    UnicodeGlyphPair { unicode: 0x00AE, glyph_name: "registered" },
+    UnicodeGlyphPair { unicode: 0x00AF, glyph_name: "macron" },
+    UnicodeGlyphPair { unicode: 0x00B0, glyph_name: "degree" },
+    UnicodeGlyphPair { unicode: 0x00B1, glyph_name: "plusminus" },
+    UnicodeGlyphPair { unicode: 0x00B2, glyph_name: "twosuperior" },
+    UnicodeGlyphPair { unicode: 0x00B3, glyph_name: "threesuperior" },
+    UnicodeGlyphPair { unicode: 0x00B4, glyph_name: "acute" },
+    UnicodeGlyphPair { unicode: 0x00B5, glyph_name: "mu" },
+    UnicodeGlyphPair { unicode: 0x00B6, glyph_name: "paragraph" },
+    UnicodeGlyphPair { unicode: 0x00B7, glyph_name: "periodcentered" },
+    UnicodeGlyphPair { unicode: 0x00B8, glyph_name: "cedilla" },
+    UnicodeGlyphPair { unicode: 0x00B9, glyph_name: "onesuperior" },
+    UnicodeGlyphPair { unicode: 0x00BA, glyph_name: "ordmasculine" },
+    UnicodeGlyphPair { unicode: 0x00BB, glyph_name: "guillemotright" },
+    UnicodeGlyphPair { unicode: 0x00BC, glyph_name: "onequarter" },
+    UnicodeGlyphPair { unicode: 0x00BD, glyph_name: "onehalf" },
+    UnicodeGlyphPair { unicode: 0x00BE, glyph_name: "threequarters" },
+    UnicodeGlyphPair { unicode: 0x00BF, glyph_name: "questiondown" },
+    UnicodeGlyphPair { unicode: 0x00C0, glyph_name: "Agrave" },
+    UnicodeGlyphPair { unicode: 0x00C1, glyph_name: "Aacute" },
+    UnicodeGlyphPair { unicode: 0x00C2, glyph_name: "Acircumflex" },
+    UnicodeGlyphPair { unicode: 0x00C3, glyph_name: "Atilde" },
+    UnicodeGlyphPair { unicode: 0x00C4, glyph_name: "Adieresis" },
+    UnicodeGlyphPair { unicode: 0x00C5, glyph_name: "Aring" },
+    UnicodeGlyphPair { unicode: 0x00C6, glyph_name: "AE" },
+    UnicodeGlyphPair { unicode: 0x00C7, glyph_name: "Ccedilla" },
+    UnicodeGlyphPair { unicode: 0x00C8, glyph_name: "Egrave" },
+    UnicodeGlyphPair { unicode: 0x00C9, glyph_name: "Eacute" },
+    UnicodeGlyphPair { unicode: 0x00CA, glyph_name: "Ecircumflex" },
+    UnicodeGlyphPair { unicode: 0x00CB, glyph_name: "Edieresis" },
+    UnicodeGlyphPair { unicode: 0x00CC, glyph_name: "Igrave" },
+    UnicodeGlyphPair { unicode: 0x00CD, glyph_name: "Iacute" },
+    UnicodeGlyphPair { unicode: 0x00CE, glyph_name: "Icircumflex" },
+    UnicodeGlyphPair { unicode: 0x00CF, glyph_name: "Idieresis" },
+    UnicodeGlyphPair { unicode: 0x00D0, glyph_name: "Eth" },
+    UnicodeGlyphPair { unicode: 0x00D1, glyph_name: "Ntilde" },
+    UnicodeGlyphPair { unicode: 0x00D2, glyph_name: "Ograve" },
+    UnicodeGlyphPair { unicode: 0x00D3, glyph_name: "Oacute" },
+    UnicodeGlyphPair { unicode: 0x00D4, glyph_name: "Ocircumflex" },
+    UnicodeGlyphPair { unicode: 0x00D5, glyph_name: "Otilde" },
+    UnicodeGlyphPair { unicode: 0x00D6, glyph_name: "Odieresis" },
+    UnicodeGlyphPair { unicode: 0x00D7, glyph_name: "multiply" },
+    UnicodeGlyphPair { unicode: 0x00D8, glyph_name: "Oslash" },
+    UnicodeGlyphPair { unicode: 0x00D9, glyph_name: "Ugrave" },
+    UnicodeGlyphPair { unicode: 0x00DA, glyph_name: "Uacute" },
+    UnicodeGlyphPair { unicode: 0x00DB, glyph_name: "Ucircumflex" },
+    UnicodeGlyphPair { unicode: 0x00DC, glyph_name: "Udieresis" },
+    UnicodeGlyphPair { unicode: 0x00DD, glyph_name: "Yacute" },
+    UnicodeGlyphPair { unicode: 0x00DE, glyph_name: "Thorn" },
+    UnicodeGlyphPair { unicode: 0x00DF, glyph_name: "germandbls" },
+    UnicodeGlyphPair { unicode: 0x00E0, glyph_name: "agrave" },
+    UnicodeGlyphPair { unicode: 0x00E1, glyph_name: "aacute" },
+    UnicodeGlyphPair { unicode: 0x00E2, glyph_name: "acircumflex" },
+    UnicodeGlyphPair { unicode: 0x00E3, glyph_name: "atilde" },
+    UnicodeGlyphPair { unicode: 0x00E4, glyph_name: "adieresis" },
+    UnicodeGlyphPair { unicode: 0x00E5, glyph_name: "aring" },
+    UnicodeGlyphPair { unicode: 0x00E6, glyph_name: "ae" },
+    UnicodeGlyphPair { unicode: 0x00E7, glyph_name: "ccedilla" },
+    UnicodeGlyphPair { unicode: 0x00E8, glyph_name: "egrave" },
+    UnicodeGlyphPair { unicode: 0x00E9, glyph_name: "eacute" },
+    UnicodeGlyphPair { unicode: 0x00EA, glyph_name: "ecircumflex" },
+    UnicodeGlyphPair { unicode: 0x00EB, glyph_name: "edieresis" },
+    UnicodeGlyphPair { unicode: 0x00EC, glyph_name: "igrave" },
+    UnicodeGlyphPair { unicode: 0x00ED, glyph_name: "iacute" },
+    UnicodeGlyphPair { unicode: 0x00EE, glyph_name: "icircumflex" },
+    UnicodeGlyphPair { unicode: 0x00EF, glyph_name: "idieresis" },
+    UnicodeGlyphPair { unicode: 0x00F0, glyph_name: "eth" },
+    UnicodeGlyphPair { unicode: 0x00F1, glyph_name: "ntilde" },
+    UnicodeGlyphPair { unicode: 0x00F2, glyph_name: "ograve" },
+    UnicodeGlyphPair { unicode: 0x00F3, glyph_name: "oacute" },
+    UnicodeGlyphPair { unicode: 0x00F4, glyph_name: "ocircumflex" },
+    UnicodeGlyphPair { unicode: 0x00F5, glyph_name: "otilde" },
+    UnicodeGlyphPair { unicode: 0x00F6, glyph_name: "odieresis" },
+    UnicodeGlyphPair { unicode: 0x00F7, glyph_name: "divide" },
+    UnicodeGlyphPair { unicode: 0x00F8, glyph_name: "oslash" },
+    UnicodeGlyphPair { unicode: 0x00F9, glyph_name: "ugrave" },
+    UnicodeGlyphPair { unicode: 0x00FA, glyph_name: "uacute" },
+    UnicodeGlyphPair { unicode: 0x00FB, glyph_name: "ucircumflex" },
+    UnicodeGlyphPair { unicode: 0x00FC, glyph_name: "udieresis" },
+    UnicodeGlyphPair { unicode: 0x00FD, glyph_name: "yacute" },
+    UnicodeGlyphPair { unicode: 0x00FE, glyph_name: "thorn" },
+    UnicodeGlyphPair { unicode: 0x00FF, glyph_name: "ydieresis" },
+    UnicodeGlyphPair { unicode: 0x0100, glyph_name: "Amacron" },
+    UnicodeGlyphPair { unicode: 0x0101, glyph_name: "amacron" },
+    UnicodeGlyphPair { unicode: 0x0102, glyph_name: "Abreve" },
+    UnicodeGlyphPair { unicode: 0x0103, glyph_name: "abreve" },
+    UnicodeGlyphPair { unicode: 0x0104, glyph_name: "Aogonek" },
+    UnicodeGlyphPair { unicode: 0x0105, glyph_name: "aogonek" },
+    UnicodeGlyphPair { unicode: 0x0106, glyph_name: "Cacute" },
+    UnicodeGlyphPair { unicode: 0x0107, glyph_name: "cacute" },
+    UnicodeGlyphPair { unicode: 0x0108, glyph_name: "Ccircumflex" },
+    UnicodeGlyphPair { unicode: 0x0109, glyph_name: "ccircumflex" },
+    UnicodeGlyphPair { unicode: 0x010A, glyph_name: "Cdotaccent" },
+    UnicodeGlyphPair { unicode: 0x010B, glyph_name: "cdotaccent" },
+    UnicodeGlyphPair { unicode: 0x010C, glyph_name: "Ccaron" },
+    UnicodeGlyphPair { unicode: 0x010D, glyph_name: "ccaron" },
+    UnicodeGlyphPair { unicode: 0x010E, glyph_name: "Dcaron" },
+    UnicodeGlyphPair { unicode: 0x010F, glyph_name: "dcaron" },
+    UnicodeGlyphPair { unicode: 0x0110, glyph_name: "Dcroat" },
+    UnicodeGlyphPair { unicode: 0x0111, glyph_name: "dcroat" },
+    UnicodeGlyphPair { unicode: 0x0112, glyph_name: "Emacron" },
+    UnicodeGlyphPair { unicode: 0x0113, glyph_name: "emacron" },
+    UnicodeGlyphPair { unicode: 0x0114, glyph_name: "Ebreve" },
+    UnicodeGlyphPair { unicode: 0x0115, glyph_name: "ebreve" },
+    UnicodeGlyphPair { unicode: 0x0116, glyph_name: "Edotaccent" },
+    UnicodeGlyphPair { unicode: 0x0117, glyph_name: "edotaccent" },
+    UnicodeGlyphPair { unicode: 0x0118, glyph_name: "Eogonek" },
+    UnicodeGlyphPair { unicode: 0x0119, glyph_name: "eogonek" },
+    UnicodeGlyphPair { unicode: 0x011A, glyph_name: "Ecaron" },
+    UnicodeGlyphPair { unicode: 0x011B, glyph_name: "ecaron" },
+    UnicodeGlyphPair { unicode: 0x011C, glyph_name: "Gcircumflex" },
+    UnicodeGlyphPair { unicode: 0x011D, glyph_name: "gcircumflex" },
+    UnicodeGlyphPair { unicode: 0x011E, glyph_name: "Gbreve" },
+    UnicodeGlyphPair { unicode: 0x011F, glyph_name: "gbreve" },
+    UnicodeGlyphPair { unicode: 0x0120, glyph_name: "Gdotaccent" },
+    UnicodeGlyphPair { unicode: 0x0121, glyph_name: "gdotaccent" },
+    UnicodeGlyphPair { unicode: 0x0122, glyph_name: "Gcommaaccent" },
+    UnicodeGlyphPair { unicode: 0x0123, glyph_name: "gcommaaccent" },
+    UnicodeGlyphPair { unicode: 0x0124, glyph_name: "Hcircumflex" },
+    UnicodeGlyphPair { unicode: 0x0125, glyph_name: "hcircumflex" },
+    UnicodeGlyphPair { unicode: 0x0126, glyph_name: "Hbar" },
+    UnicodeGlyphPair { unicode: 0x0127, glyph_name: "hbar" },
+    UnicodeGlyphPair { unicode: 0x0128, glyph_name: "Itilde" },
+    UnicodeGlyphPair { unicode: 0x0129, glyph_name: "itilde" },
+    UnicodeGlyphPair { unicode: 0x012A, glyph_name: "Imacron" },
+    UnicodeGlyphPair { unicode: 0x012B, glyph_name: "imacron" },
+    UnicodeGlyphPair { unicode: 0x012C, glyph_name: "Ibreve" },
+    UnicodeGlyphPair { unicode: 0x012D, glyph_name: "ibreve" },
+    UnicodeGlyphPair { unicode: 0x012E, glyph_name: "Iogonek" },
+    UnicodeGlyphPair { unicode: 0x012F, glyph_name: "iogonek" },
+    UnicodeGlyphPair { unicode: 0x0130, glyph_name: "Idotaccent" },
+    UnicodeGlyphPair { unicode: 0x0131, glyph_name: "dotlessi" },
+    UnicodeGlyphPair { unicode: 0x0132, glyph_name: "IJ" },
+    UnicodeGlyphPair { unicode: 0x0133, glyph_name: "ij" },
+    UnicodeGlyphPair { unicode: 0x0134, glyph_name: "Jcircumflex" },
+    UnicodeGlyphPair { unicode: 0x0135, glyph_name: "jcircumflex" },
+    UnicodeGlyphPair { unicode: 0x0136, glyph_name: "Kcommaaccent" },
+    UnicodeGlyphPair { unicode: 0x0137, glyph_name: "kcommaaccent" },
+    UnicodeGlyphPair { unicode: 0x0138, glyph_name: "kgreenlandic" },
+    UnicodeGlyphPair { unicode: 0x0139, glyph_name: "Lacute" },
+    UnicodeGlyphPair { unicode: 0x013A, glyph_name: "lacute" },
+    UnicodeGlyphPair { unicode: 0x013B, glyph_name: "Lcommaaccent" },
+    UnicodeGlyphPair { unicode: 0x013C, glyph_name: "lcommaaccent" },
+    UnicodeGlyphPair { unicode: 0x013D, glyph_name: "Lcaron" },
+    UnicodeGlyphPair { unicode: 0x013E, glyph_name: "lcaron" },
+    UnicodeGlyphPair { unicode: 0x013F, glyph_name: "Ldot" },
+    UnicodeGlyphPair { unicode: 0x0140, glyph_name: "ldot" },
+    UnicodeGlyphPair { unicode: 0x0141, glyph_name: "Lslash" },
+    UnicodeGlyphPair { unicode: 0x0142, glyph_name: "lslash" },
+    UnicodeGlyphPair { unicode: 0x0143, glyph_name: "Nacute" },
+    UnicodeGlyphPair { unicode: 0x0144, glyph_name: "nacute" },
+    UnicodeGlyphPair { unicode: 0x0145, glyph_name: "Ncommaaccent" },
+    UnicodeGlyphPair { unicode: 0x0146, glyph_name: "ncommaaccent" },
+    UnicodeGlyphPair { unicode: 0x0147, glyph_name: "Ncaron" },
+    UnicodeGlyphPair { unicode: 0x0148, glyph_name: "ncaron" },
+    UnicodeGlyphPair { unicode: 0x0149, glyph_name: "napostrophe" },
+    UnicodeGlyphPair { unicode: 0x014A, glyph_name: "Eng" },
+    UnicodeGlyphPair { unicode: 0x014B, glyph_name: "eng" },
+    UnicodeGlyphPair { unicode: 0x014C, glyph_name: "Omacron" },
+    UnicodeGlyphPair { unicode: 0x014D, glyph_name: "omacron" },
+    UnicodeGlyphPair { unicode: 0x014E, glyph_name: "Obreve" },
+    UnicodeGlyphPair { unicode: 0x014F, glyph_name: "obreve" },
+    UnicodeGlyphPair { unicode: 0x0150, glyph_name: "Ohungarumlaut" },
+    UnicodeGlyphPair { unicode: 0x0151, glyph_name: "ohungarumlaut" },
+    UnicodeGlyphPair { unicode: 0x0152, glyph_name: "OE" },
+    UnicodeGlyphPair { unicode: 0x0153, glyph_name: "oe" },
+    UnicodeGlyphPair { unicode: 0x0154, glyph_name: "Racute" },
+    UnicodeGlyphPair { unicode: 0x0155, glyph_name: "racute" },
+    UnicodeGlyphPair { unicode: 0x0156, glyph_name: "Rcommaaccent" },
+    UnicodeGlyphPair { unicode: 0x0157, glyph_name: "rcommaaccent" },
+    UnicodeGlyphPair { unicode: 0x0158, glyph_name: "Rcaron" },
+    UnicodeGlyphPair { unicode: 0x0159, glyph_name: "rcaron" },
+    UnicodeGlyphPair { unicode: 0x015A, glyph_name: "Sacute" },
+    UnicodeGlyphPair { unicode: 0x015B, glyph_name: "sacute" },
+    UnicodeGlyphPair { unicode: 0x015C, glyph_name: "Scircumflex" },
+    UnicodeGlyphPair { unicode: 0x015D, glyph_name: "scircumflex" },
+    UnicodeGlyphPair { unicode: 0x015E, glyph_name: "Scedilla" },
+    UnicodeGlyphPair { unicode: 0x015F, glyph_name: "scedilla" },
+    UnicodeGlyphPair { unicode: 0x0160, glyph_name: "Scaron" },
+    UnicodeGlyphPair { unicode: 0x0161, glyph_name: "scaron" },
+    UnicodeGlyphPair { unicode: 0x0162, glyph_name: "Tcommaaccent" },
+    UnicodeGlyphPair { unicode: 0x0163, glyph_name: "tcommaaccent" },
+    UnicodeGlyphPair { unicode: 0x0164, glyph_name: "Tcaron" },
+    UnicodeGlyphPair { unicode: 0x0165, glyph_name: "tcaron" },
+    UnicodeGlyphPair { unicode: 0x0166, glyph_name: "Tbar" },
+    UnicodeGlyphPair { unicode: 0x0167, glyph_name: "tbar" },
+    UnicodeGlyphPair { unicode: 0x0168, glyph_name: "Utilde" },
+    UnicodeGlyphPair { unicode: 0x0169, glyph_name: "utilde" },
+    UnicodeGlyphPair { unicode: 0x016A, glyph_name: "Umacron" },
+    UnicodeGlyphPair { unicode: 0x016B, glyph_name: "umacron" },
+    UnicodeGlyphPair { unicode: 0x016C, glyph_name: "Ubreve" },
+    UnicodeGlyphPair { unicode: 0x016D, glyph_name: "ubreve" },
+    UnicodeGlyphPair { unicode: 0x016E, glyph_name: "Uring" },
+    UnicodeGlyphPair { unicode: 0x016F, glyph_name: "uring" },
+    UnicodeGlyphPair { unicode: 0x0170, glyph_name: "Uhungarumlaut" },
+    UnicodeGlyphPair { unicode: 0x0171, glyph_name: "uhungarumlaut" },
+    UnicodeGlyphPair { unicode: 0x0172, glyph_name: "Uogonek" },
+    UnicodeGlyphPair { unicode: 0x0173, glyph_name: "uogonek" },
+    UnicodeGlyphPair { unicode: 0x0174, glyph_name: "Wcircumflex" },
+    UnicodeGlyphPair { unicode: 0x0175, glyph_name: "wcircumflex" },
+    UnicodeGlyphPair { unicode: 0x0176, glyph_name: "Ycircumflex" },
+    UnicodeGlyphPair { unicode: 0x0177, glyph_name: "ycircumflex" },
+    UnicodeGlyphPair { unicode: 0x0178, glyph_name: "Ydieresis" },
+    UnicodeGlyphPair { unicode: 0x0179, glyph_name: "Zacute" },
+    UnicodeGlyphPair { unicode: 0x017A, glyph_name: "zacute" },
+    UnicodeGlyphPair { unicode: 0x017B, glyph_name: "Zdotaccent" },
+    UnicodeGlyphPair { unicode: 0x017C, glyph_name: "zdotaccent" },
+    UnicodeGlyphPair { unicode: 0x017D, glyph_name: "Zcaron" },
+    UnicodeGlyphPair { unicode: 0x017E, glyph_name: "zcaron" },
+    UnicodeGlyphPair { unicode: 0x017F, glyph_name: "longs" },
+    UnicodeGlyphPair { unicode: 0x0192, glyph_name: "florin" },
+    UnicodeGlyphPair { unicode: 0x01A0, glyph_name: "Ohorn" },
+    UnicodeGlyphPair { unicode: 0x01A1, glyph_name: "ohorn" },
+    UnicodeGlyphPair { unicode: 0x01AF, glyph_name: "Uhorn" },
+    UnicodeGlyphPair { unicode: 0x01B0, glyph_name: "uhorn" },
+    UnicodeGlyphPair { unicode: 0x01E6, glyph_name: "Gcaron" },
+    UnicodeGlyphPair { unicode: 0x01E7, glyph_name: "gcaron" },
+    UnicodeGlyphPair { unicode: 0x01FA, glyph_name: "Aringacute" },
+    UnicodeGlyphPair { unicode: 0x01FB, glyph_name: "aringacute" },
+    UnicodeGlyphPair { unicode: 0x01FC, glyph_name: "AEacute" },
+    UnicodeGlyphPair { unicode: 0x01FD, glyph_name: "aeacute" },
+    UnicodeGlyphPair { unicode: 0x01FE, glyph_name: "Oslashacute" },
+    UnicodeGlyphPair { unicode: 0x01FF, glyph_name: "oslashacute" },
+    UnicodeGlyphPair { unicode: 0x0218, glyph_name: "Scommaaccent" },
+    UnicodeGlyphPair { unicode: 0x0219, glyph_name: "scommaaccent" },
+    UnicodeGlyphPair { unicode: 0x021A, glyph_name: "Tcommaaccent" },
+    UnicodeGlyphPair { unicode: 0x021B, glyph_name: "tcommaaccent" },
+    UnicodeGlyphPair { unicode: 0x02BC, glyph_name: "afii57929" },
+    UnicodeGlyphPair { unicode: 0x02BD, glyph_name: "afii64937" },
+    UnicodeGlyphPair { unicode: 0x02C6, glyph_name: "circumflex" },
+    UnicodeGlyphPair { unicode: 0x02C7, glyph_name: "caron" },
+    UnicodeGlyphPair { unicode: 0x02C9, glyph_name: "macron" },
+    UnicodeGlyphPair { unicode: 0x02D8, glyph_name: "breve" },
+    UnicodeGlyphPair { unicode: 0x02D9, glyph_name: "dotaccent" },
+    UnicodeGlyphPair { unicode: 0x02DA, glyph_name: "ring" },
+    UnicodeGlyphPair { unicode: 0x02DB, glyph_name: "ogonek" },
+    UnicodeGlyphPair { unicode: 0x02DC, glyph_name: "tilde" },
+    UnicodeGlyphPair { unicode: 0x02DD, glyph_name: "hungarumlaut" },
+    UnicodeGlyphPair { unicode: 0x0300, glyph_name: "gravecomb" },
+    UnicodeGlyphPair { unicode: 0x0301, glyph_name: "acutecomb" },
+    UnicodeGlyphPair { unicode: 0x0303, glyph_name: "tildecomb" },
+    UnicodeGlyphPair { unicode: 0x0309, glyph_name: "hookabovecomb" },
+    UnicodeGlyphPair { unicode: 0x0323, glyph_name: "dotbelowcomb" },
+    UnicodeGlyphPair { unicode: 0x0384, glyph_name: "tonos" },
+    UnicodeGlyphPair { unicode: 0x0385, glyph_name: "dieresistonos" },
+    UnicodeGlyphPair { unicode: 0x0386, glyph_name: "Alphatonos" },
+    UnicodeGlyphPair { unicode: 0x0387, glyph_name: "anoteleia" },
+    UnicodeGlyphPair { unicode: 0x0388, glyph_name: "Epsilontonos" },
+    UnicodeGlyphPair { unicode: 0x0389, glyph_name: "Etatonos" },
+    UnicodeGlyphPair { unicode: 0x038A, glyph_name: "Iotatonos" },
+    UnicodeGlyphPair { unicode: 0x038C, glyph_name: "Omicrontonos" },
+    UnicodeGlyphPair { unicode: 0x038E, glyph_name: "Upsilontonos" },
+    UnicodeGlyphPair { unicode: 0x038F, glyph_name: "Omegatonos" },
+    UnicodeGlyphPair { unicode: 0x0390, glyph_name: "iotadieresistonos" },
+    UnicodeGlyphPair { unicode: 0x0391, glyph_name: "Alpha" },
+    UnicodeGlyphPair { unicode: 0x0392, glyph_name: "Beta" },
+    UnicodeGlyphPair { unicode: 0x0393, glyph_name: "Gamma" },
+    UnicodeGlyphPair { unicode: 0x0394, glyph_name: "Delta" },
+    UnicodeGlyphPair { unicode: 0x0395, glyph_name: "Epsilon" },
+    UnicodeGlyphPair { unicode: 0x0396, glyph_name: "Zeta" },
+    UnicodeGlyphPair { unicode: 0x0397, glyph_name: "Eta" },
+    UnicodeGlyphPair { unicode: 0x0398, glyph_name: "Theta" },
+    UnicodeGlyphPair { unicode: 0x0399, glyph_name: "Iota" },
+    UnicodeGlyphPair { unicode: 0x039A, glyph_name: "Kappa" },
+    UnicodeGlyphPair { unicode: 0x039B, glyph_name: "Lambda" },
+    UnicodeGlyphPair { unicode: 0x039C, glyph_name: "Mu" },
+    UnicodeGlyphPair { unicode: 0x039D, glyph_name: "Nu" },
+    UnicodeGlyphPair { unicode: 0x039E, glyph_name: "Xi" },
+    UnicodeGlyphPair { unicode: 0x039F, glyph_name: "Omicron" },
+    UnicodeGlyphPair { unicode: 0x03A0, glyph_name: "Pi" },
+    UnicodeGlyphPair { unicode: 0x03A1, glyph_name: "Rho" },
+    UnicodeGlyphPair { unicode: 0x03A3, glyph_name: "Sigma" },
+    UnicodeGlyphPair { unicode: 0x03A4, glyph_name: "Tau" },
+    UnicodeGlyphPair { unicode: 0x03A5, glyph_name: "Upsilon" },
+    UnicodeGlyphPair { unicode: 0x03A6, glyph_name: "Phi" },
+    UnicodeGlyphPair { unicode: 0x03A7, glyph_name: "Chi" },
+    UnicodeGlyphPair { unicode: 0x03A8, glyph_name: "Psi" },
+    UnicodeGlyphPair { unicode: 0x03A9, glyph_name: "Omega" },
+    UnicodeGlyphPair { unicode: 0x03AA, glyph_name: "Iotadieresis" },
+    UnicodeGlyphPair { unicode: 0x03AB, glyph_name: "Upsilondieresis" },
+    UnicodeGlyphPair { unicode: 0x03AC, glyph_name: "alphatonos" },
+    UnicodeGlyphPair { unicode: 0x03AD, glyph_name: "epsilontonos" },
+    UnicodeGlyphPair { unicode: 0x03AE, glyph_name: "etatonos" },
+    UnicodeGlyphPair { unicode: 0x03AF, glyph_name: "iotatonos" },
+    UnicodeGlyphPair { unicode: 0x03B0, glyph_name: "upsilondieresistonos" },
+    UnicodeGlyphPair { unicode: 0x03B1, glyph_name: "alpha" },
+    UnicodeGlyphPair { unicode: 0x03B2, glyph_name: "beta" },
+    UnicodeGlyphPair { unicode: 0x03B3, glyph_name: "gamma" },
+    UnicodeGlyphPair { unicode: 0x03B4, glyph_name: "delta" },
+    UnicodeGlyphPair { unicode: 0x03B5, glyph_name: "epsilon" },
+    UnicodeGlyphPair { unicode: 0x03B6, glyph_name: "zeta" },
+    UnicodeGlyphPair { unicode: 0x03B7, glyph_name: "eta" },
+    UnicodeGlyphPair { unicode: 0x03B8, glyph_name: "theta" },
+    UnicodeGlyphPair { unicode: 0x03B9, glyph_name: "iota" },
+    UnicodeGlyphPair { unicode: 0x03BA, glyph_name: "kappa" },
+    UnicodeGlyphPair { unicode: 0x03BB, glyph_name: "lambda" },
+    UnicodeGlyphPair { unicode: 0x03BC, glyph_name: "mu" },
+    UnicodeGlyphPair { unicode: 0x03BD, glyph_name: "nu" },
+    UnicodeGlyphPair { unicode: 0x03BE, glyph_name: "xi" },
+    UnicodeGlyphPair { unicode: 0x03BF, glyph_name: "omicron" },
+    UnicodeGlyphPair { unicode: 0x03C0, glyph_name: "pi" },
+    UnicodeGlyphPair { unicode: 0x03C1, glyph_name: "rho" },
+    UnicodeGlyphPair { unicode: 0x03C2, glyph_name: "sigma1" },
+    UnicodeGlyphPair { unicode: 0x03C3, glyph_name: "sigma" },
+    UnicodeGlyphPair { unicode: 0x03C4, glyph_name: "tau" },
+    UnicodeGlyphPair { unicode: 0x03C5, glyph_name: "upsilon" },
+    UnicodeGlyphPair { unicode: 0x03C6, glyph_name: "phi" },
+    UnicodeGlyphPair { unicode: 0x03C7, glyph_name: "chi" },
+    UnicodeGlyphPair { unicode: 0x03C8, glyph_name: "psi" },
+    UnicodeGlyphPair { unicode: 0x03C9, glyph_name: "omega" },
+    UnicodeGlyphPair { unicode: 0x03CA, glyph_name: "iotadieresis" },
+    UnicodeGlyphPair { unicode: 0x03CB, glyph_name: "upsilondieresis" },
+    UnicodeGlyphPair { unicode: 0x03CC, glyph_name: "omicrontonos" },
+    UnicodeGlyphPair { unicode: 0x03CD, glyph_name: "upsilontonos" },
+    UnicodeGlyphPair { unicode: 0x03CE, glyph_name: "omegatonos" },
+    UnicodeGlyphPair { unicode: 0x03D1, glyph_name: "theta1" },
+    UnicodeGlyphPair { unicode: 0x03D2, glyph_name: "Upsilon1" },
+    UnicodeGlyphPair { unicode: 0x03D5, glyph_name: "phi1" },
+    UnicodeGlyphPair { unicode: 0x03D6, glyph_name: "omega1" },
+    UnicodeGlyphPair { unicode: 0x0401, glyph_name: "afii10023" },
+    UnicodeGlyphPair { unicode: 0x0402, glyph_name: "afii10051" },
+    UnicodeGlyphPair { unicode: 0x0403, glyph_name: "afii10052" },
+    UnicodeGlyphPair { unicode: 0x0404, glyph_name: "afii10053" },
+    UnicodeGlyphPair { unicode: 0x0405, glyph_name: "afii10054" },
+    UnicodeGlyphPair { unicode: 0x0406, glyph_name: "afii10055" },
+    UnicodeGlyphPair { unicode: 0x0407, glyph_name: "afii10056" },
+    UnicodeGlyphPair { unicode: 0x0408, glyph_name: "afii10057" },
+    UnicodeGlyphPair { unicode: 0x0409, glyph_name: "afii10058" },
+    UnicodeGlyphPair { unicode: 0x040A, glyph_name: "afii10059" },
+    UnicodeGlyphPair { unicode: 0x040B, glyph_name: "afii10060" },
+    UnicodeGlyphPair { unicode: 0x040C, glyph_name: "afii10061" },
+    UnicodeGlyphPair { unicode: 0x040E, glyph_name: "afii10062" },
+    UnicodeGlyphPair { unicode: 0x040F, glyph_name: "afii10145" },
+    UnicodeGlyphPair { unicode: 0x0410, glyph_name: "afii10017" },
+    UnicodeGlyphPair { unicode: 0x0411, glyph_name: "afii10018" },
+    UnicodeGlyphPair { unicode: 0x0412, glyph_name: "afii10019" },
+    UnicodeGlyphPair { unicode: 0x0413, glyph_name: "afii10020" },
+    UnicodeGlyphPair { unicode: 0x0414, glyph_name: "afii10021" },
+    UnicodeGlyphPair { unicode: 0x0415, glyph_name: "afii10022" },
+    UnicodeGlyphPair { unicode: 0x0416, glyph_name: "afii10024" },
+    UnicodeGlyphPair { unicode: 0x0417, glyph_name: "afii10025" },
+    UnicodeGlyphPair { unicode: 0x0418, glyph_name: "afii10026" },
+    UnicodeGlyphPair { unicode: 0x0419, glyph_name: "afii10027" },
+    UnicodeGlyphPair { unicode: 0x041A, glyph_name: "afii10028" },
+    UnicodeGlyphPair { unicode: 0x041B, glyph_name: "afii10029" },
+    UnicodeGlyphPair { unicode: 0x041C, glyph_name: "afii10030" },
+    UnicodeGlyphPair { unicode: 0x041D, glyph_name: "afii10031" },
+    UnicodeGlyphPair { unicode: 0x041E, glyph_name: "afii10032" },
+    UnicodeGlyphPair { unicode: 0x041F, glyph_name: "afii10033" },
+    UnicodeGlyphPair { unicode: 0x0420, glyph_name: "afii10034" },
+    UnicodeGlyphPair { unicode: 0x0421, glyph_name: "afii10035" },
+    UnicodeGlyphPair { unicode: 0x0422, glyph_name: "afii10036" },
+    UnicodeGlyphPair { unicode: 0x0423, glyph_name: "afii10037" },
+    UnicodeGlyphPair { unicode: 0x0424, glyph_name: "afii10038" },
+    UnicodeGlyphPair { unicode: 0x0425, glyph_name: "afii10039" },
+    UnicodeGlyphPair { unicode: 0x0426, glyph_name: "afii10040" },
+    UnicodeGlyphPair { unicode: 0x0427, glyph_name: "afii10041" },
+    UnicodeGlyphPair { unicode: 0x0428, glyph_name: "afii10042" },
+    UnicodeGlyphPair { unicode: 0x0429, glyph_name: "afii10043" },
+    UnicodeGlyphPair { unicode: 0x042A, glyph_name: "afii10044" },
+    UnicodeGlyphPair { unicode: 0x042B, glyph_name: "afii10045" },
+    UnicodeGlyphPair { unicode: 0x042C, glyph_name: "afii10046" },
+    UnicodeGlyphPair { unicode: 0x042D, glyph_name: "afii10047" },
+    UnicodeGlyphPair { unicode: 0x042E, glyph_name: "afii10048" },
+    UnicodeGlyphPair { unicode: 0x042F, glyph_name: "afii10049" },
+    UnicodeGlyphPair { unicode: 0x0430, glyph_name: "afii10065" },
+    UnicodeGlyphPair { unicode: 0x0431, glyph_name: "afii10066" },
+    UnicodeGlyphPair { unicode: 0x0432, glyph_name: "afii10067" },
+    UnicodeGlyphPair { unicode: 0x0433, glyph_name: "afii10068" },
+    UnicodeGlyphPair { unicode: 0x0434, glyph_name: "afii10069" },
+    UnicodeGlyphPair { unicode: 0x0435, glyph_name: "afii10070" },
+    UnicodeGlyphPair { unicode: 0x0436, glyph_name: "afii10072" },
+    UnicodeGlyphPair { unicode: 0x0437, glyph_name: "afii10073" },
+    UnicodeGlyphPair { unicode: 0x0438, glyph_name: "afii10074" },
+    UnicodeGlyphPair { unicode: 0x0439, glyph_name: "afii10075" },
+    UnicodeGlyphPair { unicode: 0x043A, glyph_name: "afii10076" },
+    UnicodeGlyphPair { unicode: 0x043B, glyph_name: "afii10077" },
+    UnicodeGlyphPair { unicode: 0x043C, glyph_name: "afii10078" },
+    UnicodeGlyphPair { unicode: 0x043D, glyph_name: "afii10079" },
+    UnicodeGlyphPair { unicode: 0x043E, glyph_name: "afii10080" },
+    UnicodeGlyphPair { unicode: 0x043F, glyph_name: "afii10081" },
+    UnicodeGlyphPair { unicode: 0x0440, glyph_name: "afii10082" },
+    UnicodeGlyphPair { unicode: 0x0441, glyph_name: "afii10083" },
+    UnicodeGlyphPair { unicode: 0x0442, glyph_name: "afii10084" },
+    UnicodeGlyphPair { unicode: 0x0443, glyph_name: "afii10085" },
+    UnicodeGlyphPair { unicode: 0x0444, glyph_name: "afii10086" },
+    UnicodeGlyphPair { unicode: 0x0445, glyph_name: "afii10087" },
+    UnicodeGlyphPair { unicode: 0x0446, glyph_name: "afii10088" },
+    UnicodeGlyphPair { unicode: 0x0447, glyph_name: "afii10089" },
+    UnicodeGlyphPair { unicode: 0x0448, glyph_name: "afii10090" },
+    UnicodeGlyphPair { unicode: 0x0449, glyph_name: "afii10091" },
+    UnicodeGlyphPair { unicode: 0x044A, glyph_name: "afii10092" },
+    UnicodeGlyphPair { unicode: 0x044B, glyph_name: "afii10093" },
+    UnicodeGlyphPair { unicode: 0x044C, glyph_name: "afii10094" },
+    UnicodeGlyphPair { unicode: 0x044D, glyph_name: "afii10095" },
+    UnicodeGlyphPair { unicode: 0x044E, glyph_name: "afii10096" },
+    UnicodeGlyphPair { unicode: 0x044F, glyph_name: "afii10097" },
+    UnicodeGlyphPair { unicode: 0x0451, glyph_name: "afii10071" },
+    UnicodeGlyphPair { unicode: 0x0452, glyph_name: "afii10099" },
+    UnicodeGlyphPair { unicode: 0x0453, glyph_name: "afii10100" },
+    UnicodeGlyphPair { unicode: 0x0454, glyph_name: "afii10101" },
+    UnicodeGlyphPair { unicode: 0x0455, glyph_name: "afii10102" },
+    UnicodeGlyphPair { unicode: 0x0456, glyph_name: "afii10103" },
+    UnicodeGlyphPair { unicode: 0x0457, glyph_name: "afii10104" },
+    UnicodeGlyphPair { unicode: 0x0458, glyph_name: "afii10105" },
+    UnicodeGlyphPair { unicode: 0x0459, glyph_name: "afii10106" },
+    UnicodeGlyphPair { unicode: 0x045A, glyph_name: "afii10107" },
+    UnicodeGlyphPair { unicode: 0x045B, glyph_name: "afii10108" },
+    UnicodeGlyphPair { unicode: 0x045C, glyph_name: "afii10109" },
+    UnicodeGlyphPair { unicode: 0x045E, glyph_name: "afii10110" },
+    UnicodeGlyphPair { unicode: 0x045F, glyph_name: "afii10193" },
+    UnicodeGlyphPair { unicode: 0x0462, glyph_name: "afii10146" },
+    UnicodeGlyphPair { unicode: 0x0463, glyph_name: "afii10194" },
+    UnicodeGlyphPair { unicode: 0x0472, glyph_name: "afii10147" },
+    UnicodeGlyphPair { unicode: 0x0473, glyph_name: "afii10195" },
+    UnicodeGlyphPair { unicode: 0x0474, glyph_name: "afii10148" },
+    UnicodeGlyphPair { unicode: 0x0475, glyph_name: "afii10196" },
+    UnicodeGlyphPair { unicode: 0x0490, glyph_name: "afii10050" },
+    UnicodeGlyphPair { unicode: 0x0491, glyph_name: "afii10098" },
+    UnicodeGlyphPair { unicode: 0x04D9, glyph_name: "afii10846" },
+    UnicodeGlyphPair { unicode: 0x05B0, glyph_name: "afii57799" },
+    UnicodeGlyphPair { unicode: 0x05B1, glyph_name: "afii57801" },
+    UnicodeGlyphPair { unicode: 0x05B2, glyph_name: "afii57800" },
+    UnicodeGlyphPair { unicode: 0x05B3, glyph_name: "afii57802" },
+    UnicodeGlyphPair { unicode: 0x05B4, glyph_name: "afii57793" },
+    UnicodeGlyphPair { unicode: 0x05B5, glyph_name: "afii57794" },
+    UnicodeGlyphPair { unicode: 0x05B6, glyph_name: "afii57795" },
+    UnicodeGlyphPair { unicode: 0x05B7, glyph_name: "afii57798" },
+    UnicodeGlyphPair { unicode: 0x05B8, glyph_name: "afii57797" },
+    UnicodeGlyphPair { unicode: 0x05B9, glyph_name: "afii57806" },
+    UnicodeGlyphPair { unicode: 0x05BB, glyph_name: "afii57796" },
+    UnicodeGlyphPair { unicode: 0x05BC, glyph_name: "afii57807" },
+    UnicodeGlyphPair { unicode: 0x05BD, glyph_name: "afii57839" },
+    UnicodeGlyphPair { unicode: 0x05BE, glyph_name: "afii57645" },
+    UnicodeGlyphPair { unicode: 0x05BF, glyph_name: "afii57841" },
+    UnicodeGlyphPair { unicode: 0x05C0, glyph_name: "afii57842" },
+    UnicodeGlyphPair { unicode: 0x05C1, glyph_name: "afii57804" },
+    UnicodeGlyphPair { unicode: 0x05C2, glyph_name: "afii57803" },
+    UnicodeGlyphPair { unicode: 0x05C3, glyph_name: "afii57658" },
+    UnicodeGlyphPair { unicode: 0x05D0, glyph_name: "afii57664" },
+    UnicodeGlyphPair { unicode: 0x05D1, glyph_name: "afii57665" },
+    UnicodeGlyphPair { unicode: 0x05D2, glyph_name: "afii57666" },
+    UnicodeGlyphPair { unicode: 0x05D3, glyph_name: "afii57667" },
+    UnicodeGlyphPair { unicode: 0x05D4, glyph_name: "afii57668" },
+    UnicodeGlyphPair { unicode: 0x05D5, glyph_name: "afii57669" },
+    UnicodeGlyphPair { unicode: 0x05D6, glyph_name: "afii57670" },
+    UnicodeGlyphPair { unicode: 0x05D7, glyph_name: "afii57671" },
+    UnicodeGlyphPair { unicode: 0x05D8, glyph_name: "afii57672" },
+    UnicodeGlyphPair { unicode: 0x05D9, glyph_name: "afii57673" },
+    UnicodeGlyphPair { unicode: 0x05DA, glyph_name: "afii57674" },
+    UnicodeGlyphPair { unicode: 0x05DB, glyph_name: "afii57675" },
+    UnicodeGlyphPair { unicode: 0x05DC, glyph_name: "afii57676" },
+    UnicodeGlyphPair { unicode: 0x05DD, glyph_name: "afii57677" },
+    UnicodeGlyphPair { unicode: 0x05DE, glyph_name: "afii57678" },
+    UnicodeGlyphPair { unicode: 0x05DF, glyph_name: "afii57679" },
+    UnicodeGlyphPair { unicode: 0x05E0, glyph_name: "afii57680" },
+    UnicodeGlyphPair { unicode: 0x05E1, glyph_name: "afii57681" },
+    UnicodeGlyphPair { unicode: 0x05E2, glyph_name: "afii57682" },
+    UnicodeGlyphPair { unicode: 0x05E3, glyph_name: "afii57683" },
+    UnicodeGlyphPair { unicode: 0x05E4, glyph_name: "afii57684" },
+    UnicodeGlyphPair { unicode: 0x05E5, glyph_name: "afii57685" },
+    UnicodeGlyphPair { unicode: 0x05E6, glyph_name: "afii57686" },
+    UnicodeGlyphPair { unicode: 0x05E7, glyph_name: "afii57687" },
+    UnicodeGlyphPair { unicode: 0x05E8, glyph_name: "afii57688" },
+    UnicodeGlyphPair { unicode: 0x05E9, glyph_name: "afii57689" },
+    UnicodeGlyphPair { unicode: 0x05EA, glyph_name: "afii57690" },
+    UnicodeGlyphPair { unicode: 0x05F0, glyph_name: "afii57716" },
+    UnicodeGlyphPair { unicode: 0x05F1, glyph_name: "afii57717" },
+    UnicodeGlyphPair { unicode: 0x05F2, glyph_name: "afii57718" },
+    UnicodeGlyphPair { unicode: 0x060C, glyph_name: "afii57388" },
+    UnicodeGlyphPair { unicode: 0x061B, glyph_name: "afii57403" },
+    UnicodeGlyphPair { unicode: 0x061F, glyph_name: "afii57407" },
+    UnicodeGlyphPair { unicode: 0x0621, glyph_name: "afii57409" },
+    UnicodeGlyphPair { unicode: 0x0622, glyph_name: "afii57410" },
+    UnicodeGlyphPair { unicode: 0x0623, glyph_name: "afii57411" },
+    UnicodeGlyphPair { unicode: 0x0624, glyph_name: "afii57412" },
+    UnicodeGlyphPair { unicode: 0x0625, glyph_name: "afii57413" },
+    UnicodeGlyphPair { unicode: 0x0626, glyph_name: "afii57414" },
+    UnicodeGlyphPair { unicode: 0x0627, glyph_name: "afii57415" },
+    UnicodeGlyphPair { unicode: 0x0628, glyph_name: "afii57416" },
+    UnicodeGlyphPair { unicode: 0x0629, glyph_name: "afii57417" },
+    UnicodeGlyphPair { unicode: 0x062A, glyph_name: "afii57418" },
+    UnicodeGlyphPair { unicode: 0x062B, glyph_name: "afii57419" },
+    UnicodeGlyphPair { unicode: 0x062C, glyph_name: "afii57420" },
+    UnicodeGlyphPair { unicode: 0x062D, glyph_name: "afii57421" },
+    UnicodeGlyphPair { unicode: 0x062E, glyph_name: "afii57422" },
+    UnicodeGlyphPair { unicode: 0x062F, glyph_name: "afii57423" },
+    UnicodeGlyphPair { unicode: 0x0630, glyph_name: "afii57424" },
+    UnicodeGlyphPair { unicode: 0x0631, glyph_name: "afii57425" },
+    UnicodeGlyphPair { unicode: 0x0632, glyph_name: "afii57426" },
+    UnicodeGlyphPair { unicode: 0x0633, glyph_name: "afii57427" },
+    UnicodeGlyphPair { unicode: 0x0634, glyph_name: "afii57428" },
+    UnicodeGlyphPair { unicode: 0x0635, glyph_name: "afii57429" },
+    UnicodeGlyphPair { unicode: 0x0636, glyph_name: "afii57430" },
+    UnicodeGlyphPair { unicode: 0x0637, glyph_name: "afii57431" },
+    UnicodeGlyphPair { unicode: 0x0638, glyph_name: "afii57432" },
+    UnicodeGlyphPair { unicode: 0x0639, glyph_name: "afii57433" },
+    UnicodeGlyphPair { unicode: 0x063A, glyph_name: "afii57434" },
+    UnicodeGlyphPair { unicode: 0x0640, glyph_name: "afii57440" },
+    UnicodeGlyphPair { unicode: 0x0641, glyph_name: "afii57441" },
+    UnicodeGlyphPair { unicode: 0x0642, glyph_name: "afii57442" },
+    UnicodeGlyphPair { unicode: 0x0643, glyph_name: "afii57443" },
+    UnicodeGlyphPair { unicode: 0x0644, glyph_name: "afii57444" },
+    UnicodeGlyphPair { unicode: 0x0645, glyph_name: "afii57445" },
+    UnicodeGlyphPair { unicode: 0x0646, glyph_name: "afii57446" },
+    UnicodeGlyphPair { unicode: 0x0647, glyph_name: "afii57470" },
+    UnicodeGlyphPair { unicode: 0x0648, glyph_name: "afii57448" },
+    UnicodeGlyphPair { unicode: 0x0649, glyph_name: "afii57449" },
+    UnicodeGlyphPair { unicode: 0x064A, glyph_name: "afii57450" },
+    UnicodeGlyphPair { unicode: 0x064B, glyph_name: "afii57451" },
+    UnicodeGlyphPair { unicode: 0x064C, glyph_name: "afii57452" },
+    UnicodeGlyphPair { unicode: 0x064D, glyph_name: "afii57453" },
+    UnicodeGlyphPair { unicode: 0x064E, glyph_name: "afii57454" },
+    UnicodeGlyphPair { unicode: 0x064F, glyph_name: "afii57455" },
+    UnicodeGlyphPair { unicode: 0x0650, glyph_name: "afii57456" },
+    UnicodeGlyphPair { unicode: 0x0651, glyph_name: "afii57457" },
+    UnicodeGlyphPair { unicode: 0x0652, glyph_name: "afii57458" },
+    UnicodeGlyphPair { unicode: 0x0660, glyph_name: "afii57392" },
+    UnicodeGlyphPair { unicode: 0x0661, glyph_name: "afii57393" },
+    UnicodeGlyphPair { unicode: 0x0662, glyph_name: "afii57394" },
+    UnicodeGlyphPair { unicode: 0x0663, glyph_name: "afii57395" },
+    UnicodeGlyphPair { unicode: 0x0664, glyph_name: "afii57396" },
+    UnicodeGlyphPair { unicode: 0x0665, glyph_name: "afii57397" },
+    UnicodeGlyphPair { unicode: 0x0666, glyph_name: "afii57398" },
+    UnicodeGlyphPair { unicode: 0x0667, glyph_name: "afii57399" },
+    UnicodeGlyphPair { unicode: 0x0668, glyph_name: "afii57400" },
+    UnicodeGlyphPair { unicode: 0x0669, glyph_name: "afii57401" },
+    UnicodeGlyphPair { unicode: 0x066A, glyph_name: "afii57381" },
+    UnicodeGlyphPair { unicode: 0x066D, glyph_name: "afii63167" },
+    UnicodeGlyphPair { unicode: 0x0679, glyph_name: "afii57511" },
+    UnicodeGlyphPair { unicode: 0x067E, glyph_name: "afii57506" },
+    UnicodeGlyphPair { unicode: 0x0686, glyph_name: "afii57507" },
+    UnicodeGlyphPair { unicode: 0x0688, glyph_name: "afii57512" },
+    UnicodeGlyphPair { unicode: 0x0691, glyph_name: "afii57513" },
+    UnicodeGlyphPair { unicode: 0x0698, glyph_name: "afii57508" },
+    UnicodeGlyphPair { unicode: 0x06A4, glyph_name: "afii57505" },
+    UnicodeGlyphPair { unicode: 0x06AF, glyph_name: "afii57509" },
+    UnicodeGlyphPair { unicode: 0x06BA, glyph_name: "afii57514" },
+    UnicodeGlyphPair { unicode: 0x06D2, glyph_name: "afii57519" },
+    UnicodeGlyphPair { unicode: 0x06D5, glyph_name: "afii57534" },
+    UnicodeGlyphPair { unicode: 0x1E80, glyph_name: "Wgrave" },
+    UnicodeGlyphPair { unicode: 0x1E81, glyph_name: "wgrave" },
+    UnicodeGlyphPair { unicode: 0x1E82, glyph_name: "Wacute" },
+    UnicodeGlyphPair { unicode: 0x1E83, glyph_name: "wacute" },
+    UnicodeGlyphPair { unicode: 0x1E84, glyph_name: "Wdieresis" },
+    UnicodeGlyphPair { unicode: 0x1E85, glyph_name: "wdieresis" },
+    UnicodeGlyphPair { unicode: 0x1EF2, glyph_name: "Ygrave" },
+    UnicodeGlyphPair { unicode: 0x1EF3, glyph_name: "ygrave" },
+    UnicodeGlyphPair { unicode: 0x200C, glyph_name: "afii61664" },
+    UnicodeGlyphPair { unicode: 0x200D, glyph_name: "afii301" },
+    UnicodeGlyphPair { unicode: 0x200E, glyph_name: "afii299" },
+    UnicodeGlyphPair { unicode: 0x200F, glyph_name: "afii300" },
+    UnicodeGlyphPair { unicode: 0x2012, glyph_name: "figuredash" },
+    UnicodeGlyphPair { unicode: 0x2013, glyph_name: "endash" },
+    UnicodeGlyphPair { unicode: 0x2014, glyph_name: "emdash" },
+    UnicodeGlyphPair { unicode: 0x2015, glyph_name: "afii00208" },
+    UnicodeGlyphPair { unicode: 0x2017, glyph_name: "underscoredbl" },
+    UnicodeGlyphPair { unicode: 0x2018, glyph_name: "quoteleft" },
+    UnicodeGlyphPair { unicode: 0x2019, glyph_name: "quoteright" },
+    UnicodeGlyphPair { unicode: 0x201A, glyph_name: "quotesinglbase" },
+    UnicodeGlyphPair { unicode: 0x201B, glyph_name: "quotereversed" },
+    UnicodeGlyphPair { unicode: 0x201C, glyph_name: "quotedblleft" },
+    UnicodeGlyphPair { unicode: 0x201D, glyph_name: "quotedblright" },
+    UnicodeGlyphPair { unicode: 0x201E, glyph_name: "quotedblbase" },
+    UnicodeGlyphPair { unicode: 0x2020, glyph_name: "dagger" },
+    UnicodeGlyphPair { unicode: 0x2021, glyph_name: "daggerdbl" },
+    UnicodeGlyphPair { unicode: 0x2022, glyph_name: "bullet" },
+    UnicodeGlyphPair { unicode: 0x2024, glyph_name: "onedotenleader" },
+    UnicodeGlyphPair { unicode: 0x2025, glyph_name: "twodotenleader" },
+    UnicodeGlyphPair { unicode: 0x2026, glyph_name: "ellipsis" },
+    UnicodeGlyphPair { unicode: 0x202C, glyph_name: "afii61573" },
+    UnicodeGlyphPair { unicode: 0x202D, glyph_name: "afii61574" },
+    UnicodeGlyphPair { unicode: 0x202E, glyph_name: "afii61575" },
+    UnicodeGlyphPair { unicode: 0x2030, glyph_name: "perthousand" },
+    UnicodeGlyphPair { unicode: 0x2032, glyph_name: "minute" },
+    UnicodeGlyphPair { unicode: 0x2033, glyph_name: "second" },
+    UnicodeGlyphPair { unicode: 0x2039, glyph_name: "guilsinglleft" },
+    UnicodeGlyphPair { unicode: 0x203A, glyph_name: "guilsinglright" },
+    UnicodeGlyphPair { unicode: 0x203C, glyph_name: "exclamdbl" },
+    UnicodeGlyphPair { unicode: 0x2044, glyph_name: "fraction" },
+    UnicodeGlyphPair { unicode: 0x2070, glyph_name: "zerosuperior" },
+    UnicodeGlyphPair { unicode: 0x2074, glyph_name: "foursuperior" },
+    UnicodeGlyphPair { unicode: 0x2075, glyph_name: "fivesuperior" },
+    UnicodeGlyphPair { unicode: 0x2076, glyph_name: "sixsuperior" },
+    UnicodeGlyphPair { unicode: 0x2077, glyph_name: "sevensuperior" },
+    UnicodeGlyphPair { unicode: 0x2078, glyph_name: "eightsuperior" },
+    UnicodeGlyphPair { unicode: 0x2079, glyph_name: "ninesuperior" },
+    UnicodeGlyphPair { unicode: 0x207D, glyph_name: "parenleftsuperior" },
+    UnicodeGlyphPair { unicode: 0x207E, glyph_name: "parenrightsuperior" },
+    UnicodeGlyphPair { unicode: 0x207F, glyph_name: "nsuperior" },
+    UnicodeGlyphPair { unicode: 0x2080, glyph_name: "zeroinferior" },
+    UnicodeGlyphPair { unicode: 0x2081, glyph_name: "oneinferior" },
+    UnicodeGlyphPair { unicode: 0x2082, glyph_name: "twoinferior" },
+    UnicodeGlyphPair { unicode: 0x2083, glyph_name: "threeinferior" },
+    UnicodeGlyphPair { unicode: 0x2084, glyph_name: "fourinferior" },
+    UnicodeGlyphPair { unicode: 0x2085, glyph_name: "fiveinferior" },
+    UnicodeGlyphPair { unicode: 0x2086, glyph_name: "sixinferior" },
+    UnicodeGlyphPair { unicode: 0x2087, glyph_name: "seveninferior" },
+    UnicodeGlyphPair { unicode: 0x2088, glyph_name: "eightinferior" },
+    UnicodeGlyphPair { unicode: 0x2089, glyph_name: "nineinferior" },
+    UnicodeGlyphPair { unicode: 0x208D, glyph_name: "parenleftinferior" },
+    UnicodeGlyphPair { unicode: 0x208E, glyph_name: "parenrightinferior" },
+    UnicodeGlyphPair { unicode: 0x20A1, glyph_name: "colonmonetary" },
+    UnicodeGlyphPair { unicode: 0x20A3, glyph_name: "franc" },
+    UnicodeGlyphPair { unicode: 0x20A4, glyph_name: "lira" },
+    UnicodeGlyphPair { unicode: 0x20A7, glyph_name: "peseta" },
+    UnicodeGlyphPair { unicode: 0x20AA, glyph_name: "afii57636" },
+    UnicodeGlyphPair { unicode: 0x20AB, glyph_name: "dong" },
+    UnicodeGlyphPair { unicode: 0x20AC, glyph_name: "Euro" },
+    UnicodeGlyphPair { unicode: 0x2105, glyph_name: "afii61248" },
+    UnicodeGlyphPair { unicode: 0x2111, glyph_name: "Ifraktur" },
+    UnicodeGlyphPair { unicode: 0x2113, glyph_name: "afii61289" },
+    UnicodeGlyphPair { unicode: 0x2116, glyph_name: "afii61352" },
+    UnicodeGlyphPair { unicode: 0x2118, glyph_name: "weierstrass" },
+    UnicodeGlyphPair { unicode: 0x211C, glyph_name: "Rfraktur" },
+    UnicodeGlyphPair { unicode: 0x211E, glyph_name: "prescription" },
+    UnicodeGlyphPair { unicode: 0x2122, glyph_name: "trademark" },
+    UnicodeGlyphPair { unicode: 0x2126, glyph_name: "Omega" },
+    UnicodeGlyphPair { unicode: 0x212E, glyph_name: "estimated" },
+    UnicodeGlyphPair { unicode: 0x2135, glyph_name: "aleph" },
+    UnicodeGlyphPair { unicode: 0x2153, glyph_name: "onethird" },
+    UnicodeGlyphPair { unicode: 0x2154, glyph_name: "twothirds" },
+    UnicodeGlyphPair { unicode: 0x215B, glyph_name: "oneeighth" },
+    UnicodeGlyphPair { unicode: 0x215C, glyph_name: "threeeighths" },
+    UnicodeGlyphPair { unicode: 0x215D, glyph_name: "fiveeighths" },
+    UnicodeGlyphPair { unicode: 0x215E, glyph_name: "seveneighths" },
+    UnicodeGlyphPair { unicode: 0x2190, glyph_name: "arrowleft" },
+    UnicodeGlyphPair { unicode: 0x2191, glyph_name: "arrowup" },
+    UnicodeGlyphPair { unicode: 0x2192, glyph_name: "arrowright" },
+    UnicodeGlyphPair { unicode: 0x2193, glyph_name: "arrowdown" },
+    UnicodeGlyphPair { unicode: 0x2194, glyph_name: "arrowboth" },
+    UnicodeGlyphPair { unicode: 0x2195, glyph_name: "arrowupdn" },
+    UnicodeGlyphPair { unicode: 0x21A8, glyph_name: "arrowupdnbse" },
+    UnicodeGlyphPair { unicode: 0x21B5, glyph_name: "carriagereturn" },
+    UnicodeGlyphPair { unicode: 0x21D0, glyph_name: "arrowdblleft" },
+    UnicodeGlyphPair { unicode: 0x21D1, glyph_name: "arrowdblup" },
+    UnicodeGlyphPair { unicode: 0x21D2, glyph_name: "arrowdblright" },
+    UnicodeGlyphPair { unicode: 0x21D3, glyph_name: "arrowdbldown" },
+    UnicodeGlyphPair { unicode: 0x21D4, glyph_name: "arrowdblboth" },
+    UnicodeGlyphPair { unicode: 0x2200, glyph_name: "universal" },
+    UnicodeGlyphPair { unicode: 0x2202, glyph_name: "partialdiff" },
+    UnicodeGlyphPair { unicode: 0x2203, glyph_name: "existential" },
+    UnicodeGlyphPair { unicode: 0x2205, glyph_name: "emptyset" },
+    UnicodeGlyphPair { unicode: 0x2206, glyph_name: "Delta" },
+    UnicodeGlyphPair { unicode: 0x2207, glyph_name: "gradient" },
+    UnicodeGlyphPair { unicode: 0x2208, glyph_name: "element" },
+    UnicodeGlyphPair { unicode: 0x2209, glyph_name: "notelement" },
+    UnicodeGlyphPair { unicode: 0x220B, glyph_name: "suchthat" },
+    UnicodeGlyphPair { unicode: 0x220F, glyph_name: "product" },
+    UnicodeGlyphPair { unicode: 0x2211, glyph_name: "summation" },
+    UnicodeGlyphPair { unicode: 0x2212, glyph_name: "minus" },
+    UnicodeGlyphPair { unicode: 0x2215, glyph_name: "fraction" },
+    UnicodeGlyphPair { unicode: 0x2217, glyph_name: "asteriskmath" },
+    UnicodeGlyphPair { unicode: 0x2219, glyph_name: "periodcentered" },
+    UnicodeGlyphPair { unicode: 0x221A, glyph_name: "radical" },
+    UnicodeGlyphPair { unicode: 0x221D, glyph_name: "proportional" },
+    UnicodeGlyphPair { unicode: 0x221E, glyph_name: "infinity" },
+    UnicodeGlyphPair { unicode: 0x221F, glyph_name: "orthogonal" },
+    UnicodeGlyphPair { unicode: 0x2220, glyph_name: "angle" },
+    UnicodeGlyphPair { unicode: 0x2227, glyph_name: "logicaland" },
+    UnicodeGlyphPair { unicode: 0x2228, glyph_name: "logicalor" },
+    UnicodeGlyphPair { unicode: 0x2229, glyph_name: "intersection" },
+    UnicodeGlyphPair { unicode: 0x222A, glyph_name: "union" },
+    UnicodeGlyphPair { unicode: 0x222B, glyph_name: "integral" },
+    UnicodeGlyphPair { unicode: 0x2234, glyph_name: "therefore" },
+    UnicodeGlyphPair { unicode: 0x223C, glyph_name: "similar" },
+    UnicodeGlyphPair { unicode: 0x2245, glyph_name: "congruent" },
+    UnicodeGlyphPair { unicode: 0x2248, glyph_name: "approxequal" },
+    UnicodeGlyphPair { unicode: 0x2260, glyph_name: "notequal" },
+    UnicodeGlyphPair { unicode: 0x2261, glyph_name: "equivalence" },
+    UnicodeGlyphPair { unicode: 0x2264, glyph_name: "lessequal" },
+    UnicodeGlyphPair { unicode: 0x2265, glyph_name: "greaterequal" },
+    UnicodeGlyphPair { unicode: 0x2282, glyph_name: "propersubset" },
+    UnicodeGlyphPair { unicode: 0x2283, glyph_name: "propersuperset" },
+    UnicodeGlyphPair { unicode: 0x2284, glyph_name: "notsubset" },
+    UnicodeGlyphPair { unicode: 0x2286, glyph_name: "reflexsubset" },
+    UnicodeGlyphPair { unicode: 0x2287, glyph_name: "reflexsuperset" },
+    UnicodeGlyphPair { unicode: 0x2295, glyph_name: "circleplus" },
+    UnicodeGlyphPair { unicode: 0x2297, glyph_name: "circlemultiply" },
+    UnicodeGlyphPair { unicode: 0x22A5, glyph_name: "perpendicular" },
+    UnicodeGlyphPair { unicode: 0x22C5, glyph_name: "dotmath" },
+    UnicodeGlyphPair { unicode: 0x2302, glyph_name: "house" },
+    UnicodeGlyphPair { unicode: 0x2310, glyph_name: "revlogicalnot" },
+    UnicodeGlyphPair { unicode: 0x2320, glyph_name: "integraltp" },
+    UnicodeGlyphPair { unicode: 0x2321, glyph_name: "integralbt" },
+    UnicodeGlyphPair { unicode: 0x2329, glyph_name: "angleleft" },
+    UnicodeGlyphPair { unicode: 0x232A, glyph_name: "angleright" },
+    UnicodeGlyphPair { unicode: 0x2500, glyph_name: "SF100000" },
+    UnicodeGlyphPair { unicode: 0x2502, glyph_name: "SF110000" },
+    UnicodeGlyphPair { unicode: 0x250C, glyph_name: "SF010000" },
+    UnicodeGlyphPair { unicode: 0x2510, glyph_name: "SF030000" },
+    UnicodeGlyphPair { unicode: 0x2514, glyph_name: "SF020000" },
+    UnicodeGlyphPair { unicode: 0x2518, glyph_name: "SF040000" },
+    UnicodeGlyphPair { unicode: 0x251C, glyph_name: "SF080000" },
+    UnicodeGlyphPair { unicode: 0x2524, glyph_name: "SF090000" },
+    UnicodeGlyphPair { unicode: 0x252C, glyph_name: "SF060000" },
+    UnicodeGlyphPair { unicode: 0x2534, glyph_name: "SF070000" },
+    UnicodeGlyphPair { unicode: 0x253C, glyph_name: "SF050000" },
+    UnicodeGlyphPair { unicode: 0x2550, glyph_name: "SF430000" },
+    UnicodeGlyphPair { unicode: 0x2551, glyph_name: "SF240000" },
+    UnicodeGlyphPair { unicode: 0x2552, glyph_name: "SF510000" },
+    UnicodeGlyphPair { unicode: 0x2553, glyph_name: "SF520000" },
+    UnicodeGlyphPair { unicode: 0x2554, glyph_name: "SF390000" },
+    UnicodeGlyphPair { unicode: 0x2555, glyph_name: "SF220000" },
+    UnicodeGlyphPair { unicode: 0x2556, glyph_name: "SF210000" },
+    UnicodeGlyphPair { unicode: 0x2557, glyph_name: "SF250000" },
+    UnicodeGlyphPair { unicode: 0x2558, glyph_name: "SF500000" },
+    UnicodeGlyphPair { unicode: 0x2559, glyph_name: "SF490000" },
+    UnicodeGlyphPair { unicode: 0x255A, glyph_name: "SF380000" },
+    UnicodeGlyphPair { unicode: 0x255B, glyph_name: "SF280000" },
+    UnicodeGlyphPair { unicode: 0x255C, glyph_name: "SF270000" },
+    UnicodeGlyphPair { unicode: 0x255D, glyph_name: "SF260000" },
+    UnicodeGlyphPair { unicode: 0x255E, glyph_name: "SF360000" },
+    UnicodeGlyphPair { unicode: 0x255F, glyph_name: "SF370000" },
+    UnicodeGlyphPair { unicode: 0x2560, glyph_name: "SF420000" },
+    UnicodeGlyphPair { unicode: 0x2561, glyph_name: "SF190000" },
+    UnicodeGlyphPair { unicode: 0x2562, glyph_name: "SF200000" },
+    UnicodeGlyphPair { unicode: 0x2563, glyph_name: "SF230000" },
+    UnicodeGlyphPair { unicode: 0x2564, glyph_name: "SF470000" },
+    UnicodeGlyphPair { unicode: 0x2565, glyph_name: "SF480000" },
+    UnicodeGlyphPair { unicode: 0x2566, glyph_name: "SF410000" },
+    UnicodeGlyphPair { unicode: 0x2567, glyph_name: "SF450000" },
+    UnicodeGlyphPair { unicode: 0x2568, glyph_name: "SF460000" },
+    UnicodeGlyphPair { unicode: 0x2569, glyph_name: "SF400000" },
+    UnicodeGlyphPair { unicode: 0x256A, glyph_name: "SF540000" },
+    UnicodeGlyphPair { unicode: 0x256B, glyph_name: "SF530000" },
+    UnicodeGlyphPair { unicode: 0x256C, glyph_name: "SF440000" },
+    UnicodeGlyphPair { unicode: 0x2580, glyph_name: "upblock" },
+    UnicodeGlyphPair { unicode: 0x2584, glyph_name: "dnblock" },
+    UnicodeGlyphPair { unicode: 0x2588, glyph_name: "block" },
+    UnicodeGlyphPair { unicode: 0x258C, glyph_name: "lfblock" },
+    UnicodeGlyphPair { unicode: 0x2590, glyph_name: "rtblock" },
+    UnicodeGlyphPair { unicode: 0x2591, glyph_name: "ltshade" },
+    UnicodeGlyphPair { unicode: 0x2592, glyph_name: "shade" },
+    UnicodeGlyphPair { unicode: 0x2593, glyph_name: "dkshade" },
+    UnicodeGlyphPair { unicode: 0x25A0, glyph_name: "filledbox" },
+    UnicodeGlyphPair { unicode: 0x25A1, glyph_name: "H22073" },
+    UnicodeGlyphPair { unicode: 0x25AA, glyph_name: "H18543" },
+    UnicodeGlyphPair { unicode: 0x25AB, glyph_name: "H18551" },
+    UnicodeGlyphPair { unicode: 0x25AC, glyph_name: "filledrect" },
+    UnicodeGlyphPair { unicode: 0x25B2, glyph_name: "triagup" },
+    UnicodeGlyphPair { unicode: 0x25BA, glyph_name: "triagrt" },
+    UnicodeGlyphPair { unicode: 0x25BC, glyph_name: "triagdn" },
+    UnicodeGlyphPair { unicode: 0x25C4, glyph_name: "triaglf" },
+    UnicodeGlyphPair { unicode: 0x25CA, glyph_name: "lozenge" },
+    UnicodeGlyphPair { unicode: 0x25CB, glyph_name: "circle" },
+    UnicodeGlyphPair { unicode: 0x25CF, glyph_name: "H18533" },
+    UnicodeGlyphPair { unicode: 0x25D8, glyph_name: "invbullet" },
+    UnicodeGlyphPair { unicode: 0x25D9, glyph_name: "invcircle" },
+    UnicodeGlyphPair { unicode: 0x25E6, glyph_name: "openbullet" },
+    UnicodeGlyphPair { unicode: 0x263A, glyph_name: "smileface" },
+    UnicodeGlyphPair { unicode: 0x263B, glyph_name: "invsmileface" },
+    UnicodeGlyphPair { unicode: 0x263C, glyph_name: "sun" },
+    UnicodeGlyphPair { unicode: 0x2640, glyph_name: "female" },
+    UnicodeGlyphPair { unicode: 0x2642, glyph_name: "male" },
+    UnicodeGlyphPair { unicode: 0x2660, glyph_name: "spade" },
+    UnicodeGlyphPair { unicode: 0x2663, glyph_name: "club" },
+    UnicodeGlyphPair { unicode: 0x2665, glyph_name: "heart" },
+    UnicodeGlyphPair { unicode: 0x2666, glyph_name: "diamond" },
+    UnicodeGlyphPair { unicode: 0x266A, glyph_name: "musicalnote" },
+    UnicodeGlyphPair { unicode: 0x266B, glyph_name: "musicalnotedbl" },
+    UnicodeGlyphPair { unicode: 0xF6BE, glyph_name: "dotlessj" },
+    UnicodeGlyphPair { unicode: 0xF6BF, glyph_name: "LL" },
+    UnicodeGlyphPair { unicode: 0xF6C0, glyph_name: "ll" },
+    UnicodeGlyphPair { unicode: 0xF6C1, glyph_name: "Scedilla" },
+    UnicodeGlyphPair { unicode: 0xF6C2, glyph_name: "scedilla" },
+    UnicodeGlyphPair { unicode: 0xF6C3, glyph_name: "commaaccent" },
+    UnicodeGlyphPair { unicode: 0xF6C4, glyph_name: "afii10063" },
+    UnicodeGlyphPair { unicode: 0xF6C5, glyph_name: "afii10064" },
+    UnicodeGlyphPair { unicode: 0xF6C6, glyph_name: "afii10192" },
+    UnicodeGlyphPair { unicode: 0xF6C7, glyph_name: "afii10831" },
+    UnicodeGlyphPair { unicode: 0xF6C8, glyph_name: "afii10832" },
+    UnicodeGlyphPair { unicode: 0xF6C9, glyph_name: "Acute" },
+    UnicodeGlyphPair { unicode: 0xF6CA, glyph_name: "Caron" },
+    UnicodeGlyphPair { unicode: 0xF6CB, glyph_name: "Dieresis" },
+    UnicodeGlyphPair { unicode: 0xF6CC, glyph_name: "DieresisAcute" },
+    UnicodeGlyphPair { unicode: 0xF6CD, glyph_name: "DieresisGrave" },
+    UnicodeGlyphPair { unicode: 0xF6CE, glyph_name: "Grave" },
+    UnicodeGlyphPair { unicode: 0xF6CF, glyph_name: "Hungarumlaut" },
+    UnicodeGlyphPair { unicode: 0xF6D0, glyph_name: "Macron" },
+    UnicodeGlyphPair { unicode: 0xF6D1, glyph_name: "cyrBreve" },
+    UnicodeGlyphPair { unicode: 0xF6D2, glyph_name: "cyrFlex" },
+    UnicodeGlyphPair { unicode: 0xF6D3, glyph_name: "dblGrave" },
+    UnicodeGlyphPair { unicode: 0xF6D4, glyph_name: "cyrbreve" },
+    UnicodeGlyphPair { unicode: 0xF6D5, glyph_name: "cyrflex" },
+    UnicodeGlyphPair { unicode: 0xF6D6, glyph_name: "dblgrave" },
+    UnicodeGlyphPair { unicode: 0xF6D7, glyph_name: "dieresisacute" },
+    UnicodeGlyphPair { unicode: 0xF6D8, glyph_name: "dieresisgrave" },
+    UnicodeGlyphPair { unicode: 0xF6D9, glyph_name: "copyrightserif" },
+    UnicodeGlyphPair { unicode: 0xF6DA, glyph_name: "registerserif" },
+    UnicodeGlyphPair { unicode: 0xF6DB, glyph_name: "trademarkserif" },
+    UnicodeGlyphPair { unicode: 0xF6DC, glyph_name: "onefitted" },
+    UnicodeGlyphPair { unicode: 0xF6DD, glyph_name: "rupiah" },
+    UnicodeGlyphPair { unicode: 0xF6DE, glyph_name: "threequartersemdash" },
+    UnicodeGlyphPair { unicode: 0xF6DF, glyph_name: "centinferior" },
+    UnicodeGlyphPair { unicode: 0xF6E0, glyph_name: "centsuperior" },
+    UnicodeGlyphPair { unicode: 0xF6E1, glyph_name: "commainferior" },
+    UnicodeGlyphPair { unicode: 0xF6E2, glyph_name: "commasuperior" },
+    UnicodeGlyphPair { unicode: 0xF6E3, glyph_name: "dollarinferior" },
+    UnicodeGlyphPair { unicode: 0xF6E4, glyph_name: "dollarsuperior" },
+    UnicodeGlyphPair { unicode: 0xF6E5, glyph_name: "hypheninferior" },
+    UnicodeGlyphPair { unicode: 0xF6E6, glyph_name: "hyphensuperior" },
+    UnicodeGlyphPair { unicode: 0xF6E7, glyph_name: "periodinferior" },
+    UnicodeGlyphPair { unicode: 0xF6E8, glyph_name: "periodsuperior" },
+    UnicodeGlyphPair { unicode: 0xF6E9, glyph_name: "asuperior" },
+    UnicodeGlyphPair { unicode: 0xF6EA, glyph_name: "bsuperior" },
+    UnicodeGlyphPair { unicode: 0xF6EB, glyph_name: "dsuperior" },
+    UnicodeGlyphPair { unicode: 0xF6EC, glyph_name: "esuperior" },
+    UnicodeGlyphPair { unicode: 0xF6ED, glyph_name: "isuperior" },
+    UnicodeGlyphPair { unicode: 0xF6EE, glyph_name: "lsuperior" },
+    UnicodeGlyphPair { unicode: 0xF6EF, glyph_name: "msuperior" },
+    UnicodeGlyphPair { unicode: 0xF6F0, glyph_name: "osuperior" },
+    UnicodeGlyphPair { unicode: 0xF6F1, glyph_name: "rsuperior" },
+    UnicodeGlyphPair { unicode: 0xF6F2, glyph_name: "ssuperior" },
+    UnicodeGlyphPair { unicode: 0xF6F3, glyph_name: "tsuperior" },
+    UnicodeGlyphPair { unicode: 0xF6F4, glyph_name: "Brevesmall" },
+    UnicodeGlyphPair { unicode: 0xF6F5, glyph_name: "Caronsmall" },
+    UnicodeGlyphPair { unicode: 0xF6F6, glyph_name: "Circumflexsmall" },
+    UnicodeGlyphPair { unicode: 0xF6F7, glyph_name: "Dotaccentsmall" },
+    UnicodeGlyphPair { unicode: 0xF6F8, glyph_name: "Hungarumlautsmall" },
+    UnicodeGlyphPair { unicode: 0xF6F9, glyph_name: "Lslashsmall" },
+    UnicodeGlyphPair { unicode: 0xF6FA, glyph_name: "OEsmall" },
+    UnicodeGlyphPair { unicode: 0xF6FB, glyph_name: "Ogoneksmall" },
+    UnicodeGlyphPair { unicode: 0xF6FC, glyph_name: "Ringsmall" },
+    UnicodeGlyphPair { unicode: 0xF6FD, glyph_name: "Scaronsmall" },
+    UnicodeGlyphPair { unicode: 0xF6FE, glyph_name: "Tildesmall" },
+    UnicodeGlyphPair { unicode: 0xF6FF, glyph_name: "Zcaronsmall" },
+    UnicodeGlyphPair { unicode: 0xF721, glyph_name: "exclamsmall" },
+    UnicodeGlyphPair { unicode: 0xF724, glyph_name: "dollaroldstyle" },
+    UnicodeGlyphPair { unicode: 0xF726, glyph_name: "ampersandsmall" },
+    UnicodeGlyphPair { unicode: 0xF730, glyph_name: "zerooldstyle" },
+    UnicodeGlyphPair { unicode: 0xF731, glyph_name: "oneoldstyle" },
+    UnicodeGlyphPair { unicode: 0xF732, glyph_name: "twooldstyle" },
+    UnicodeGlyphPair { unicode: 0xF733, glyph_name: "threeoldstyle" },
+    UnicodeGlyphPair { unicode: 0xF734, glyph_name: "fouroldstyle" },
+    UnicodeGlyphPair { unicode: 0xF735, glyph_name: "fiveoldstyle" },
+    UnicodeGlyphPair { unicode: 0xF736, glyph_name: "sixoldstyle" },
+    UnicodeGlyphPair { unicode: 0xF737, glyph_name: "sevenoldstyle" },
+    UnicodeGlyphPair { unicode: 0xF738, glyph_name: "eightoldstyle" },
+    UnicodeGlyphPair { unicode: 0xF739, glyph_name: "nineoldstyle" },
+    UnicodeGlyphPair { unicode: 0xF73F, glyph_name: "questionsmall" },
+    UnicodeGlyphPair { unicode: 0xF760, glyph_name: "Gravesmall" },
+    UnicodeGlyphPair { unicode: 0xF761, glyph_name: "Asmall" },
+    UnicodeGlyphPair { unicode: 0xF762, glyph_name: "Bsmall" },
+    UnicodeGlyphPair { unicode: 0xF763, glyph_name: "Csmall" },
+    UnicodeGlyphPair { unicode: 0xF764, glyph_name: "Dsmall" },
+    UnicodeGlyphPair { unicode: 0xF765, glyph_name: "Esmall" },
+    UnicodeGlyphPair { unicode: 0xF766, glyph_name: "Fsmall" },
+    UnicodeGlyphPair { unicode: 0xF767, glyph_name: "Gsmall" },
+    UnicodeGlyphPair { unicode: 0xF768, glyph_name: "Hsmall" },
+    UnicodeGlyphPair { unicode: 0xF769, glyph_name: "Ismall" },
+    UnicodeGlyphPair { unicode: 0xF76A, glyph_name: "Jsmall" },
+    UnicodeGlyphPair { unicode: 0xF76B, glyph_name: "Ksmall" },
+    UnicodeGlyphPair { unicode: 0xF76C, glyph_name: "Lsmall" },
+    UnicodeGlyphPair { unicode: 0xF76D, glyph_name: "Msmall" },
+    UnicodeGlyphPair { unicode: 0xF76E, glyph_name: "Nsmall" },
+    UnicodeGlyphPair { unicode: 0xF76F, glyph_name: "Osmall" },
+    UnicodeGlyphPair { unicode: 0xF770, glyph_name: "Psmall" },
+    UnicodeGlyphPair { unicode: 0xF771, glyph_name: "Qsmall" },
+    UnicodeGlyphPair { unicode: 0xF772, glyph_name: "Rsmall" },
+    UnicodeGlyphPair { unicode: 0xF773, glyph_name: "Ssmall" },
+    UnicodeGlyphPair { unicode: 0xF774, glyph_name: "Tsmall" },
+    UnicodeGlyphPair { unicode: 0xF775, glyph_name: "Usmall" },
+    UnicodeGlyphPair { unicode: 0xF776, glyph_name: "Vsmall" },
+    UnicodeGlyphPair { unicode: 0xF777, glyph_name: "Wsmall" },
+    UnicodeGlyphPair { unicode: 0xF778, glyph_name: "Xsmall" },
+    UnicodeGlyphPair { unicode: 0xF779, glyph_name: "Ysmall" },
+    UnicodeGlyphPair { unicode: 0xF77A, glyph_name: "Zsmall" },
+    UnicodeGlyphPair { unicode: 0xF7A1, glyph_name: "exclamdownsmall" },
+    UnicodeGlyphPair { unicode: 0xF7A2, glyph_name: "centoldstyle" },
+    UnicodeGlyphPair { unicode: 0xF7A8, glyph_name: "Dieresissmall" },
+    UnicodeGlyphPair { unicode: 0xF7AF, glyph_name: "Macronsmall" },
+    UnicodeGlyphPair { unicode: 0xF7B4, glyph_name: "Acutesmall" },
+    UnicodeGlyphPair { unicode: 0xF7B8, glyph_name: "Cedillasmall" },
+    UnicodeGlyphPair { unicode: 0xF7BF, glyph_name: "questiondownsmall" },
+    UnicodeGlyphPair { unicode: 0xF7E0, glyph_name: "Agravesmall" },
+    UnicodeGlyphPair { unicode: 0xF7E1, glyph_name: "Aacutesmall" },
+    UnicodeGlyphPair { unicode: 0xF7E2, glyph_name: "Acircumflexsmall" },
+    UnicodeGlyphPair { unicode: 0xF7E3, glyph_name: "Atildesmall" },
+    UnicodeGlyphPair { unicode: 0xF7E4, glyph_name: "Adieresissmall" },
+    UnicodeGlyphPair { unicode: 0xF7E5, glyph_name: "Aringsmall" },
+    UnicodeGlyphPair { unicode: 0xF7E6, glyph_name: "AEsmall" },
+    UnicodeGlyphPair { unicode: 0xF7E7, glyph_name: "Ccedillasmall" },
+    UnicodeGlyphPair { unicode: 0xF7E8, glyph_name: "Egravesmall" },
+    UnicodeGlyphPair { unicode: 0xF7E9, glyph_name: "Eacutesmall" },
+    UnicodeGlyphPair { unicode: 0xF7EA, glyph_name: "Ecircumflexsmall" },
+    UnicodeGlyphPair { unicode: 0xF7EB, glyph_name: "Edieresissmall" },
+    UnicodeGlyphPair { unicode: 0xF7EC, glyph_name: "Igravesmall" },
+    UnicodeGlyphPair { unicode: 0xF7ED, glyph_name: "Iacutesmall" },
+    UnicodeGlyphPair { unicode: 0xF7EE, glyph_name: "Icircumflexsmall" },
+    UnicodeGlyphPair { unicode: 0xF7EF, glyph_name: "Idieresissmall" },
+    UnicodeGlyphPair { unicode: 0xF7F0, glyph_name: "Ethsmall" },
+    UnicodeGlyphPair { unicode: 0xF7F1, glyph_name: "Ntildesmall" },
+    UnicodeGlyphPair { unicode: 0xF7F2, glyph_name: "Ogravesmall" },
+    UnicodeGlyphPair { unicode: 0xF7F3, glyph_name: "Oacutesmall" },
+    UnicodeGlyphPair { unicode: 0xF7F4, glyph_name: "Ocircumflexsmall" },
+    UnicodeGlyphPair { unicode: 0xF7F5, glyph_name: "Otildesmall" },
+    UnicodeGlyphPair { unicode: 0xF7F6, glyph_name: "Odieresissmall" },
+    UnicodeGlyphPair { unicode: 0xF7F8, glyph_name: "Oslashsmall" },
+    UnicodeGlyphPair { unicode: 0xF7F9, glyph_name: "Ugravesmall" },
+    UnicodeGlyphPair { unicode: 0xF7FA, glyph_name: "Uacutesmall" },
+    UnicodeGlyphPair { unicode: 0xF7FB, glyph_name: "Ucircumflexsmall" },
+    UnicodeGlyphPair { unicode: 0xF7FC, glyph_name: "Udieresissmall" },
+    UnicodeGlyphPair { unicode: 0xF7FD, glyph_name: "Yacutesmall" },
+    UnicodeGlyphPair { unicode: 0xF7FE, glyph_name: "Thornsmall" },
+    UnicodeGlyphPair { unicode: 0xF7FF, glyph_name: "Ydieresissmall" },
+    UnicodeGlyphPair { unicode: 0xF8E5, glyph_name: "radicalex" },
+    UnicodeGlyphPair { unicode: 0xF8E6, glyph_name: "arrowvertex" },
+    UnicodeGlyphPair { unicode: 0xF8E7, glyph_name: "arrowhorizex" },
+    UnicodeGlyphPair { unicode: 0xF8E8, glyph_name: "registersans" },
+    UnicodeGlyphPair { unicode: 0xF8E9, glyph_name: "copyrightsans" },
+    UnicodeGlyphPair { unicode: 0xF8EA, glyph_name: "trademarksans" },
+    UnicodeGlyphPair { unicode: 0xF8EB, glyph_name: "parenlefttp" },
+    UnicodeGlyphPair { unicode: 0xF8EC, glyph_name: "parenleftex" },
+    UnicodeGlyphPair { unicode: 0xF8ED, glyph_name: "parenleftbt" },
+    UnicodeGlyphPair { unicode: 0xF8EE, glyph_name: "bracketlefttp" },
+    UnicodeGlyphPair { unicode: 0xF8EF, glyph_name: "bracketleftex" },
+    UnicodeGlyphPair { unicode: 0xF8F0, glyph_name: "bracketleftbt" },
+    UnicodeGlyphPair { unicode: 0xF8F1, glyph_name: "bracelefttp" },
+    UnicodeGlyphPair { unicode: 0xF8F2, glyph_name: "braceleftmid" },
+    UnicodeGlyphPair { unicode: 0xF8F3, glyph_name: "braceleftbt" },
+    UnicodeGlyphPair { unicode: 0xF8F4, glyph_name: "braceex" },
+    UnicodeGlyphPair { unicode: 0xF8F5, glyph_name: "integralex" },
+    UnicodeGlyphPair { unicode: 0xF8F6, glyph_name: "parenrighttp" },
+    UnicodeGlyphPair { unicode: 0xF8F7, glyph_name: "parenrightex" },
+    UnicodeGlyphPair { unicode: 0xF8F8, glyph_name: "parenrightbt" },
+    UnicodeGlyphPair { unicode: 0xF8F9, glyph_name: "bracketrighttp" },
+    UnicodeGlyphPair { unicode: 0xF8FA, glyph_name: "bracketrightex" },
+    UnicodeGlyphPair { unicode: 0xF8FB, glyph_name: "bracketrightbt" },
+    UnicodeGlyphPair { unicode: 0xF8FC, glyph_name: "bracerighttp" },
+    UnicodeGlyphPair { unicode: 0xF8FD, glyph_name: "bracerightmid" },
+    UnicodeGlyphPair { unicode: 0xF8FE, glyph_name: "bracerightbt" },
+    UnicodeGlyphPair { unicode: 0xFB00, glyph_name: "ff" },
+    UnicodeGlyphPair { unicode: 0xFB01, glyph_name: "fi" },
+    UnicodeGlyphPair { unicode: 0xFB02, glyph_name: "fl" },
+    UnicodeGlyphPair { unicode: 0xFB03, glyph_name: "ffi" },
+    UnicodeGlyphPair { unicode: 0xFB04, glyph_name: "ffl" },
+    UnicodeGlyphPair { unicode: 0xFB1F, glyph_name: "afii57705" },
+    UnicodeGlyphPair { unicode: 0xFB2A, glyph_name: "afii57694" },
+    UnicodeGlyphPair { unicode: 0xFB2B, glyph_name: "afii57695" },
+    UnicodeGlyphPair { unicode: 0xFB35, glyph_name: "afii57723" },
+    UnicodeGlyphPair { unicode: 0xFB4B, glyph_name: "afii57700" },
+]
+priv const UNICODE_MAP_STANDARD: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x2019,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x2018, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x00A1, 0x00A2, 0x00A3, 0x2044, 0x00A5, 0x0192, 0x00A7,
+    0x00A4, 0x0027, 0x201C, 0x00AB, 0x2039, 0x203A, 0xFB01, 0xFB02,
+    0x0000, 0x2013, 0x2020, 0x2021, 0x00B7, 0x0000, 0x00B6, 0x2022,
+    0x201A, 0x201E, 0x201D, 0x00BB, 0x2026, 0x2030, 0x0000, 0x00BF,
+    0x0000, 0x0060, 0x00B4, 0x02C6, 0x02DC, 0x00AF, 0x02D8, 0x02D9,
+    0x00A8, 0x0000, 0x02DA, 0x00B8, 0x0000, 0x02DD, 0x02DB, 0x02C7,
+    0x2014, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x00C6, 0x0000, 0x00AA, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0141, 0x00D8, 0x0152, 0x00BA, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x00E6, 0x0000, 0x0000, 0x0000, 0x0131, 0x0000, 0x0000,
+    0x0142, 0x00F8, 0x0153, 0x00DF, 0x0000, 0x0000, 0x0000, 0x0000,
+]
+priv const UNICODE_MAP_WIN_ANSI: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x0000,
+    0x20AC, 0x0000, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x0000, 0x017D, 0x0000,
+    0x0000, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x0000, 0x017E, 0x0178,
+    0x00A0, 0x00A1, 0x00A2, 0x00A3, 0x00A4, 0x00A5, 0x00A6, 0x00A7,
+    0x00A8, 0x00A9, 0x00AA, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x00AF,
+    0x00B0, 0x00B1, 0x00B2, 0x00B3, 0x00B4, 0x00B5, 0x00B6, 0x00B7,
+    0x00B8, 0x00B9, 0x00BA, 0x00BB, 0x00BC, 0x00BD, 0x00BE, 0x00BF,
+    0x00C0, 0x00C1, 0x00C2, 0x00C3, 0x00C4, 0x00C5, 0x00C6, 0x00C7,
+    0x00C8, 0x00C9, 0x00CA, 0x00CB, 0x00CC, 0x00CD, 0x00CE, 0x00CF,
+    0x00D0, 0x00D1, 0x00D2, 0x00D3, 0x00D4, 0x00D5, 0x00D6, 0x00D7,
+    0x00D8, 0x00D9, 0x00DA, 0x00DB, 0x00DC, 0x00DD, 0x00DE, 0x00DF,
+    0x00E0, 0x00E1, 0x00E2, 0x00E3, 0x00E4, 0x00E5, 0x00E6, 0x00E7,
+    0x00E8, 0x00E9, 0x00EA, 0x00EB, 0x00EC, 0x00ED, 0x00EE, 0x00EF,
+    0x00F0, 0x00F1, 0x00F2, 0x00F3, 0x00F4, 0x00F5, 0x00F6, 0x00F7,
+    0x00F8, 0x00F9, 0x00FA, 0x00FB, 0x00FC, 0x00FD, 0x00FE, 0x00FF,
+]
+priv const UNICODE_MAP_MAC_ROMAN: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x0000,
+    0x00C4, 0x00C5, 0x00C7, 0x00C9, 0x00D1, 0x00D6, 0x00DC, 0x00E1,
+    0x00E0, 0x00E2, 0x00E4, 0x00E3, 0x00E5, 0x00E7, 0x00E9, 0x00E8,
+    0x00EA, 0x00EB, 0x00ED, 0x00EC, 0x00EE, 0x00EF, 0x00F1, 0x00F3,
+    0x00F2, 0x00F4, 0x00F6, 0x00F5, 0x00FA, 0x00F9, 0x00FB, 0x00FC,
+    0x2020, 0x00B0, 0x00A2, 0x00A3, 0x00A7, 0x2022, 0x00B6, 0x00DF,
+    0x00AE, 0x00A9, 0x2122, 0x00B4, 0x00A8, 0x2260, 0x00C6, 0x00D8,
+    0x221E, 0x00B1, 0x2264, 0x2265, 0x00A5, 0x00B5, 0x2202, 0x2211,
+    0x220F, 0x03C0, 0x222B, 0x00AA, 0x00BA, 0x03A9, 0x00E6, 0x00F8,
+    0x00BF, 0x00A1, 0x00AC, 0x221A, 0x0192, 0x2248, 0x2206, 0x00AB,
+    0x00BB, 0x2026, 0x00A0, 0x00C0, 0x00C3, 0x00D5, 0x0152, 0x0153,
+    0x2013, 0x2014, 0x201C, 0x201D, 0x2018, 0x2019, 0x00F7, 0x25CA,
+    0x00FF, 0x0178, 0x2044, 0x20AC, 0x2039, 0x203A, 0xFB01, 0xFB02,
+    0x2021, 0x00B7, 0x201A, 0x201E, 0x2030, 0x00C2, 0x00CA, 0x00C1,
+    0x00CB, 0x00C8, 0x00CD, 0x00CE, 0x00CF, 0x00CC, 0x00D3, 0x00D4,
+    0xF8FF, 0x00D2, 0x00DA, 0x00DB, 0x00D9, 0x0131, 0x02C6, 0x02DC,
+    0x00AF, 0x02D8, 0x02D9, 0x02DA, 0x00B8, 0x02DD, 0x02DB, 0x02C7,
+]
+priv const UNICODE_MAP_FONT_SPECIFIC: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x0080, 0x0081, 0x0082, 0x0083, 0x0084, 0x0085, 0x0086, 0x0087,
+    0x0088, 0x0089, 0x008A, 0x008B, 0x008C, 0x008D, 0x008E, 0x008F,
+    0x0090, 0x0091, 0x0092, 0x0093, 0x0094, 0x0095, 0x0096, 0x0097,
+    0x0098, 0x0099, 0x009A, 0x009B, 0x009C, 0x009D, 0x009E, 0x009F,
+    0x00A0, 0x00A1, 0x00A2, 0x00A3, 0x00A4, 0x00A5, 0x00A6, 0x00A7,
+    0x00A8, 0x00A9, 0x00AA, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x00AF,
+    0x00B0, 0x00B1, 0x00B2, 0x00B3, 0x00B4, 0x00B5, 0x00B6, 0x00B7,
+    0x00B8, 0x00B9, 0x00BA, 0x00BB, 0x00BC, 0x00BD, 0x00BE, 0x00BF,
+    0x00C0, 0x00C1, 0x00C2, 0x00C3, 0x00C4, 0x00C5, 0x00C6, 0x00C7,
+    0x00C8, 0x00C9, 0x00CA, 0x00CB, 0x00CC, 0x00CD, 0x00CE, 0x00CF,
+    0x00D0, 0x00D1, 0x00D2, 0x00D3, 0x00D4, 0x00D5, 0x00D6, 0x00D7,
+    0x00D8, 0x00D9, 0x00DA, 0x00DB, 0x00DC, 0x00DD, 0x00DE, 0x00DF,
+    0x00E0, 0x00E1, 0x00E2, 0x00E3, 0x00E4, 0x00E5, 0x00E6, 0x00E7,
+    0x00E8, 0x00E9, 0x00EA, 0x00EB, 0x00EC, 0x00ED, 0x00EE, 0x00EF,
+    0x00F0, 0x00F1, 0x00F2, 0x00F3, 0x00F4, 0x00F5, 0x00F6, 0x00F7,
+    0x00F8, 0x00F9, 0x00FA, 0x00FB, 0x00FC, 0x00FD, 0x00FE, 0x00FF,
+]
+priv const UNICODE_MAP_ISO8859_2: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x00A0, 0x0104, 0x02D8, 0x0141, 0x00A4, 0x013D, 0x015A, 0x00A7,
+    0x00A8, 0x0160, 0x015E, 0x0164, 0x0179, 0x00AD, 0x017D, 0x017B,
+    0x00B0, 0x0105, 0x02DB, 0x0142, 0x00B4, 0x013E, 0x015B, 0x02C7,
+    0x00B8, 0x0161, 0x015F, 0x0165, 0x017A, 0x02DD, 0x017E, 0x017C,
+    0x0154, 0x00C1, 0x00C2, 0x0102, 0x00C4, 0x0139, 0x0106, 0x00C7,
+    0x010C, 0x00C9, 0x0118, 0x00CB, 0x011A, 0x00CD, 0x00CE, 0x010E,
+    0x0110, 0x0143, 0x0147, 0x00D3, 0x00D4, 0x0150, 0x00D6, 0x00D7,
+    0x0158, 0x016E, 0x00DA, 0x0170, 0x00DC, 0x00DD, 0x0162, 0x00DF,
+    0x0155, 0x00E1, 0x00E2, 0x0103, 0x00E4, 0x013A, 0x0107, 0x00E7,
+    0x010D, 0x00E9, 0x0119, 0x00EB, 0x011B, 0x00ED, 0x00EE, 0x010F,
+    0x0111, 0x0144, 0x0148, 0x00F3, 0x00F4, 0x0151, 0x00F6, 0x00F7,
+    0x0159, 0x016F, 0x00FA, 0x0171, 0x00FC, 0x00FD, 0x0163, 0x02D9,
+]
+priv const UNICODE_MAP_ISO8859_3: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x00A0, 0x0126, 0x02D8, 0x00A3, 0x00A4, 0x0000, 0x0124, 0x00A7,
+    0x00A8, 0x0130, 0x015E, 0x011E, 0x0134, 0x00AD, 0x0000, 0x017B,
+    0x00B0, 0x0127, 0x00B2, 0x00B3, 0x00B4, 0x00B5, 0x0125, 0x00B7,
+    0x00B8, 0x0131, 0x015F, 0x011F, 0x0135, 0x00BD, 0x0000, 0x017C,
+    0x00C0, 0x00C1, 0x00C2, 0x0000, 0x00C4, 0x010A, 0x0108, 0x00C7,
+    0x00C8, 0x00C9, 0x00CA, 0x00CB, 0x00CC, 0x00CD, 0x00CE, 0x00CF,
+    0x0000, 0x00D1, 0x00D2, 0x00D3, 0x00D4, 0x0120, 0x00D6, 0x00D7,
+    0x011C, 0x00D9, 0x00DA, 0x00DB, 0x00DC, 0x016C, 0x015C, 0x00DF,
+    0x00E0, 0x00E1, 0x00E2, 0x0000, 0x00E4, 0x010B, 0x0109, 0x00E7,
+    0x00E8, 0x00E9, 0x00EA, 0x00EB, 0x00EC, 0x00ED, 0x00EE, 0x00EF,
+    0x0000, 0x00F1, 0x00F2, 0x00F3, 0x00F4, 0x0121, 0x00F6, 0x00F7,
+    0x011D, 0x00F9, 0x00FA, 0x00FB, 0x00FC, 0x016D, 0x015D, 0x02D9,
+]
+priv const UNICODE_MAP_ISO8859_4: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x00A0, 0x0104, 0x0138, 0x0156, 0x00A4, 0x0128, 0x013B, 0x00A7,
+    0x00A8, 0x0160, 0x0112, 0x0122, 0x0166, 0x00AD, 0x017D, 0x00AF,
+    0x00B0, 0x0105, 0x02DB, 0x0157, 0x00B4, 0x0129, 0x013C, 0x02C7,
+    0x00B8, 0x0161, 0x0113, 0x0123, 0x0167, 0x014A, 0x017E, 0x014B,
+    0x0100, 0x00C1, 0x00C2, 0x00C3, 0x00C4, 0x00C5, 0x00C6, 0x012E,
+    0x010C, 0x00C9, 0x0118, 0x00CB, 0x0116, 0x00CD, 0x00CE, 0x012A,
+    0x0110, 0x0145, 0x014C, 0x0136, 0x00D4, 0x00D5, 0x00D6, 0x00D7,
+    0x00D8, 0x0172, 0x00DA, 0x00DB, 0x00DC, 0x0168, 0x016A, 0x00DF,
+    0x0101, 0x00E1, 0x00E2, 0x00E3, 0x00E4, 0x00E5, 0x00E6, 0x012F,
+    0x010D, 0x00E9, 0x0119, 0x00EB, 0x0117, 0x00ED, 0x00EE, 0x012B,
+    0x0111, 0x0146, 0x014D, 0x0137, 0x00F4, 0x00F5, 0x00F6, 0x00F7,
+    0x00F8, 0x0173, 0x00FA, 0x00FB, 0x00FC, 0x0169, 0x016B, 0x02D9,
+]
+priv const UNICODE_MAP_ISO8859_5: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x00A0, 0x0401, 0x0402, 0x0403, 0x0404, 0x0405, 0x0406, 0x0407,
+    0x0408, 0x0409, 0x040A, 0x040B, 0x040C, 0x00AD, 0x040E, 0x040F,
+    0x0410, 0x0411, 0x0412, 0x0413, 0x0414, 0x0415, 0x0416, 0x0417,
+    0x0418, 0x0419, 0x041A, 0x041B, 0x041C, 0x041D, 0x041E, 0x041F,
+    0x0420, 0x0421, 0x0422, 0x0423, 0x0424, 0x0425, 0x0426, 0x0427,
+    0x0428, 0x0429, 0x042A, 0x042B, 0x042C, 0x042D, 0x042E, 0x042F,
+    0x0430, 0x0431, 0x0432, 0x0433, 0x0434, 0x0435, 0x0436, 0x0437,
+    0x0438, 0x0439, 0x043A, 0x043B, 0x043C, 0x043D, 0x043E, 0x043F,
+    0x0440, 0x0441, 0x0442, 0x0443, 0x0444, 0x0445, 0x0446, 0x0447,
+    0x0448, 0x0449, 0x044A, 0x044B, 0x044C, 0x044D, 0x044E, 0x044F,
+    0x2116, 0x0451, 0x0452, 0x0453, 0x0454, 0x0455, 0x0456, 0x0457,
+    0x0458, 0x0459, 0x045A, 0x045B, 0x045C, 0x00A7, 0x045E, 0x045F,
+]
+priv const UNICODE_MAP_ISO8859_6: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x00A0, 0x0000, 0x0000, 0x0000, 0x00A4, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x060C, 0x00AD, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x061B, 0x0000, 0x0000, 0x0000, 0x061F,
+    0x0000, 0x0621, 0x0622, 0x0623, 0x0624, 0x0625, 0x0626, 0x0627,
+    0x0628, 0x0629, 0x062A, 0x062B, 0x062C, 0x062D, 0x062E, 0x062F,
+    0x0630, 0x0631, 0x0632, 0x0633, 0x0634, 0x0635, 0x0636, 0x0637,
+    0x0638, 0x0639, 0x063A, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0640, 0x0641, 0x0642, 0x0643, 0x0644, 0x0645, 0x0646, 0x0647,
+    0x0648, 0x0649, 0x064A, 0x064B, 0x064C, 0x064D, 0x064E, 0x064F,
+    0x0650, 0x0651, 0x0652, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+]
+priv const UNICODE_MAP_ISO8859_7: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x00A0, 0x2018, 0x2019, 0x00A3, 0x20AC, 0x20AF, 0x00A6, 0x00A7,
+    0x00A8, 0x00A9, 0x037A, 0x00AB, 0x00AC, 0x00AD, 0x0000, 0x2015,
+    0x00B0, 0x00B1, 0x00B2, 0x00B3, 0x0384, 0x0385, 0x0386, 0x00B7,
+    0x0388, 0x0389, 0x038A, 0x00BB, 0x038C, 0x00BD, 0x038E, 0x038F,
+    0x0390, 0x0391, 0x0392, 0x0393, 0x0394, 0x0395, 0x0396, 0x0397,
+    0x0398, 0x0399, 0x039A, 0x039B, 0x039C, 0x039D, 0x039E, 0x039F,
+    0x03A0, 0x03A1, 0x0000, 0x03A3, 0x03A4, 0x03A5, 0x03A6, 0x03A7,
+    0x03A8, 0x03A9, 0x03AA, 0x03AB, 0x03AC, 0x03AD, 0x03AE, 0x03AF,
+    0x03B0, 0x03B1, 0x03B2, 0x03B3, 0x03B4, 0x03B5, 0x03B6, 0x03B7,
+    0x03B8, 0x03B9, 0x03BA, 0x03BB, 0x03BC, 0x03BD, 0x03BE, 0x03BF,
+    0x03C0, 0x03C1, 0x03C2, 0x03C3, 0x03C4, 0x03C5, 0x03C6, 0x03C7,
+    0x03C8, 0x03C9, 0x03CA, 0x03CB, 0x03CC, 0x03CD, 0x03CE, 0x0000,
+]
+priv const UNICODE_MAP_ISO8859_8: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x00A0, 0x0000, 0x00A2, 0x00A3, 0x00A4, 0x00A5, 0x00A6, 0x00A7,
+    0x00A8, 0x00A9, 0x00D7, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x00AF,
+    0x00B0, 0x00B1, 0x00B2, 0x00B3, 0x00B4, 0x00B5, 0x00B6, 0x00B7,
+    0x00B8, 0x00B9, 0x00F7, 0x00BB, 0x00BC, 0x00BD, 0x00BE, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x2017,
+    0x05D0, 0x05D1, 0x05D2, 0x05D3, 0x05D4, 0x05D5, 0x05D6, 0x05D7,
+    0x05D8, 0x05D9, 0x05DA, 0x05DB, 0x05DC, 0x05DD, 0x05DE, 0x05DF,
+    0x05E0, 0x05E1, 0x05E2, 0x05E3, 0x05E4, 0x05E5, 0x05E6, 0x05E7,
+    0x05E8, 0x05E9, 0x05EA, 0x0000, 0x0000, 0x200E, 0x200F, 0x0000,
+]
+priv const UNICODE_MAP_ISO8859_9: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x00A0, 0x00A1, 0x00A2, 0x00A3, 0x00A4, 0x00A5, 0x00A6, 0x00A7,
+    0x00A8, 0x00A9, 0x00AA, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x00AF,
+    0x00B0, 0x00B1, 0x00B2, 0x00B3, 0x00B4, 0x00B5, 0x00B6, 0x00B7,
+    0x00B8, 0x00B9, 0x00BA, 0x00BB, 0x00BC, 0x00BD, 0x00BE, 0x00BF,
+    0x00C0, 0x00C1, 0x00C2, 0x00C3, 0x00C4, 0x00C5, 0x00C6, 0x00C7,
+    0x00C8, 0x00C9, 0x00CA, 0x00CB, 0x00CC, 0x00CD, 0x00CE, 0x00CF,
+    0x011E, 0x00D1, 0x00D2, 0x00D3, 0x00D4, 0x00D5, 0x00D6, 0x00D7,
+    0x00D8, 0x00D9, 0x00DA, 0x00DB, 0x00DC, 0x0130, 0x015E, 0x00DF,
+    0x00E0, 0x00E1, 0x00E2, 0x00E3, 0x00E4, 0x00E5, 0x00E6, 0x00E7,
+    0x00E8, 0x00E9, 0x00EA, 0x00EB, 0x00EC, 0x00ED, 0x00EE, 0x00EF,
+    0x011F, 0x00F1, 0x00F2, 0x00F3, 0x00F4, 0x00F5, 0x00F6, 0x00F7,
+    0x00F8, 0x00F9, 0x00FA, 0x00FB, 0x00FC, 0x0131, 0x015F, 0x00FF,
+]
+priv const UNICODE_MAP_ISO8859_10: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x00A0, 0x0104, 0x0112, 0x0122, 0x012A, 0x0128, 0x0136, 0x00A7,
+    0x013B, 0x0110, 0x0160, 0x0166, 0x017D, 0x00AD, 0x016A, 0x014A,
+    0x00B0, 0x0105, 0x0113, 0x0123, 0x012B, 0x0129, 0x0137, 0x00B7,
+    0x013C, 0x0111, 0x0161, 0x0167, 0x017E, 0x2015, 0x016B, 0x014B,
+    0x0100, 0x00C1, 0x00C2, 0x00C3, 0x00C4, 0x00C5, 0x00C6, 0x012E,
+    0x010C, 0x00C9, 0x0118, 0x00CB, 0x0116, 0x00CD, 0x00CE, 0x00CF,
+    0x00D0, 0x0145, 0x014C, 0x00D3, 0x00D4, 0x00D5, 0x00D6, 0x0168,
+    0x00D8, 0x0172, 0x00DA, 0x00DB, 0x00DC, 0x00DD, 0x00DE, 0x00DF,
+    0x0101, 0x00E1, 0x00E2, 0x00E3, 0x00E4, 0x00E5, 0x00E6, 0x012F,
+    0x010D, 0x00E9, 0x0119, 0x00EB, 0x0117, 0x00ED, 0x00EE, 0x00EF,
+    0x00F0, 0x0146, 0x014D, 0x00F3, 0x00F4, 0x00F5, 0x00F6, 0x0169,
+    0x00F8, 0x0173, 0x00FA, 0x00FB, 0x00FC, 0x00FD, 0x00FE, 0x0138,
+]
+priv const UNICODE_MAP_ISO8859_11: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x00A0, 0x0E01, 0x0E02, 0x0E03, 0x0E04, 0x0E05, 0x0E06, 0x0E07,
+    0x0E08, 0x0E09, 0x0E0A, 0x0E0B, 0x0E0C, 0x0E0D, 0x0E0E, 0x0E0F,
+    0x0E10, 0x0E11, 0x0E12, 0x0E13, 0x0E14, 0x0E15, 0x0E16, 0x0E17,
+    0x0E18, 0x0E19, 0x0E1A, 0x0E1B, 0x0E1C, 0x0E1D, 0x0E1E, 0x0E1F,
+    0x0E20, 0x0E21, 0x0E22, 0x0E23, 0x0E24, 0x0E25, 0x0E26, 0x0E27,
+    0x0E28, 0x0E29, 0x0E2A, 0x0E2B, 0x0E2C, 0x0E2D, 0x0E2E, 0x0E2F,
+    0x0E30, 0x0E31, 0x0E32, 0x0E33, 0x0E34, 0x0E35, 0x0E36, 0x0E37,
+    0x0E38, 0x0E39, 0x0E3A, 0x0000, 0x0000, 0x0000, 0x0000, 0x0E3F,
+    0x0E40, 0x0E41, 0x0E42, 0x0E43, 0x0E44, 0x0E45, 0x0E46, 0x0E47,
+    0x0E48, 0x0E49, 0x0E4A, 0x0E4B, 0x0E4C, 0x0E4D, 0x0E4E, 0x0E4F,
+    0x0E50, 0x0E51, 0x0E52, 0x0E53, 0x0E54, 0x0E55, 0x0E56, 0x0E57,
+    0x0E58, 0x0E59, 0x0E5A, 0x0E5B, 0x0000, 0x0000, 0x0000, 0x0000,
+]
+priv const UNICODE_MAP_ISO8859_13: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x00A0, 0x201D, 0x00A2, 0x00A3, 0x00A4, 0x201E, 0x00A6, 0x00A7,
+    0x00D8, 0x00A9, 0x0156, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x00C6,
+    0x00B0, 0x00B1, 0x00B2, 0x00B3, 0x201C, 0x00B5, 0x00B6, 0x00B7,
+    0x00F8, 0x00B9, 0x0157, 0x00BB, 0x00BC, 0x00BD, 0x00BE, 0x00E6,
+    0x0104, 0x012E, 0x0100, 0x0106, 0x00C4, 0x00C5, 0x0118, 0x0112,
+    0x010C, 0x00C9, 0x0179, 0x0116, 0x0122, 0x0136, 0x012A, 0x013B,
+    0x0160, 0x0143, 0x0145, 0x00D3, 0x014C, 0x00D5, 0x00D6, 0x00D7,
+    0x0172, 0x0141, 0x015A, 0x016A, 0x00DC, 0x017B, 0x017D, 0x00DF,
+    0x0105, 0x012F, 0x0101, 0x0107, 0x00E4, 0x00E5, 0x0119, 0x0113,
+    0x010D, 0x00E9, 0x017A, 0x0117, 0x0123, 0x0137, 0x012B, 0x013C,
+    0x0161, 0x0144, 0x0146, 0x00F3, 0x014D, 0x00F5, 0x00F6, 0x00F7,
+    0x0173, 0x0142, 0x015B, 0x016B, 0x00FC, 0x017C, 0x017E, 0x2019,
+]
+priv const UNICODE_MAP_ISO8859_14: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x00A0, 0x1E02, 0x1E03, 0x00A3, 0x010A, 0x010B, 0x1E0A, 0x00A7,
+    0x1E80, 0x00A9, 0x1E82, 0x1E0B, 0x1EF2, 0x00AD, 0x00AE, 0x0178,
+    0x1E1E, 0x1E1F, 0x0120, 0x0121, 0x1E40, 0x1E41, 0x00B6, 0x1E56,
+    0x1E81, 0x1E57, 0x1E83, 0x1E60, 0x1EF3, 0x1E84, 0x1E85, 0x1E61,
+    0x00C0, 0x00C1, 0x00C2, 0x00C3, 0x00C4, 0x00C5, 0x00C6, 0x00C7,
+    0x00C8, 0x00C9, 0x00CA, 0x00CB, 0x00CC, 0x00CD, 0x00CE, 0x00CF,
+    0x0174, 0x00D1, 0x00D2, 0x00D3, 0x00D4, 0x00D5, 0x00D6, 0x1E6A,
+    0x00D8, 0x00D9, 0x00DA, 0x00DB, 0x00DC, 0x00DD, 0x0176, 0x00DF,
+    0x00E0, 0x00E1, 0x00E2, 0x00E3, 0x00E4, 0x00E5, 0x00E6, 0x00E7,
+    0x00E8, 0x00E9, 0x00EA, 0x00EB, 0x00EC, 0x00ED, 0x00EE, 0x00EF,
+    0x0175, 0x00F1, 0x00F2, 0x00F3, 0x00F4, 0x00F5, 0x00F6, 0x1E6B,
+    0x00F8, 0x00F9, 0x00FA, 0x00FB, 0x00FC, 0x00FD, 0x0177, 0x00FF,
+]
+priv const UNICODE_MAP_ISO8859_15: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x00A0, 0x00A1, 0x00A2, 0x00A3, 0x20AC, 0x00A5, 0x0160, 0x00A7,
+    0x0161, 0x00A9, 0x00AA, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x00AF,
+    0x00B0, 0x00B1, 0x00B2, 0x00B3, 0x017D, 0x00B5, 0x00B6, 0x00B7,
+    0x017E, 0x00B9, 0x00BA, 0x00BB, 0x0152, 0x0153, 0x0178, 0x00BF,
+    0x00C0, 0x00C1, 0x00C2, 0x00C3, 0x00C4, 0x00C5, 0x00C6, 0x00C7,
+    0x00C8, 0x00C9, 0x00CA, 0x00CB, 0x00CC, 0x00CD, 0x00CE, 0x00CF,
+    0x00D0, 0x00D1, 0x00D2, 0x00D3, 0x00D4, 0x00D5, 0x00D6, 0x00D7,
+    0x00D8, 0x00D9, 0x00DA, 0x00DB, 0x00DC, 0x00DD, 0x00DE, 0x00DF,
+    0x00E0, 0x00E1, 0x00E2, 0x00E3, 0x00E4, 0x00E5, 0x00E6, 0x00E7,
+    0x00E8, 0x00E9, 0x00EA, 0x00EB, 0x00EC, 0x00ED, 0x00EE, 0x00EF,
+    0x00F0, 0x00F1, 0x00F2, 0x00F3, 0x00F4, 0x00F5, 0x00F6, 0x00F7,
+    0x00F8, 0x00F9, 0x00FA, 0x00FB, 0x00FC, 0x00FD, 0x00FE, 0x00FF,
+]
+priv const UNICODE_MAP_ISO8859_16: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x00A0, 0x0104, 0x0105, 0x0141, 0x20AC, 0x201E, 0x0160, 0x00A7,
+    0x0161, 0x00A9, 0x0218, 0x00AB, 0x0179, 0x00AD, 0x017A, 0x017B,
+    0x00B0, 0x00B1, 0x010C, 0x0142, 0x017D, 0x201D, 0x00B6, 0x00B7,
+    0x017E, 0x010D, 0x0219, 0x00BB, 0x0152, 0x0153, 0x0178, 0x017C,
+    0x00C0, 0x00C1, 0x00C2, 0x0102, 0x00C4, 0x0106, 0x00C6, 0x00C7,
+    0x00C8, 0x00C9, 0x00CA, 0x00CB, 0x00CC, 0x00CD, 0x00CE, 0x00CF,
+    0x0110, 0x0143, 0x00D2, 0x00D3, 0x00D4, 0x0150, 0x00D6, 0x015A,
+    0x0170, 0x00D9, 0x00DA, 0x00DB, 0x00DC, 0x0118, 0x021A, 0x00DF,
+    0x00E0, 0x00E1, 0x00E2, 0x0103, 0x00E4, 0x0107, 0x00E6, 0x00E7,
+    0x00E8, 0x00E9, 0x00EA, 0x00EB, 0x00EC, 0x00ED, 0x00EE, 0x00EF,
+    0x0111, 0x0144, 0x00F2, 0x00F3, 0x00F4, 0x0151, 0x00F6, 0x015B,
+    0x0171, 0x00F9, 0x00FA, 0x00FB, 0x00FC, 0x0119, 0x021B, 0x00FF,
+]
+priv const UNICODE_MAP_CP1250: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x20AC, 0x0000, 0x201A, 0x0000, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x0000, 0x2030, 0x0160, 0x2039, 0x015A, 0x0164, 0x017D, 0x0179,
+    0x0000, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x0000, 0x2122, 0x0161, 0x203A, 0x015B, 0x0165, 0x017E, 0x017A,
+    0x00A0, 0x02C7, 0x02D8, 0x0141, 0x00A4, 0x0104, 0x00A6, 0x00A7,
+    0x00A8, 0x00A9, 0x015E, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x017B,
+    0x00B0, 0x00B1, 0x02DB, 0x0142, 0x00B4, 0x00B5, 0x00B6, 0x00B7,
+    0x00B8, 0x0105, 0x015F, 0x00BB, 0x013D, 0x02DD, 0x013E, 0x017C,
+    0x0154, 0x00C1, 0x00C2, 0x0102, 0x00C4, 0x0139, 0x0106, 0x00C7,
+    0x010C, 0x00C9, 0x0118, 0x00CB, 0x011A, 0x00CD, 0x00CE, 0x010E,
+    0x0110, 0x0143, 0x0147, 0x00D3, 0x00D4, 0x0150, 0x00D6, 0x00D7,
+    0x0158, 0x016E, 0x00DA, 0x0170, 0x00DC, 0x00DD, 0x0162, 0x00DF,
+    0x0155, 0x00E1, 0x00E2, 0x0103, 0x00E4, 0x013A, 0x0107, 0x00E7,
+    0x010D, 0x00E9, 0x0119, 0x00EB, 0x011B, 0x00ED, 0x00EE, 0x010F,
+    0x0111, 0x0144, 0x0148, 0x00F3, 0x00F4, 0x0151, 0x00F6, 0x00F7,
+    0x0159, 0x016F, 0x00FA, 0x0171, 0x00FC, 0x00FD, 0x0163, 0x02D9,
+]
+priv const UNICODE_MAP_CP1251: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x0402, 0x0403, 0x201A, 0x0453, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x20AC, 0x2030, 0x0409, 0x2039, 0x040A, 0x040C, 0x040B, 0x040F,
+    0x0452, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x0000, 0x2122, 0x0459, 0x203A, 0x045A, 0x045C, 0x045B, 0x045F,
+    0x00A0, 0x040E, 0x045E, 0x0408, 0x00A4, 0x0490, 0x00A6, 0x00A7,
+    0x0401, 0x00A9, 0x0404, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x0407,
+    0x00B0, 0x00B1, 0x0406, 0x0456, 0x0491, 0x00B5, 0x00B6, 0x00B7,
+    0x0451, 0x2116, 0x0454, 0x00BB, 0x0458, 0x0405, 0x0455, 0x0457,
+    0x0410, 0x0411, 0x0412, 0x0413, 0x0414, 0x0415, 0x0416, 0x0417,
+    0x0418, 0x0419, 0x041A, 0x041B, 0x041C, 0x041D, 0x041E, 0x041F,
+    0x0420, 0x0421, 0x0422, 0x0423, 0x0424, 0x0425, 0x0426, 0x0427,
+    0x0428, 0x0429, 0x042A, 0x042B, 0x042C, 0x042D, 0x042E, 0x042F,
+    0x0430, 0x0431, 0x0432, 0x0433, 0x0434, 0x0435, 0x0436, 0x0437,
+    0x0438, 0x0439, 0x043A, 0x043B, 0x043C, 0x043D, 0x043E, 0x043F,
+    0x0440, 0x0441, 0x0442, 0x0443, 0x0444, 0x0445, 0x0446, 0x0447,
+    0x0448, 0x0449, 0x044A, 0x044B, 0x044C, 0x044D, 0x044E, 0x044F,
+]
+priv const UNICODE_MAP_CP1252: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x20AC, 0x0000, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x0000, 0x017D, 0x0000,
+    0x0000, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x0000, 0x017E, 0x0178,
+    0x00A0, 0x00A1, 0x00A2, 0x00A3, 0x00A4, 0x00A5, 0x00A6, 0x00A7,
+    0x00A8, 0x00A9, 0x00AA, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x00AF,
+    0x00B0, 0x00B1, 0x00B2, 0x00B3, 0x00B4, 0x00B5, 0x00B6, 0x00B7,
+    0x00B8, 0x00B9, 0x00BA, 0x00BB, 0x00BC, 0x00BD, 0x00BE, 0x00BF,
+    0x00C0, 0x00C1, 0x00C2, 0x00C3, 0x00C4, 0x00C5, 0x00C6, 0x00C7,
+    0x00C8, 0x00C9, 0x00CA, 0x00CB, 0x00CC, 0x00CD, 0x00CE, 0x00CF,
+    0x00D0, 0x00D1, 0x00D2, 0x00D3, 0x00D4, 0x00D5, 0x00D6, 0x00D7,
+    0x00D8, 0x00D9, 0x00DA, 0x00DB, 0x00DC, 0x00DD, 0x00DE, 0x00DF,
+    0x00E0, 0x00E1, 0x00E2, 0x00E3, 0x00E4, 0x00E5, 0x00E6, 0x00E7,
+    0x00E8, 0x00E9, 0x00EA, 0x00EB, 0x00EC, 0x00ED, 0x00EE, 0x00EF,
+    0x00F0, 0x00F1, 0x00F2, 0x00F3, 0x00F4, 0x00F5, 0x00F6, 0x00F7,
+    0x00F8, 0x00F9, 0x00FA, 0x00FB, 0x00FC, 0x00FD, 0x00FE, 0x00FF,
+]
+priv const UNICODE_MAP_CP1253: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x20AC, 0x0000, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x0000, 0x2030, 0x0000, 0x2039, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x0000, 0x2122, 0x0000, 0x203A, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x00A0, 0x0385, 0x0386, 0x00A3, 0x00A4, 0x00A5, 0x00A6, 0x00A7,
+    0x00A8, 0x00A9, 0x0000, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x2015,
+    0x00B0, 0x00B1, 0x00B2, 0x00B3, 0x0384, 0x00B5, 0x00B6, 0x00B7,
+    0x0388, 0x0389, 0x038A, 0x00BB, 0x038C, 0x00BD, 0x038E, 0x038F,
+    0x0390, 0x0391, 0x0392, 0x0393, 0x0394, 0x0395, 0x0396, 0x0397,
+    0x0398, 0x0399, 0x039A, 0x039B, 0x039C, 0x039D, 0x039E, 0x039F,
+    0x03A0, 0x03A1, 0x0000, 0x03A3, 0x03A4, 0x03A5, 0x03A6, 0x03A7,
+    0x03A8, 0x03A9, 0x03AA, 0x03AB, 0x03AC, 0x03AD, 0x03AE, 0x03AF,
+    0x03B0, 0x03B1, 0x03B2, 0x03B3, 0x03B4, 0x03B5, 0x03B6, 0x03B7,
+    0x03B8, 0x03B9, 0x03BA, 0x03BB, 0x03BC, 0x03BD, 0x03BE, 0x03BF,
+    0x03C0, 0x03C1, 0x03C2, 0x03C3, 0x03C4, 0x03C5, 0x03C6, 0x03C7,
+    0x03C8, 0x03C9, 0x03CA, 0x03CB, 0x03CC, 0x03CD, 0x03CE, 0x0000,
+]
+priv const UNICODE_MAP_CP1254: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x20AC, 0x0000, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x0000, 0x0000, 0x0178,
+    0x00A0, 0x00A1, 0x00A2, 0x00A3, 0x00A4, 0x00A5, 0x00A6, 0x00A7,
+    0x00A8, 0x00A9, 0x00AA, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x00AF,
+    0x00B0, 0x00B1, 0x00B2, 0x00B3, 0x00B4, 0x00B5, 0x00B6, 0x00B7,
+    0x00B8, 0x00B9, 0x00BA, 0x00BB, 0x00BC, 0x00BD, 0x00BE, 0x00BF,
+    0x00C0, 0x00C1, 0x00C2, 0x00C3, 0x00C4, 0x00C5, 0x00C6, 0x00C7,
+    0x00C8, 0x00C9, 0x00CA, 0x00CB, 0x00CC, 0x00CD, 0x00CE, 0x00CF,
+    0x011E, 0x00D1, 0x00D2, 0x00D3, 0x00D4, 0x00D5, 0x00D6, 0x00D7,
+    0x00D8, 0x00D9, 0x00DA, 0x00DB, 0x00DC, 0x0130, 0x015E, 0x00DF,
+    0x00E0, 0x00E1, 0x00E2, 0x00E3, 0x00E4, 0x00E5, 0x00E6, 0x00E7,
+    0x00E8, 0x00E9, 0x00EA, 0x00EB, 0x00EC, 0x00ED, 0x00EE, 0x00EF,
+    0x011F, 0x00F1, 0x00F2, 0x00F3, 0x00F4, 0x00F5, 0x00F6, 0x00F7,
+    0x00F8, 0x00F9, 0x00FA, 0x00FB, 0x00FC, 0x0131, 0x015F, 0x00FF,
+]
+priv const UNICODE_MAP_CP1255: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x20AC, 0x0000, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x02C6, 0x2030, 0x0000, 0x2039, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x02DC, 0x2122, 0x0000, 0x203A, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x00A0, 0x00A1, 0x00A2, 0x00A3, 0x20AA, 0x00A5, 0x00A6, 0x00A7,
+    0x00A8, 0x00A9, 0x00D7, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x00AF,
+    0x00B0, 0x00B1, 0x00B2, 0x00B3, 0x00B4, 0x00B5, 0x00B6, 0x00B7,
+    0x00B8, 0x00B9, 0x00F7, 0x00BB, 0x00BC, 0x00BD, 0x00BE, 0x00BF,
+    0x05B0, 0x05B1, 0x05B2, 0x05B3, 0x05B4, 0x05B5, 0x05B6, 0x05B7,
+    0x05B8, 0x05B9, 0x0000, 0x05BB, 0x05BC, 0x05BD, 0x05BE, 0x05BF,
+    0x05C0, 0x05C1, 0x05C2, 0x05C3, 0x05F0, 0x05F1, 0x05F2, 0x05F3,
+    0x05F4, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+    0x05D0, 0x05D1, 0x05D2, 0x05D3, 0x05D4, 0x05D5, 0x05D6, 0x05D7,
+    0x05D8, 0x05D9, 0x05DA, 0x05DB, 0x05DC, 0x05DD, 0x05DE, 0x05DF,
+    0x05E0, 0x05E1, 0x05E2, 0x05E3, 0x05E4, 0x05E5, 0x05E6, 0x05E7,
+    0x05E8, 0x05E9, 0x05EA, 0x0000, 0x0000, 0x200E, 0x200F, 0x0000,
+]
+priv const UNICODE_MAP_CP1256: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x20AC, 0x067E, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x02C6, 0x2030, 0x0679, 0x2039, 0x0152, 0x0686, 0x0698, 0x0688,
+    0x06AF, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x06A9, 0x2122, 0x0691, 0x203A, 0x0153, 0x200C, 0x200D, 0x06BA,
+    0x00A0, 0x060C, 0x00A2, 0x00A3, 0x00A4, 0x00A5, 0x00A6, 0x00A7,
+    0x00A8, 0x00A9, 0x06BE, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x00AF,
+    0x00B0, 0x00B1, 0x00B2, 0x00B3, 0x00B4, 0x00B5, 0x00B6, 0x00B7,
+    0x00B8, 0x00B9, 0x061B, 0x00BB, 0x00BC, 0x00BD, 0x00BE, 0x061F,
+    0x06C1, 0x0621, 0x0622, 0x0623, 0x0624, 0x0625, 0x0626, 0x0627,
+    0x0628, 0x0629, 0x062A, 0x062B, 0x062C, 0x062D, 0x062E, 0x062F,
+    0x0630, 0x0631, 0x0632, 0x0633, 0x0634, 0x0635, 0x0636, 0x00D7,
+    0x0637, 0x0638, 0x0639, 0x063A, 0x0640, 0x0641, 0x0642, 0x0643,
+    0x00E0, 0x0644, 0x00E2, 0x0645, 0x0646, 0x0647, 0x0648, 0x00E7,
+    0x00E8, 0x00E9, 0x00EA, 0x00EB, 0x0649, 0x064A, 0x00EE, 0x00EF,
+    0x064B, 0x064C, 0x064D, 0x064E, 0x00F4, 0x064F, 0x0650, 0x00F7,
+    0x0651, 0x00F9, 0x0652, 0x00FB, 0x00FC, 0x200E, 0x200F, 0x06D2,
+]
+priv const UNICODE_MAP_CP1257: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x20AC, 0x0000, 0x201A, 0x0000, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x0000, 0x2030, 0x0000, 0x2039, 0x0000, 0x00A8, 0x02C7, 0x00B8,
+    0x0000, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x0000, 0x2122, 0x0000, 0x203A, 0x0000, 0x00AF, 0x02DB, 0x0000,
+    0x00A0, 0x0000, 0x00A2, 0x00A3, 0x00A4, 0x0000, 0x00A6, 0x00A7,
+    0x00D8, 0x00A9, 0x0156, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x00C6,
+    0x00B0, 0x00B1, 0x00B2, 0x00B3, 0x00B4, 0x00B5, 0x00B6, 0x00B7,
+    0x00F8, 0x00B9, 0x0157, 0x00BB, 0x00BC, 0x00BD, 0x00BE, 0x00E6,
+    0x0104, 0x012E, 0x0100, 0x0106, 0x00C4, 0x00C5, 0x0118, 0x0112,
+    0x010C, 0x00C9, 0x0179, 0x0116, 0x0122, 0x0136, 0x012A, 0x013B,
+    0x0160, 0x0143, 0x0145, 0x00D3, 0x014C, 0x00D5, 0x00D6, 0x00D7,
+    0x0172, 0x0141, 0x015A, 0x016A, 0x00DC, 0x017B, 0x017D, 0x00DF,
+    0x0105, 0x012F, 0x0101, 0x0107, 0x00E4, 0x00E5, 0x0119, 0x0113,
+    0x010D, 0x00E9, 0x017A, 0x0117, 0x0123, 0x0137, 0x012B, 0x013C,
+    0x0161, 0x0144, 0x0146, 0x00F3, 0x014D, 0x00F5, 0x00F6, 0x00F7,
+    0x0173, 0x0142, 0x015B, 0x016B, 0x00FC, 0x017C, 0x017E, 0x02D9,
+]
+priv const UNICODE_MAP_CP1258: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x20AC, 0x0000, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x02C6, 0x2030, 0x0000, 0x2039, 0x0152, 0x0000, 0x0000, 0x0000,
+    0x0000, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x02DC, 0x2122, 0x0000, 0x203A, 0x0153, 0x0000, 0x0000, 0x0178,
+    0x00A0, 0x00A1, 0x00A2, 0x00A3, 0x00A4, 0x00A5, 0x00A6, 0x00A7,
+    0x00A8, 0x00A9, 0x00AA, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x00AF,
+    0x00B0, 0x00B1, 0x00B2, 0x00B3, 0x00B4, 0x00B5, 0x00B6, 0x00B7,
+    0x00B8, 0x00B9, 0x00BA, 0x00BB, 0x00BC, 0x00BD, 0x00BE, 0x00BF,
+    0x00C0, 0x00C1, 0x00C2, 0x0102, 0x00C4, 0x00C5, 0x00C6, 0x00C7,
+    0x00C8, 0x00C9, 0x00CA, 0x00CB, 0x0300, 0x00CD, 0x00CE, 0x00CF,
+    0x0110, 0x00D1, 0x0309, 0x00D3, 0x00D4, 0x01A0, 0x00D6, 0x00D7,
+    0x00D8, 0x00D9, 0x00DA, 0x00DB, 0x00DC, 0x01AF, 0x0303, 0x00DF,
+    0x00E0, 0x00E1, 0x00E2, 0x0103, 0x00E4, 0x00E5, 0x00E6, 0x00E7,
+    0x00E8, 0x00E9, 0x00EA, 0x00EB, 0x0301, 0x00ED, 0x00EE, 0x00EF,
+    0x0111, 0x00F1, 0x0323, 0x00F3, 0x00F4, 0x01A1, 0x00F6, 0x00F7,
+    0x00F8, 0x00F9, 0x00FA, 0x00FB, 0x00FC, 0x01B0, 0x20AB, 0x00FF,
+]
+priv const UNICODE_MAP_KOI8_R: [u16; 224] = [
+    0x0020, 0x0021, 0x0022, 0x0023, 0x0024, 0x0025, 0x0026, 0x0027,
+    0x0028, 0x0029, 0x002A, 0x002B, 0x002C, 0x002D, 0x002E, 0x002F,
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037,
+    0x0038, 0x0039, 0x003A, 0x003B, 0x003C, 0x003D, 0x003E, 0x003F,
+    0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047,
+    0x0048, 0x0049, 0x004A, 0x004B, 0x004C, 0x004D, 0x004E, 0x004F,
+    0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057,
+    0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x005D, 0x005E, 0x005F,
+    0x0060, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067,
+    0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F,
+    0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077,
+    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F,
+    0x2500, 0x2502, 0x250C, 0x2510, 0x2514, 0x2518, 0x251C, 0x2524,
+    0x252C, 0x2534, 0x253C, 0x2580, 0x2584, 0x2588, 0x258C, 0x2590,
+    0x2591, 0x2592, 0x2593, 0x2320, 0x25A0, 0x2219, 0x221A, 0x2248,
+    0x2264, 0x2265, 0x00A0, 0x2321, 0x00B0, 0x00B2, 0x00B7, 0x00F7,
+    0x2550, 0x2551, 0x2552, 0x0451, 0x2553, 0x2554, 0x2555, 0x2556,
+    0x2557, 0x2558, 0x2559, 0x255A, 0x255B, 0x255C, 0x255D, 0x255E,
+    0x255F, 0x2560, 0x2561, 0x0401, 0x2562, 0x2563, 0x2564, 0x2565,
+    0x2566, 0x2567, 0x2568, 0x2569, 0x256A, 0x256B, 0x256C, 0x00A9,
+    0x044E, 0x0430, 0x0431, 0x0446, 0x0434, 0x0435, 0x0444, 0x0433,
+    0x0445, 0x0438, 0x0439, 0x043A, 0x043B, 0x043C, 0x043D, 0x043E,
+    0x043F, 0x044F, 0x0440, 0x0441, 0x0442, 0x0443, 0x0436, 0x0432,
+    0x044C, 0x044B, 0x0437, 0x0448, 0x044D, 0x0449, 0x0447, 0x044A,
+    0x042E, 0x0410, 0x0411, 0x0426, 0x0414, 0x0415, 0x0424, 0x0413,
+    0x0425, 0x0418, 0x0419, 0x041A, 0x041B, 0x041C, 0x041D, 0x041E,
+    0x041F, 0x042F, 0x0420, 0x0421, 0x0422, 0x0423, 0x0416, 0x0412,
+    0x042C, 0x042B, 0x0417, 0x0428, 0x042D, 0x0429, 0x0427, 0x042A,
+]
+
+/// Converts a UCS-2 Unicode codepoint to its Adobe Glyph List name (`.notdef` if absent).
+pub fn unicode_to_glyph_name(unicode: u16) -> str {
+    let lo: u64 = 0
+    let hi: u64 = UNICODE_GLYPH_NAME_MAP.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let u = UNICODE_GLYPH_NAME_MAP[mid].unicode
+        if u == unicode {
+            // Return first match if duplicates existed (matching linear forward scan).
+            let idx = mid
+            while idx > 0 && UNICODE_GLYPH_NAME_MAP[idx - 1].unicode == unicode {
+                idx -= 1
+            }
+            return UNICODE_GLYPH_NAME_MAP[idx].glyph_name
+        } else if u < unicode {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    CHAR_NOTDEF
+}
+
+/// Converts an Adobe glyph name to its UCS-2 Unicode codepoint (`0` if unknown).
+pub fn glyph_name_to_unicode(glyph_name: str) -> u16 {
+    for i in 0..UNICODE_GLYPH_NAME_MAP.len() {
+        if UNICODE_GLYPH_NAME_MAP[i].glyph_name == glyph_name {
+            return UNICODE_GLYPH_NAME_MAP[i].unicode
+        }
+    }
+    0
+}
+
+priv fn find_builtin_encoding(encoding_name: str) -> Option<(BaseEncodings, Option<[u16; 224]>)> {
+    match encoding_name {
+        "FontSpecific" => .Some((.FontSpecific, .None)),
+        "StandardEncoding" => .Some((.Standard, .None)),
+        "MacRomanEncoding" => .Some((.MacRoman, .None)),
+        "WinAnsiEncoding" => .Some((.WinAnsi, .None)),
+        "ISO8859-2" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_2))),
+        "ISO8859-3" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_3))),
+        "ISO8859-4" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_4))),
+        "ISO8859-5" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_5))),
+        "ISO8859-6" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_6))),
+        "ISO8859-7" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_7))),
+        "ISO8859-8" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_8))),
+        "ISO8859-9" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_9))),
+        "ISO8859-10" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_10))),
+        "ISO8859-11" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_11))),
+        "ISO8859-13" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_13))),
+        "ISO8859-14" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_14))),
+        "ISO8859-15" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_15))),
+        "ISO8859-16" => .Some((.WinAnsi, .Some(UNICODE_MAP_ISO8859_16))),
+        "CP1250" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1250))),
+        "CP1251" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1251))),
+        "CP1252" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1252))),
+        "CP1253" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1253))),
+        "CP1254" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1254))),
+        "CP1255" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1255))),
+        "CP1256" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1256))),
+        "CP1257" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1257))),
+        "CP1258" => .Some((.WinAnsi, .Some(UNICODE_MAP_CP1258))),
+        "KOI8-R" => .Some((.WinAnsi, .Some(UNICODE_MAP_KOI8_R))),
+        _ => .None,
+    }
+}
+
+priv fn copy_basic_map(mut dst: Vec<u16>, src_map: [u16; 224]) {
+    let base = BASIC_ENCODER_FIRST_CHAR.to_u64()
+    for i in 0..224u64 {
+        dst[base + i] = src_map[i]
+    }
+}
+
+priv fn override_basic_map(mut attr: BasicEncoderAttr, ovr: [u16; 224]) fails { Error } {
+    if attr.has_differences {
+        fail .InvalidOperation
+    }
+    let base = BASIC_ENCODER_FIRST_CHAR.to_u64()
+    for i in 0..224u64 {
+        let idx = base + i
+        if ovr[i] != attr.unicode_map[idx] {
+            attr.unicode_map[idx] = ovr[i]
+            attr.differences[idx] = 1
+        }
+    }
+    attr.has_differences = true
+}
+
+/// Creates a built-in single-byte `Encoder` (`HPDF_BasicEncoder_New`).
+pub fn Encoder.new_basic(encoding_name: str) -> Encoder fails { Error } {
+    let (base_enc, ovr_opt) = find_builtin_encoding(encoding_name) ?? fail .InvalidEncodingName
+
+    let unicode_map: Vec<u16> = Vec.filled(256, 0)
+    let differences: Vec<u8> = Vec.filled(256, 0)
+    let base_name = match base_enc {
+        .Standard => {
+            copy_basic_map(mut unicode_map, UNICODE_MAP_STANDARD)
+            ENCODING_STANDARD
+        }
+        .WinAnsi => {
+            copy_basic_map(mut unicode_map, UNICODE_MAP_WIN_ANSI)
+            ENCODING_WIN_ANSI
+        }
+        .MacRoman => {
+            copy_basic_map(mut unicode_map, UNICODE_MAP_MAC_ROMAN)
+            ENCODING_MAC_ROMAN
+        }
+        .FontSpecific => {
+            copy_basic_map(mut unicode_map, UNICODE_MAP_FONT_SPECIFIC)
+            ENCODING_FONT_SPECIFIC
+        }
+    }
+
+    let attr = BasicEncoderAttr {
+        base_encoding: base_name,
+        first_char: BASIC_ENCODER_FIRST_CHAR,
+        last_char: BASIC_ENCODER_LAST_CHAR,
+        unicode_map: move unicode_map,
+        has_differences: false,
+        differences: move differences,
+    }
+    if ovr_opt is .Some(ovr) {
+        override_basic_map(mut attr, ovr)?
+    }
+
+    Encoder {
+        sig_bytes: ENCODER_SIG_BYTES,
+        name: encoding_name.clone(),
+        encoder_type: .SingleByte,
+        is_utf8: false,
+        basic: .Some(move attr),
+        cmap: .None,
+    }
+}
+
+/// Creates an uninitialized CMap `Encoder` (`HPDF_CMapEncoder_New`).
+pub fn Encoder.new_cmap(name: str, is_utf8: bool) -> Encoder {
+    Encoder {
+        sig_bytes: ENCODER_SIG_BYTES,
+        name: name.clone(),
+        encoder_type: .Uninitialized,
+        is_utf8: is_utf8,
+        basic: .None,
+        cmap: .None,
+    }
+}
+
+/// Initializes CMap attribute storage (`HPDF_CMapEncoder_InitAttr`).
+pub fn Encoder.init_cmap_attr(mut e: Encoder) fails { Error } {
+    if e.cmap.is_some() {
+        fail .InvalidEncoder
+    }
+    let unicode_map: Vec<u16> = if e.is_utf8 {
+        Vec.new()
+    } else {
+        Vec.filled(65536, 0x25A1)
+    }
+    let cid_map: Vec<u16> = if e.is_utf8 {
+        Vec.new()
+    } else {
+        Vec.filled(65536, 0)
+    }
+    e.cmap = .Some(CMapEncoderAttr {
+        is_utf8: e.is_utf8,
+        unicode_map: move unicode_map,
+        cid_map: move cid_map,
+        jww_line_head: Vec.new(),
+        cmap_range: Vec.with_capacity(DEF_RANGE_TBL_NUM),
+        notdef_range: Vec.with_capacity(DEF_ITEMS_PER_BLOCK),
+        code_space_range: Vec.with_capacity(DEF_ITEMS_PER_BLOCK),
+        writing_mode: .Horizontal,
+        registry: "",
+        ordering: "",
+        supplement: 0,
+        uid_offset: -1,
+        xuid: [0, 0, 0],
+    })
+}
+
+/// Runs deferred initialization when an uninitialized encoder is retrieved.
+pub fn Encoder.ensure_initialized(mut e: Encoder) fails { Error } {
+    if e.encoder_type != .Uninitialized {
+        return
+    }
+    if e.is_utf8 {
+        init_utf8_encoder(mut e)?
+        return
+    }
+    fail .InvalidEncoder
+}
+
+pub fn Encoder.validate(e: Encoder) -> bool {
+    e.sig_bytes == ENCODER_SIG_BYTES
+}
+
+pub fn Encoder.get_type(e: Encoder) -> EncoderType {
+    if !e.validate() {
+        return .Unknown
+    }
+    e.encoder_type
+}
+
+pub fn Encoder.get_writing_mode(e: Encoder) -> WritingMode {
+    if !e.validate() {
+        return .Horizontal
+    }
+    if e.encoder_type == .DoubleByte {
+        if e.cmap is .Some(cm) {
+            return cm.writing_mode
+        }
+    }
+    .Horizontal
+}
+
+pub fn Encoder.set_parse_text(_e: Encoder, len: u64) -> ParseTextRec {
+    ParseTextRec {
+        index: 0,
+        len: len,
+        byte_type: .Single,
+        utf8_current_byte: 0,
+        utf8_end_byte: 0,
+        utf8_bytes: [0, 0, 0, 0, 0, 0, 0, 0],
+    }
+}
+
+pub fn Encoder.byte_type_step(e: Encoder, text: [u8], mut state: ParseTextRec) -> ByteType {
+    if e.encoder_type != .DoubleByte {
+        if state.index >= state.len || state.index >= text.len() {
+            return .Unknown
+        }
+        state.index += 1
+        state.byte_type = .Single
+        return .Single
+    }
+    if e.is_utf8 {
+        return utf8_byte_type_step(text, mut state)
+    }
+    if state.index >= state.len || state.index >= text.len() {
+        return .Unknown
+    }
+    // Generic CMap single/double-byte classification via code_space_range
+    let b = text[state.index]
+    if state.byte_type == .Lead {
+        if e.cmap_is_trail_byte(b) {
+            state.byte_type = .Trail
+        } else {
+            state.byte_type = .Unknown
+        }
+    } else {
+        if e.cmap_is_lead_byte(b) {
+            state.byte_type = .Lead
+        } else {
+            state.byte_type = .Single
+        }
+    }
+    state.index += 1
+    state.byte_type
+}
+
+priv fn Encoder.cmap_is_lead_byte(e: Encoder, b: u8) -> bool {
+    if e.cmap is .Some(cm) {
+        let bv = b.to_u16()
+        for i in 0..cm.code_space_range.len() {
+            let r = cm.code_space_range[i]
+            if r.to > 0x00FF {
+                let lo = r.from >> 8
+                let hi = r.to >> 8
+                if bv >= lo && bv <= hi {
+                    return true
+                }
+            }
+        }
+    }
+    false
+}
+
+priv fn Encoder.cmap_is_trail_byte(e: Encoder, b: u8) -> bool {
+    if e.cmap is .Some(cm) {
+        let bv = b.to_u16()
+        for i in 0..cm.code_space_range.len() {
+            let r = cm.code_space_range[i]
+            if r.to > 0x00FF {
+                let lo = r.from & 0x00FF
+                let hi = r.to & 0x00FF
+                if bv >= lo && bv <= hi {
+                    return true
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Returns the byte classification at byte `index` (`HPDF_Encoder_GetByteType`).
+pub fn Encoder.get_byte_type(e: Encoder, text: [u8], index: u64) -> ByteType {
+    if !e.validate() {
+        return .Unknown
+    }
+    if e.encoder_type != .DoubleByte {
+        return .Single
+    }
+    if index >= text.len() {
+        return .Unknown
+    }
+    let state = e.set_parse_text(index + 1)
+    let btype: ByteType = .Unknown
+    for _i in 0..=index {
+        btype = e.byte_type_step(text, mut state)
+    }
+    btype
+}
+
+priv fn cmap_flat_index(code: u16) -> u64 {
+    // Matches C's `unicode_map[l][h]` / `cid_map[l][h]` layout
+    let l = (code & 0x00FF).to_u64()
+    let h = ((code >> 8) & 0x00FF).to_u64()
+    l * 256 + h
+}
+
+/// Converts a 1- or 2-byte character code to UCS-2 Unicode (`HPDF_Encoder_ToUnicode`).
+pub fn Encoder.to_unicode(e: Encoder, code: u16) -> u16 {
+    if !e.validate() {
+        return 0
+    }
+    if e.is_utf8 {
+        return code
+    }
+    if e.basic is .Some(b) {
+        if code > 255 {
+            return 0
+        }
+        return b.unicode_map[code.to_u64()]
+    }
+    if e.cmap is .Some(cm) {
+        let idx = cmap_flat_index(code)
+        if idx < cm.unicode_map.len() {
+            return cm.unicode_map[idx]
+        }
+    }
+    0
+}
+
+/// Converts the active character in `state` (supporting UTF-8 multi-byte scalars) to UCS-2 Unicode.
+pub fn Encoder.to_unicode_with_state(e: Encoder, code: u16, state: ParseTextRec) -> u16 {
+    if !e.validate() {
+        return 0
+    }
+    if e.is_utf8 {
+        return utf8_state_to_unicode(state)
+    }
+    e.to_unicode(code)
+}
+
+pub fn Encoder.get_unicode(e: Encoder, code: u16) -> u16 {
+    e.to_unicode(code)
+}
+
+/// Maps a 1- or 2-byte code to a CID (`HPDF_CMapEncoder_ToCID`).
+pub fn Encoder.to_cid(e: Encoder, code: u16) -> u16 {
+    if e.cmap is .Some(cm) {
+        let idx = cmap_flat_index(code)
+        if idx < cm.cid_map.len() {
+            return cm.cid_map[idx]
+        }
+    }
+    0
+}
+
+/// Encodes `text` to big-endian UTF-16 bytes when the encoder transforms text (e.g. UTF-8).
+pub fn Encoder.encode_text(e: Encoder, text: [u8]) -> Vec<u8> {
+    if e.is_utf8 {
+        return utf8_encode_text(e, text)
+    }
+    text.to_vec()
+}
+
+/// Encodes `text` as a PDF UTF-16BE string payload starting with BOM `0xFE 0xFF`
+/// (matching `HPDF_String_Write` when an encoder is present).
+pub fn Encoder.encode_pdf_string(e: Encoder, text: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(2 + text.len() * 2)
+    out.push_byte(0xFE)
+    out.push_byte(0xFF)
+    let state = e.set_parse_text(text.len())
+    for i in 0..text.len() {
+        let b = text[i]
+        let btype = e.byte_type_step(text, mut state)
+        if btype != .Trail {
+            let u = if e.is_utf8 {
+                utf8_state_to_unicode(state)
+            } else if btype == .Lead && i + 1 < text.len() {
+                let char_code = (b.to_u16() << 8) | text[i + 1].to_u16()
+                e.to_unicode(char_code)
+            } else {
+                e.to_unicode(b.to_u16())
+            }
+            out.push_u16_be(u)
+        }
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Encodes a Blood UTF-8 `str` as a PDF UTF-16BE string payload using `e`.
+///
+/// For single-byte encoders each UTF-8 scalar is mapped to its code-page byte first
+/// (the byte-oriented equivalent of libharu's `HPDF_String_Write`), falling back to
+/// `?` when the encoding cannot represent the scalar. UTF-8/CMap encoders consume
+/// the UTF-8 bytes directly through their decoder.
+pub fn Encoder.encode_pdf_string_text(e: Encoder, text: str) -> Vec<u8> {
+    if e.encoder_type == .SingleByte {
+        if e.basic is .Some(basic) {
+            let mapped = std.bytes.Bytes.with_capacity(text.len())
+            let at: u64 = 0
+            while at < text.len() {
+                let dec = std.text.decode_char(text, at)
+                let cp: u32 = dec.c
+                let lo = basic.first_char.to_u64()
+                let hi = basic.last_char.to_u64()
+                let code: u8 = for i in lo..=hi {
+                    if basic.unicode_map[i].to_u32() == cp {
+                        break i.to_u8()
+                    }
+                } else {
+                    0x3F
+                }
+                mapped.push_byte(code)
+                at += dec.len
+            }
+            return e.encode_pdf_string(mapped.view_of())
+        }
+    }
+    let raw = std.bytes.of_str(text)
+    e.encode_pdf_string(raw.view_of())
+}
+
+pub fn Encoder.add_cmap(mut e: Encoder, ranges: [CidRange]) fails { Error } {
+    let taken = std.mem.replace(mut e.cmap, .None)
+    match move taken {
+        .Some(cm) => {
+            for i in 0..ranges.len() {
+                let r = ranges[i]
+                if r.from == 0xFFFF && r.to == 0xFFFF {
+                    break
+                }
+                if !e.is_utf8 && cm.cid_map.len() == 65536 {
+                    let code = r.from.to_u32()
+                    let cid = r.cid
+                    while code <= r.to.to_u32() {
+                        let idx = cmap_flat_index(code.to_u16())
+                        cm.cid_map[idx] = cid
+                        code += 1
+                        cid += 1
+                    }
+                }
+                cm.cmap_range.push(r)
+            }
+            e.cmap = .Some(move cm)
+        }
+        .None => fail .InvalidEncoder,
+    }
+}
+
+pub fn Encoder.add_notdef_range(mut e: Encoder, range: CidRange) fails { Error } {
+    let taken = std.mem.replace(mut e.cmap, .None)
+    match move taken {
+        .Some(cm) => {
+            cm.notdef_range.push(range)
+            e.cmap = .Some(move cm)
+        }
+        .None => fail .InvalidEncoder,
+    }
+}
+
+pub fn Encoder.add_code_space_range(mut e: Encoder, range: CidRange) fails { Error } {
+    let taken = std.mem.replace(mut e.cmap, .None)
+    match move taken {
+        .Some(cm) => {
+            cm.code_space_range.push(range)
+            e.cmap = .Some(move cm)
+        }
+        .None => fail .InvalidEncoder,
+    }
+}
+
+pub fn Encoder.set_unicode_array(mut e: Encoder, entries: [UnicodeMapEntry]) fails { Error } {
+    let taken = std.mem.replace(mut e.cmap, .None)
+    match move taken {
+        .Some(cm) => {
+            if cm.unicode_map.is_empty() {
+                cm.unicode_map = Vec.filled(65536, 0x25A1)
+            }
+            for i in 0..entries.len() {
+                let ent = entries[i]
+                if ent.unicode == 0xFFFF {
+                    break
+                }
+                cm.unicode_map[cmap_flat_index(ent.code)] = ent.unicode
+            }
+            e.cmap = .Some(move cm)
+        }
+        .None => fail .InvalidEncoder,
+    }
+}
+
+pub fn Encoder.add_jww_line_head(mut e: Encoder, codes: [u16]) fails { Error } {
+    let taken = std.mem.replace(mut e.cmap, .None)
+    match move taken {
+        .Some(cm) => {
+            for i in 0..codes.len() {
+                let c = codes[i]
+                if c == 0 {
+                    break
+                }
+                let found = for j in 0..cm.jww_line_head.len() {
+                    if cm.jww_line_head[j] == c {
+                        break true
+                    }
+                } else {
+                    false
+                }
+                if !found {
+                    if cm.jww_line_head.len() >= MAX_JWW_NUM.to_u64() {
+                        e.cmap = .Some(move cm)
+                        fail .ExceedJwwCodeNumLimit
+                    }
+                    cm.jww_line_head.push(c)
+                }
+            }
+            e.cmap = .Some(move cm)
+        }
+        .None => fail .InvalidEncoder,
+    }
+}
+
+pub fn Encoder.check_jww_line_head(e: Encoder, code: u16) -> bool {
+    if !e.validate() || e.encoder_type != .DoubleByte {
+        return false
+    }
+    if e.cmap is .Some(cm) {
+        for j in 0..cm.jww_line_head.len() {
+            if cm.jww_line_head[j] == code {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// Applies `/Encoding` entry onto a font `PdfDict` (`HPDF_BasicEncoder_Write` equivalent).
+pub fn Encoder.write_to_dict(e: Encoder, mut font_dict: PdfDict) fails { Error } {
+    if e.encoder_type != .SingleByte {
+        return
+    }
+    let b = match e.basic {
+        .Some(v) => v,
+        .None => return,
+    }
+    if b.base_encoding == ENCODING_FONT_SPECIFIC {
+        return
+    }
+    if !b.has_differences {
+        font_dict.add_name("Encoding", b.base_encoding)?
+        return
+    }
+    let enc_dict = PdfDict.new()
+    enc_dict.add_name("Type", "Encoding")?
+    enc_dict.add_name("BaseEncoding", b.base_encoding)?
+    let diffs = PdfArray.new()
+    for i in b.first_char.to_u64()..=b.last_char.to_u64() {
+        if b.differences[i] == 1 {
+            diffs.add_number(i.to_i32())?
+            let gname = unicode_to_glyph_name(b.unicode_map[i])
+            diffs.add_name(gname)?
+        }
+    }
+    enc_dict.add("Differences", .Array(move diffs))?
+    font_dict.add("Encoding", .Dict(move enc_dict))?
+}
+
+/// Serializes the `/Encoding` entry directly to `out` (`HPDF_BasicEncoder_Write`).
+pub fn Encoder.write(e: Encoder, mut out: MemStream) {
+    if e.encoder_type != .SingleByte {
+        return
+    }
+    let b = match e.basic {
+        .Some(v) => v,
+        .None => return,
+    }
+    if b.base_encoding == ENCODING_FONT_SPECIFIC {
+        return
+    }
+    if b.has_differences {
+        out.write_str("/Encoding <<
+/Type /Encoding
+/BaseEncoding ")
+    } else {
+        out.write_str("/Encoding ")
+    }
+    out.write_escape_name(b.base_encoding)
+    out.write_byte(0x0A)
+    if b.has_differences {
+        out.write_str("/Differences [")
+        for i in b.first_char.to_u64()..=b.last_char.to_u64() {
+            if b.differences[i] == 1 {
+                out.write_uint(i.to_u32())
+                out.write_byte(0x20)
+                out.write_escape_name(unicode_to_glyph_name(b.unicode_map[i]))
+                out.write_byte(0x20)
+            }
+        }
+        out.write_str("]
+>>
+")
+    }
+}
+
+test "encoder basic WinAnsi, Standard, MacRoman, FontSpecific and ISO/CP differences" {
+    let win = Encoder.new_basic(ENCODING_WIN_ANSI)?
+    assert win.validate()
+    assert win.get_type() == .SingleByte
+    assert win.get_writing_mode() == .Horizontal
+    assert win.to_unicode(0x41) == 0x0041
+    assert win.to_unicode(0x80) == 0x20AC // Euro in WinAnsi
+    assert win.to_unicode(0xE1) == 0x00E1 // a-acute
+    assert win.to_unicode(0x10) == 0x0000 // control char < 32
+    assert win.to_unicode(300) == 0x0000  // > 255
+
+    let ms_win = MemStream.new()
+    win.write(mut ms_win)
+    assert ms_win.buf.to_str()? == "/Encoding /WinAnsiEncoding
+"
+
+    let std_enc = Encoder.new_basic(ENCODING_STANDARD)?
+    assert std_enc.to_unicode(0x27) == 0x2019 // quoteright in StandardEncoding
+    assert std_enc.to_unicode(0x60) == 0x2018 // quoteleft
+
+    let mac = Encoder.new_basic(ENCODING_MAC_ROMAN)?
+    assert mac.to_unicode(0x80) == 0x00C4 // Adieresis in MacRoman
+
+    let fs = Encoder.new_basic(ENCODING_FONT_SPECIFIC)?
+    assert fs.to_unicode(0xFF) == 0x00FF
+    let ms_fs = MemStream.new()
+    fs.write(mut ms_fs)
+    assert ms_fs.len() == 0
+
+    let iso2 = Encoder.new_basic(ENCODING_ISO8859_2)?
+    assert iso2.to_unicode(0xA1) == 0x0104 // Aogonek
+    let ms_iso2 = MemStream.new()
+    iso2.write(mut ms_iso2)
+    let out_iso2 = ms_iso2.buf.to_str()?
+    assert out_iso2.contains("/BaseEncoding /WinAnsiEncoding")
+    assert out_iso2.contains("/Differences [")
+    assert out_iso2.contains("161 /Aogonek")
+
+    let cp1251 = Encoder.new_basic(ENCODING_CP1251)?
+    assert cp1251.to_unicode(0xC0) == 0x0410 // Cyrillic A
+
+    let koi = Encoder.new_basic(ENCODING_KOI8_R)?
+    assert koi.to_unicode(0xE1) == 0x0410 // Cyrillic A in KOI8-R
+
+    let bad_enc = try Encoder.new_basic("NO-SUCH-ENC")
+    assert bad_enc.err() == .Some(.InvalidEncodingName)
+}
+
+test "encoder glyph name map and encode_pdf_string" {
+    assert unicode_to_glyph_name(0x0020) == "space"
+    assert unicode_to_glyph_name(0x20AC) == "Euro"
+    assert unicode_to_glyph_name(0xFFFF) == CHAR_NOTDEF
+    assert glyph_name_to_unicode("A") == 0x0041
+    assert glyph_name_to_unicode("Euro") == 0x20AC
+    assert glyph_name_to_unicode("nonexistent") == 0
+
+    let win = Encoder.new_basic(ENCODING_WIN_ANSI)?
+    let raw: [u8; 3] = [0x41, 0x80, 0x42] // A, Euro, B
+    let utf16 = win.encode_pdf_string(raw)
+    // BOM FE FF + 00 41 + 20 AC + 00 42
+    assert utf16.len() == 8
+    assert utf16[0] == 0xFE && utf16[1] == 0xFF
+    assert utf16[2] == 0x00 && utf16[3] == 0x41
+    assert utf16[4] == 0x20 && utf16[5] == 0xAC
+    assert utf16[6] == 0x00 && utf16[7] == 0x42
+}
+
+test "encoder all 28 builtin encodings and cmap helpers" {
+    let names: [str; 28] = [
+        ENCODING_FONT_SPECIFIC, ENCODING_STANDARD, ENCODING_MAC_ROMAN, ENCODING_WIN_ANSI,
+        ENCODING_ISO8859_2, ENCODING_ISO8859_3, ENCODING_ISO8859_4, ENCODING_ISO8859_5,
+        ENCODING_ISO8859_6, ENCODING_ISO8859_7, ENCODING_ISO8859_8, ENCODING_ISO8859_9,
+        ENCODING_ISO8859_10, ENCODING_ISO8859_11, ENCODING_ISO8859_13, ENCODING_ISO8859_14,
+        ENCODING_ISO8859_15, ENCODING_ISO8859_16,
+        ENCODING_CP1250, ENCODING_CP1251, ENCODING_CP1252, ENCODING_CP1253,
+        ENCODING_CP1254, ENCODING_CP1255, ENCODING_CP1256, ENCODING_CP1257,
+        ENCODING_CP1258, ENCODING_KOI8_R,
+    ]
+    for i in 0..names.len() {
+        let e = Encoder.new_basic(names[i])?
+        assert e.validate()
+        assert e.to_unicode(0x41) == 0x0041
+    }
+
+    // Double-byte CMap mechanics (Lead/Trail, ToCID, UnicodeMap, JWW)
+    let cm = Encoder.new_cmap("TestCMap", false)
+    cm.init_cmap_attr()?
+    cm.encoder_type = .DoubleByte
+    cm.add_code_space_range(CidRange { from: 0x8140, to: 0x9FFC, cid: 0 })?
+    let ranges: [CidRange; 2] = [
+        CidRange { from: 0x8140, to: 0x8141, cid: 10 },
+        CidRange { from: 0xFFFF, to: 0xFFFF, cid: 0 },
+    ]
+    cm.add_cmap(ranges)?
+    let umap: [UnicodeMapEntry; 2] = [
+        UnicodeMapEntry { code: 0x8140, unicode: 0x3000 },
+        UnicodeMapEntry { code: 0xFFFF, unicode: 0xFFFF },
+    ]
+    cm.set_unicode_array(umap)?
+    let jww: [u16; 3] = [0x3001, 0x3002, 0]
+    cm.add_jww_line_head(jww)?
+
+    assert cm.to_cid(0x8140) == 10
+    assert cm.to_cid(0x8141) == 11
+    assert cm.to_unicode(0x8140) == 0x3000
+    assert cm.check_jww_line_head(0x3001)
+    assert !cm.check_jww_line_head(0x0041)
+
+    let db: [u8; 3] = [0x81, 0x40, 0x41]
+    assert cm.get_byte_type(db, 0) == .Lead
+    assert cm.get_byte_type(db, 1) == .Trail
+    assert cm.get_byte_type(db, 2) == .Single
+}

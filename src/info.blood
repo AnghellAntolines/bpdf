@@ -1,10 +1,6 @@
 namespace bpdf
 
 // Document metadata `/Info` dictionary ported from `src/hpdf_info.c` and `include/hpdf_info.h`.
-//
-// Deferred F3 items:
-// - Encoding text attributes via `HPDF_Encoder` (non-ASCII/UTF-16BE) is deferred to F3;
-//   F2 stores UTF-8/ASCII strings directly via `PdfObj.string_from_str`.
 
 /// PDF document `/Info` metadata dictionary.
 pub struct Info {
@@ -39,6 +35,17 @@ pub fn Info.new(self_ref: ObjRef) -> Info {
 /// Fails with `.InvalidParameter` for `.CreationDate` and `.ModDate`
 /// (use `set_date_attr` for dates).
 pub fn Info.set_attr(mut info: Info, info_type: InfoType, value: str) fails { Error } {
+    info.set_attr_with_encoder(info_type, value, .None)?
+}
+
+/// Sets a string (or `/Trapped` name) metadata attribute in `/Info`, encoding string values
+/// as UTF-16BE via `encoder` when provided (`HPDF_Info_SetInfoAttr` + `encoder`).
+pub fn Info.set_attr_with_encoder(
+    mut info: Info,
+    info_type: InfoType,
+    value: str,
+    encoder: Option<Encoder>
+) fails { Error } {
     if info_type is .CreationDate | .ModDate {
         fail .InvalidParameter
     }
@@ -47,7 +54,33 @@ pub fn Info.set_attr(mut info: Info, info_type: InfoType, value: str) fails { Er
         info.dict.add_name(key, value)?
         return
     }
-    let s = PdfObj.string_from_str(value)?
+    let s = match encoder {
+        .Some(enc) => PdfObj.string_with_encoder(value, enc)?,
+        .None => PdfObj.string_from_str(value)?,
+    }
+    info.dict.add(key, move s)?
+}
+
+/// Byte-slice variant of `Info.set_attr_with_encoder` for raw single/double-byte encoded metadata.
+pub fn Info.set_attr_bytes_with_encoder(
+    mut info: Info,
+    info_type: InfoType,
+    value: [u8],
+    encoder: Option<Encoder>
+) fails { Error } {
+    if info_type is .CreationDate | .ModDate {
+        fail .InvalidParameter
+    }
+    let key = info_type_name(info_type)
+    if info_type == .Trapped {
+        let trapped_s = std.text.from_utf8_slice(value) catch { Malformed { .. } => fail .NameInvalidValue }
+        info.dict.add_name(key, trapped_s)?
+        return
+    }
+    let s = match encoder {
+        .Some(enc) => PdfObj.string_from_bytes_with_encoder(value, enc)?,
+        .None => PdfObj.string_from_bytes(value)?,
+    }
     info.dict.add(key, move s)?
 }
 
@@ -55,7 +88,12 @@ pub fn Info.set_attr(mut info: Info, info_type: InfoType, value: str) fails { Er
 pub fn Info.get_attr(info: Info, info_type: InfoType) -> Option<str> {
     let key = info_type_name(info_type)
     if info.dict.get_view(key) is .Some(v) {
-        if v is .String(b) {
+        let bytes_opt: Option<view Vec<u8>> = match v {
+            .String(b) => .Some(b),
+            .StringEncoded(raw, _) => .Some(raw),
+            _ => .None,
+        }
+        if bytes_opt is .Some(b) {
             let s = std.text.from_utf8_slice(b.view_of()) catch {
                 Malformed { .. } => return .None
             }
@@ -193,4 +231,30 @@ test "info date formatting and validation" {
 
     // Non-date InfoType must fail
     assert (try info.set_date_attr(.Author, d1)) == .Err(.InvalidParameter)
+}
+
+test "info encoded string attributes" {
+    let info = Info.new(ObjRef.new(4, 0))
+    let win = Encoder.new_basic(ENCODING_WIN_ANSI)?
+    let iso2 = Encoder.new_basic(ENCODING_ISO8859_2)?
+    let utf8 = new_utf8_encoder()
+
+    // ASCII under WinAnsi encodes to UTF-16BE with BOM
+    info.set_attr_with_encoder(.Title, "Hola", .Some(win))?
+    assert info.get_attr(.Title) == .Some("Hola")
+
+    // Raw ISO8859-2 byte 0xA1 (Aogonek U+0104)
+    let raw_iso: [u8; 1] = [0xA1]
+    info.set_attr_bytes_with_encoder(.Author, raw_iso, .Some(iso2))?
+
+    // UTF-8 accented string
+    info.set_attr_with_encoder(.Subject, "Informaci\u{00F3}n", .Some(utf8))?
+    assert info.get_attr(.Subject) == .Some("Informaci\u{00F3}n")
+
+    let ms = MemStream.new()
+    info.dict.write(mut ms)?
+    let text = ms.buf.to_str()?
+    assert text.contains("/Title <FEFF0048006F006C0061>")
+    assert text.contains("/Author <FEFF0104>")
+    assert text.contains("/Subject <FEFF0049006E0066006F0072006D00610063006900F3006E>")
 }
