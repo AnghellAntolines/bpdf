@@ -255,17 +255,51 @@ pub fn MemStream.write_binary(mut s: MemStream, data: [u8]) {
     }
 }
 
+/// Writes raw bytes as uppercase hexadecimal pairs (without `<` / `>` delimiters),
+/// encrypting bytes first when `enc` is `.Some`.
+pub fn MemStream.write_binary_encrypted(
+    mut s: MemStream,
+    data: [u8],
+    mut enc: Option<Encrypt>
+) {
+    if encrypt_crypt_opt(mut enc, data) is .Some(ct) {
+        s.write_binary(ct.view_of())
+    } else {
+        s.write_binary(data)
+    }
+}
+
+/// Writes `src` contents into `dst`, applying `filter` (e.g. `STREAM_FILTER_FLATE_DECODE`)
+/// and encrypting the resulting payload when `enc` is `.Some`.
+pub fn MemStream.write_to_stream_encrypted(
+    src: MemStream,
+    mut dst: MemStream,
+    filter: u32,
+    mut enc: Option<Encrypt>
+) {
+    if (filter & STREAM_FILTER_FLATE_DECODE) != 0 {
+        let compressed = std.compress.deflate.deflate_zlib(src.view_of())
+        if encrypt_crypt_opt(mut enc, compressed.view_of()) is .Some(ct) {
+            dst.write(ct.view_of())
+        } else {
+            dst.write(compressed.view_of())
+        }
+        return
+    }
+    if encrypt_crypt_opt(mut enc, src.view_of()) is .Some(ct) {
+        dst.write(ct.view_of())
+    } else {
+        dst.write(src.view_of())
+    }
+}
+
 /// Writes `src` contents into `dst`, applying `filter` (e.g. `STREAM_FILTER_FLATE_DECODE`).
 /// Matches libharu: only `/FlateDecode` transforms the bytes; any other filter
 /// (DCTDecode, CCITTFaxDecode, etc.) is written verbatim, since those streams
 /// are already encoded by the caller.
 pub fn MemStream.write_to_stream(src: MemStream, mut dst: MemStream, filter: u32) {
-    if (filter & STREAM_FILTER_FLATE_DECODE) != 0 {
-        let compressed = std.compress.deflate.deflate_zlib(src.view_of())
-        dst.write(compressed.view_of())
-        return
-    }
-    dst.write(src.view_of())
+    let no_enc: Option<Encrypt> = .None
+    src.write_to_stream_encrypted(mut dst, filter, mut no_enc)
 }
 
 /// Decompresses zlib-wrapped deflate bytes (PDF `/FlateDecode`).

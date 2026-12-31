@@ -126,7 +126,7 @@ pub fn Xref.set_root(mut x: Xref, root: ObjRef) fails { Error } {
     x.trailer.add_ref("Root", root.id, root.gen)?
 }
 
-fn write_objects(mut xr: Xref, mut stream: MemStream) fails { Error } {
+fn write_objects(mut xr: Xref, mut stream: MemStream, mut enc: Option<Encrypt>) fails { Error } {
     let start_idx: u64 = if xr.start_offset == 0 { 1 } else { 0 }
     let count = xr.entries.len()
     for i in start_idx..count {
@@ -139,7 +139,8 @@ fn write_objects(mut xr: Xref, mut stream: MemStream) fails { Error } {
         stream.write_uint(gen_no.to_u32())
         stream.write_str(" obj\n")
 
-        xr.entries[i].obj.write(mut stream)?
+        encrypt_init_key_opt(mut enc, obj_id, gen_no)
+        xr.entries[i].obj.write_encrypted(mut stream, mut enc)?
 
         stream.write_str("\nendobj\n")
     }
@@ -166,12 +167,15 @@ fn write_table(mut xr: Xref, mut stream: MemStream) {
 }
 
 /// Writes all indirect objects, the `xref` table(s), `trailer`, `startxref`,
-/// and `%%EOF` to `stream`. Supports a flat previous-xref history (`/Prev`)
-/// like `HPDF_Xref_WriteToStream`. Encryption hooks are deferred to F5.
-pub fn Xref.write_to_stream(mut x: Xref, mut stream: MemStream) fails { Error } {
-    write_objects(mut x, mut stream)?
+/// and `%%EOF` to `stream`, encrypting strings/binaries/streams when `enc` is `.Some`.
+pub fn Xref.write_to_stream_encrypted(
+    mut x: Xref,
+    mut stream: MemStream,
+    mut enc: Option<Encrypt>
+) fails { Error } {
+    write_objects(mut x, mut stream, mut enc)?
     for i in 0..x.prev.len() {
-        write_objects(mut x.prev[i], mut stream)?
+        write_objects(mut x.prev[i], mut stream, mut enc)?
     }
 
     write_table(mut x, mut stream)
@@ -192,6 +196,14 @@ pub fn Xref.write_to_stream(mut x: Xref, mut stream: MemStream) fails { Error } 
     stream.write_str("\nstartxref\n")
     stream.buf.push_u64(x.addr)
     stream.write_str("\n%%EOF\n")
+}
+
+/// Writes all indirect objects, the `xref` table(s), `trailer`, `startxref`,
+/// and `%%EOF` to `stream`. Supports a flat previous-xref history (`/Prev`)
+/// like `HPDF_Xref_WriteToStream`.
+pub fn Xref.write_to_stream(mut x: Xref, mut stream: MemStream) fails { Error } {
+    let no_enc: Option<Encrypt> = .None
+    x.write_to_stream_encrypted(mut stream, mut no_enc)?
 }
 
 test "xref numbering and entry lookup" {

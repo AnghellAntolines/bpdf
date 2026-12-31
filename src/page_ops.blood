@@ -1,9 +1,6 @@
 namespace bpdf
 
 // Page content stream operators ported from `src/hpdf_page_operator.c`.
-//
-// Deferred F5 items:
-// - `Page_SetShading` accepts `ObjRef` instead of `HPDF_Shading` (F5).
 
 priv const KAPPA: f32 = 0.552
 
@@ -216,6 +213,14 @@ pub fn Page.set_shading_ref(mut p: Page, shading_ref: ObjRef) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION)?
     let local_name = p.get_shading_name(shading_ref)?
     write_op_name(mut p.active_stream, local_name, "sh")
+}
+
+/// `sh`: Paints a validated `Shading` pattern (`HPDF_Page_SetShading`).
+pub fn Page.set_shading(mut p: Page, shading: Shading) fails { Error } {
+    if !shading.validate() {
+        fail .InvalidObject
+    }
+    p.set_shading_ref(shading.self_ref)?
 }
 
 // --- Special graphics state operators ---

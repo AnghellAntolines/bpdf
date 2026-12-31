@@ -1,0 +1,770 @@
+namespace bpdf
+
+// PDF Standard Security Handler (MD5 + ARC4/RC4, Revisions 2 & 3, 40-128 bit)
+// ported from `src/hpdf_encrypt.c`, `src/hpdf_encryptdict.c`,
+// `include/hpdf_encrypt.h`, and `include/hpdf_encryptdict.h`.
+
+pub const ENCRYPT_ID_LEN: u64 = 16
+pub const ENCRYPT_PASSWD_LEN: u64 = 32
+pub const ENCRYPT_KEY_MAX: u64 = 16
+pub const ENCRYPT_MD5_KEY_LEN: u64 = 16
+pub const ENCRYPT_PERMISSION_PAD: i32 = -64 // 0xFFFFFFC0
+pub const ARC4_BUF_SIZE: u64 = 256
+
+priv const PADDING_STRING: [u8; 32] = [
+    0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41,
+    0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08,
+    0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80,
+    0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A,
+]
+
+// --- MD5 message-digest algorithm (RFC 1321 / Colin Plumb) ---
+
+/// MD5 hashing context (`HPDF_MD5_CTX`).
+pub struct Md5Ctx {
+    pub buf: [u32; 4],
+    pub bits_lo: u32,
+    pub bits_hi: u32,
+    pub in_buf: [u8; 64],
+}
+
+/// Initializes a fresh `Md5Ctx` (`HPDF_MD5Init`).
+pub fn Md5Ctx.new() -> Md5Ctx {
+    Md5Ctx {
+        buf: [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476],
+        bits_lo: 0,
+        bits_hi: 0,
+        in_buf: [0; 64],
+    }
+}
+
+priv fn read_u32_le_block(block: [u8; 64], word_idx: u64) -> u32 {
+    let i = word_idx * 4
+    block[i].to_u32()
+        | (block[i + 1].to_u32() << 8)
+        | (block[i + 2].to_u32() << 16)
+        | (block[i + 3].to_u32() << 24)
+}
+
+@overflow(wrap)
+priv fn rotl32(x: u32, s: u32) -> u32 {
+    (x << s) | (x >> (32 - s))
+}
+
+@overflow(wrap)
+priv fn md5_step_f1(w: u32, x: u32, y: u32, z: u32, data: u32, s: u32) -> u32 {
+    let f = z ^ (x & (y ^ z))
+    let r = w + f + data
+    rotl32(r, s) + x
+}
+
+@overflow(wrap)
+priv fn md5_step_f2(w: u32, x: u32, y: u32, z: u32, data: u32, s: u32) -> u32 {
+    let f = y ^ (z & (x ^ y))
+    let r = w + f + data
+    rotl32(r, s) + x
+}
+
+@overflow(wrap)
+priv fn md5_step_f3(w: u32, x: u32, y: u32, z: u32, data: u32, s: u32) -> u32 {
+    let f = x ^ y ^ z
+    let r = w + f + data
+    rotl32(r, s) + x
+}
+
+@overflow(wrap)
+priv fn md5_step_f4(w: u32, x: u32, y: u32, z: u32, data: u32, s: u32) -> u32 {
+    let f = y ^ (x | (~z))
+    let r = w + f + data
+    rotl32(r, s) + x
+}
+
+@overflow(wrap)
+priv fn md5_transform(mut buf: [u32; 4], in_block: [u8; 64]) {
+    let w0 = read_u32_le_block(in_block, 0)
+    let w1 = read_u32_le_block(in_block, 1)
+    let w2 = read_u32_le_block(in_block, 2)
+    let w3 = read_u32_le_block(in_block, 3)
+    let w4 = read_u32_le_block(in_block, 4)
+    let w5 = read_u32_le_block(in_block, 5)
+    let w6 = read_u32_le_block(in_block, 6)
+    let w7 = read_u32_le_block(in_block, 7)
+    let w8 = read_u32_le_block(in_block, 8)
+    let w9 = read_u32_le_block(in_block, 9)
+    let w10 = read_u32_le_block(in_block, 10)
+    let w11 = read_u32_le_block(in_block, 11)
+    let w12 = read_u32_le_block(in_block, 12)
+    let w13 = read_u32_le_block(in_block, 13)
+    let w14 = read_u32_le_block(in_block, 14)
+    let w15 = read_u32_le_block(in_block, 15)
+
+    let a = buf[0]
+    let b = buf[1]
+    let c = buf[2]
+    let d = buf[3]
+
+    a = md5_step_f1(a, b, c, d, w0 + 0xD76AA478, 7)
+    d = md5_step_f1(d, a, b, c, w1 + 0xE8C7B756, 12)
+    c = md5_step_f1(c, d, a, b, w2 + 0x242070DB, 17)
+    b = md5_step_f1(b, c, d, a, w3 + 0xC1BDCEEE, 22)
+    a = md5_step_f1(a, b, c, d, w4 + 0xF57C0FAF, 7)
+    d = md5_step_f1(d, a, b, c, w5 + 0x4787C62A, 12)
+    c = md5_step_f1(c, d, a, b, w6 + 0xA8304613, 17)
+    b = md5_step_f1(b, c, d, a, w7 + 0xFD469501, 22)
+    a = md5_step_f1(a, b, c, d, w8 + 0x698098D8, 7)
+    d = md5_step_f1(d, a, b, c, w9 + 0x8B44F7AF, 12)
+    c = md5_step_f1(c, d, a, b, w10 + 0xFFFF5BB1, 17)
+    b = md5_step_f1(b, c, d, a, w11 + 0x895CD7BE, 22)
+    a = md5_step_f1(a, b, c, d, w12 + 0x6B901122, 7)
+    d = md5_step_f1(d, a, b, c, w13 + 0xFD987193, 12)
+    c = md5_step_f1(c, d, a, b, w14 + 0xA679438E, 17)
+    b = md5_step_f1(b, c, d, a, w15 + 0x49B40821, 22)
+
+    a = md5_step_f2(a, b, c, d, w1 + 0xF61E2562, 5)
+    d = md5_step_f2(d, a, b, c, w6 + 0xC040B340, 9)
+    c = md5_step_f2(c, d, a, b, w11 + 0x265E5A51, 14)
+    b = md5_step_f2(b, c, d, a, w0 + 0xE9B6C7AA, 20)
+    a = md5_step_f2(a, b, c, d, w5 + 0xD62F105D, 5)
+    d = md5_step_f2(d, a, b, c, w10 + 0x02441453, 9)
+    c = md5_step_f2(c, d, a, b, w15 + 0xD8A1E681, 14)
+    b = md5_step_f2(b, c, d, a, w4 + 0xE7D3FBC8, 20)
+    a = md5_step_f2(a, b, c, d, w9 + 0x21E1CDE6, 5)
+    d = md5_step_f2(d, a, b, c, w14 + 0xC33707D6, 9)
+    c = md5_step_f2(c, d, a, b, w3 + 0xF4D50D87, 14)
+    b = md5_step_f2(b, c, d, a, w8 + 0x455A14ED, 20)
+    a = md5_step_f2(a, b, c, d, w13 + 0xA9E3E905, 5)
+    d = md5_step_f2(d, a, b, c, w2 + 0xFCEFA3F8, 9)
+    c = md5_step_f2(c, d, a, b, w7 + 0x676F02D9, 14)
+    b = md5_step_f2(b, c, d, a, w12 + 0x8D2A4C8A, 20)
+
+    a = md5_step_f3(a, b, c, d, w5 + 0xFFFA3942, 4)
+    d = md5_step_f3(d, a, b, c, w8 + 0x8771F681, 11)
+    c = md5_step_f3(c, d, a, b, w11 + 0x6D9D6122, 16)
+    b = md5_step_f3(b, c, d, a, w14 + 0xFDE5380C, 23)
+    a = md5_step_f3(a, b, c, d, w1 + 0xA4BEEA44, 4)
+    d = md5_step_f3(d, a, b, c, w4 + 0x4BDECFA9, 11)
+    c = md5_step_f3(c, d, a, b, w7 + 0xF6BB4B60, 16)
+    b = md5_step_f3(b, c, d, a, w10 + 0xBEBFBC70, 23)
+    a = md5_step_f3(a, b, c, d, w13 + 0x289B7EC6, 4)
+    d = md5_step_f3(d, a, b, c, w0 + 0xEAA127FA, 11)
+    c = md5_step_f3(c, d, a, b, w3 + 0xD4EF3085, 16)
+    b = md5_step_f3(b, c, d, a, w6 + 0x04881D05, 23)
+    a = md5_step_f3(a, b, c, d, w9 + 0xD9D4D039, 4)
+    d = md5_step_f3(d, a, b, c, w12 + 0xE6DB99E5, 11)
+    c = md5_step_f3(c, d, a, b, w15 + 0x1FA27CF8, 16)
+    b = md5_step_f3(b, c, d, a, w2 + 0xC4AC5665, 23)
+
+    a = md5_step_f4(a, b, c, d, w0 + 0xF4292244, 6)
+    d = md5_step_f4(d, a, b, c, w7 + 0x432AFF97, 10)
+    c = md5_step_f4(c, d, a, b, w14 + 0xAB9423A7, 15)
+    b = md5_step_f4(b, c, d, a, w5 + 0xFC93A039, 21)
+    a = md5_step_f4(a, b, c, d, w12 + 0x655B59C3, 6)
+    d = md5_step_f4(d, a, b, c, w3 + 0x8F0CCC92, 10)
+    c = md5_step_f4(c, d, a, b, w10 + 0xFFEFF47D, 15)
+    b = md5_step_f4(b, c, d, a, w1 + 0x85845DD1, 21)
+    a = md5_step_f4(a, b, c, d, w8 + 0x6FA87E4F, 6)
+    d = md5_step_f4(d, a, b, c, w15 + 0xFE2CE6E0, 10)
+    c = md5_step_f4(c, d, a, b, w6 + 0xA3014314, 15)
+    b = md5_step_f4(b, c, d, a, w13 + 0x4E0811A1, 21)
+    a = md5_step_f4(a, b, c, d, w4 + 0xF7537E82, 6)
+    d = md5_step_f4(d, a, b, c, w11 + 0xBD3AF235, 10)
+    c = md5_step_f4(c, d, a, b, w2 + 0x2AD7D2BB, 15)
+    b = md5_step_f4(b, c, d, a, w9 + 0xEB86D391, 21)
+
+    buf[0] += a
+    buf[1] += b
+    buf[2] += c
+    buf[3] += d
+}
+
+/// Feeds `data` bytes into the MD5 digest state (`HPDF_MD5Update`).
+@overflow(wrap)
+pub fn Md5Ctx.update(mut ctx: Md5Ctx, data: [u8]) {
+    let total_len = data.len()
+    if total_len == 0 {
+        return
+    }
+
+    let t = ctx.bits_lo
+    let add_lo = (total_len.to_u32() & 0x1FFFFFFF) << 3
+    ctx.bits_lo = t + add_lo
+    if ctx.bits_lo < t {
+        ctx.bits_hi += 1
+    }
+    ctx.bits_hi += (total_len >> 29).to_u32()
+
+    let buf_used = ((t >> 3) & 0x3F).to_u64()
+    let pos: u64 = 0
+
+    if buf_used > 0 {
+        let space = 64 - buf_used
+        if total_len < space {
+            for i in 0..total_len {
+                ctx.in_buf[buf_used + i] = data[i]
+            }
+            return
+        }
+        for i in 0..space {
+            ctx.in_buf[buf_used + i] = data[i]
+        }
+        md5_transform(mut ctx.buf, ctx.in_buf)
+        pos += space
+    }
+
+    while total_len - pos >= 64 {
+        for i in 0..64u64 {
+            ctx.in_buf[i] = data[pos + i]
+        }
+        md5_transform(mut ctx.buf, ctx.in_buf)
+        pos += 64
+    }
+
+    let rem = total_len - pos
+    for i in 0..rem {
+        ctx.in_buf[i] = data[pos + i]
+    }
+}
+
+priv fn store_u32_le_64(mut block: [u8; 64], at: u64, v: u32) {
+    block[at] = (v & 0xFF).to_u8()
+    block[at + 1] = ((v >> 8) & 0xFF).to_u8()
+    block[at + 2] = ((v >> 16) & 0xFF).to_u8()
+    block[at + 3] = ((v >> 24) & 0xFF).to_u8()
+}
+
+/// Finalizes MD5 padding and returns the 16-byte digest (`HPDF_MD5Final`).
+pub fn Md5Ctx.finish(mut ctx: Md5Ctx) -> [u8; 16] {
+    let count = ((ctx.bits_lo >> 3) & 0x3F).to_u64()
+    ctx.in_buf[count] = 0x80
+    let p = count + 1
+    let rem = 64 - p
+
+    if rem < 8 {
+        for i in p..64u64 {
+            ctx.in_buf[i] = 0
+        }
+        md5_transform(mut ctx.buf, ctx.in_buf)
+        for i in 0..56u64 {
+            ctx.in_buf[i] = 0
+        }
+    } else {
+        for i in p..56u64 {
+            ctx.in_buf[i] = 0
+        }
+    }
+
+    store_u32_le_64(mut ctx.in_buf, 56, ctx.bits_lo)
+    store_u32_le_64(mut ctx.in_buf, 60, ctx.bits_hi)
+    md5_transform(mut ctx.buf, ctx.in_buf)
+
+    let digest: [u8; 16] = [0; 16]
+    for w in 0..4u64 {
+        let v = ctx.buf[w]
+        let base = w * 4
+        digest[base] = (v & 0xFF).to_u8()
+        digest[base + 1] = ((v >> 8) & 0xFF).to_u8()
+        digest[base + 2] = ((v >> 16) & 0xFF).to_u8()
+        digest[base + 3] = ((v >> 24) & 0xFF).to_u8()
+    }
+    ctx.buf = [0, 0, 0, 0]
+    ctx.bits_lo = 0
+    ctx.bits_hi = 0
+    ctx.in_buf = [0; 64]
+    digest
+}
+
+/// Computes the 16-byte MD5 digest of `data`.
+pub fn md5_digest(data: [u8]) -> [u8; 16] {
+    let ctx = Md5Ctx.new()
+    ctx.update(data)
+    ctx.finish()
+}
+
+// --- ARC4 (RC4) stream cipher ---
+
+/// ARC4 stream cipher state (`HPDF_ARC4_Ctx_Rec`).
+pub struct Arc4Ctx {
+    pub idx1: u8,
+    pub idx2: u8,
+    pub state: [u8; 256],
+}
+
+/// Initializes an ARC4 key schedule from `key` (`ARC4Init`).
+pub fn Arc4Ctx.init(key: [u8]) -> Arc4Ctx {
+    let state: [u8; 256] = [0; 256]
+    for i in 0..ARC4_BUF_SIZE {
+        state[i] = i.to_u8()
+    }
+    if !key.is_empty() {
+        let j: u64 = 0
+        let klen = key.len()
+        for i in 0..ARC4_BUF_SIZE {
+            let k_byte = key[i % klen]
+            j = (j + state[i].to_u64() + k_byte.to_u64()) & 0xFF
+            let tmp = state[i]
+            state[i] = state[j]
+            state[j] = tmp
+        }
+    }
+    Arc4Ctx {
+        idx1: 0,
+        idx2: 0,
+        state: state,
+    }
+}
+
+/// Encrypts/decrypts `src` bytes via ARC4 and returns the transformed buffer (`ARC4CryptBuf`).
+pub fn Arc4Ctx.crypt_buf(mut ctx: Arc4Ctx, src: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(src.len())
+    for i in 0..src.len() {
+        ctx.idx1 = ((ctx.idx1.to_u64() + 1) & 0xFF).to_u8()
+        let i1 = ctx.idx1.to_u64()
+        ctx.idx2 = ((ctx.idx2.to_u64() + ctx.state[i1].to_u64()) & 0xFF).to_u8()
+        let i2 = ctx.idx2.to_u64()
+
+        let tmp = ctx.state[i1]
+        ctx.state[i1] = ctx.state[i2]
+        ctx.state[i2] = tmp
+
+        let t = (ctx.state[i1].to_u64() + ctx.state[i2].to_u64()) & 0xFF
+        let k = ctx.state[t]
+        out.push(src[i] ^ k)
+    }
+    out
+}
+
+// --- PDF Encryption Engine (`HPDF_Encrypt_Rec`) ---
+
+/// Pads or truncates a password byte slice to 32 bytes using the PDF padding string (`HPDF_PadOrTruncatePasswd`).
+pub fn pad_or_truncate_passwd_bytes(pwd: [u8]) -> [u8; 32] {
+    let out: [u8; 32] = [0; 32]
+    let len = pwd.len()
+    if len >= ENCRYPT_PASSWD_LEN {
+        for i in 0..ENCRYPT_PASSWD_LEN {
+            out[i] = pwd[i]
+        }
+    } else {
+        for i in 0..len {
+            out[i] = pwd[i]
+        }
+        for i in 0..(ENCRYPT_PASSWD_LEN - len) {
+            out[len + i] = PADDING_STRING[i]
+        }
+    }
+    out
+}
+
+/// String wrapper of `pad_or_truncate_passwd_bytes` (`HPDF_PadOrTruncatePasswd`).
+pub fn pad_or_truncate_passwd(pwd: str) -> [u8; 32] {
+    let b = std.bytes.of_str(pwd)
+    pad_or_truncate_passwd_bytes(b.view_of())
+}
+
+/// PDF Standard Security Handler encryption state (`HPDF_Encrypt_Rec`).
+pub struct Encrypt {
+    pub mode: EncryptMode,
+    pub key_len: u32,
+    pub owner_passwd: [u8; 32],
+    pub user_passwd: [u8; 32],
+    pub owner_key: [u8; 32],
+    pub user_key: [u8; 32],
+    pub permission: i32,
+    pub encrypt_id: [u8; 16],
+    pub encryption_key: [u8; 21],
+    pub md5_encryption_key: [u8; 16],
+    pub arc4ctx: Arc4Ctx,
+}
+
+/// Creates a default Revision-2 40-bit `Encrypt` state (`HPDF_Encrypt_Init`).
+pub fn Encrypt.new() -> Encrypt {
+    let perm = (ENABLE_PRINT | ENABLE_EDIT_ALL | ENABLE_COPY | ENABLE_EDIT).to_i32() | ENCRYPT_PERMISSION_PAD
+    Encrypt {
+        mode: .R2,
+        key_len: 5,
+        owner_passwd: PADDING_STRING,
+        user_passwd: PADDING_STRING,
+        owner_key: [0; 32],
+        user_key: [0; 32],
+        permission: perm,
+        encrypt_id: [0; 16],
+        encryption_key: [0; 21],
+        md5_encryption_key: [0; 16],
+        arc4ctx: Arc4Ctx.init([]),
+    }
+}
+
+/// Duplicates `e` without marking it `Copy` (keeps struct copies explicit).
+pub fn Encrypt.duplicate(e: Encrypt) -> Encrypt {
+    Encrypt {
+        mode: e.mode,
+        key_len: e.key_len,
+        owner_passwd: e.owner_passwd,
+        user_passwd: e.user_passwd,
+        owner_key: e.owner_key,
+        user_key: e.user_key,
+        permission: e.permission,
+        encrypt_id: e.encrypt_id,
+        encryption_key: e.encryption_key,
+        md5_encryption_key: e.md5_encryption_key,
+        arc4ctx: e.arc4ctx.clone(),
+    }
+}
+
+/// Computes the `/O` owner key using Algorithm 3.3 (`HPDF_Encrypt_CreateOwnerKey`).
+pub fn Encrypt.create_owner_key(mut attr: Encrypt) {
+    let klen = attr.key_len.to_u64()
+    let md5_ctx = Md5Ctx.new()
+    md5_ctx.update(attr.owner_passwd)
+    let digest = md5_ctx.finish()
+
+    if attr.mode == .R3 {
+        for _i in 0..50u64 {
+            let step_ctx = Md5Ctx.new()
+            step_ctx.update(digest[0..klen])
+            digest = step_ctx.finish()
+        }
+    }
+
+    let rc4 = Arc4Ctx.init(digest[0..klen])
+    let tmppwd_vec = rc4.crypt_buf(attr.user_passwd)
+    let tmppwd: [u8; 32] = [0; 32]
+    for i in 0..ENCRYPT_PASSWD_LEN {
+        tmppwd[i] = tmppwd_vec[i]
+    }
+
+    if attr.mode == .R3 {
+        for iter in 1..=19u8 {
+            let new_key: [u8; 16] = [0; 16]
+            for j in 0..klen {
+                new_key[j] = digest[j] ^ iter
+            }
+            let r_iter = Arc4Ctx.init(new_key[0..klen])
+            let next_vec = r_iter.crypt_buf(tmppwd)
+            for k in 0..ENCRYPT_PASSWD_LEN {
+                tmppwd[k] = next_vec[k]
+            }
+        }
+    }
+
+    attr.owner_key = tmppwd
+}
+
+/// Computes the file encryption key using Algorithm 3.2 (`HPDF_Encrypt_CreateEncryptionKey`).
+pub fn Encrypt.create_encryption_key(mut attr: Encrypt) {
+    let klen = attr.key_len.to_u64()
+    let ctx = Md5Ctx.new()
+    ctx.update(attr.user_passwd)
+    ctx.update(attr.owner_key)
+
+    let perm_u = attr.permission.to_u32()
+    let tmp_flg: [u8; 4] = [
+        (perm_u & 0xFF).to_u8(),
+        ((perm_u >> 8) & 0xFF).to_u8(),
+        ((perm_u >> 16) & 0xFF).to_u8(),
+        ((perm_u >> 24) & 0xFF).to_u8(),
+    ]
+    ctx.update(tmp_flg)
+    ctx.update(attr.encrypt_id)
+
+    let digest = ctx.finish()
+    for i in 0..ENCRYPT_MD5_KEY_LEN {
+        attr.encryption_key[i] = digest[i]
+    }
+
+    if attr.mode == .R3 {
+        for _i in 0..50u64 {
+            let step = Md5Ctx.new()
+            step.update(attr.encryption_key[0..klen])
+            let d = step.finish()
+            for k in 0..ENCRYPT_MD5_KEY_LEN {
+                attr.encryption_key[k] = d[k]
+            }
+        }
+    }
+}
+
+/// Computes the `/U` user key using Algorithm 3.4 / 3.5 (`HPDF_Encrypt_CreateUserKey`).
+pub fn Encrypt.create_user_key(mut attr: Encrypt) {
+    let klen = attr.key_len.to_u64()
+    let rc4 = Arc4Ctx.init(attr.encryption_key[0..klen])
+    let u_r2 = rc4.crypt_buf(PADDING_STRING)
+    for i in 0..ENCRYPT_PASSWD_LEN {
+        attr.user_key[i] = u_r2[i]
+    }
+
+    if attr.mode == .R3 {
+        let md5 = Md5Ctx.new()
+        md5.update(PADDING_STRING)
+        md5.update(attr.encrypt_id)
+        let digest = md5.finish()
+
+        let rc4_s4 = Arc4Ctx.init(attr.encryption_key[0..klen])
+        let d2_vec = rc4_s4.crypt_buf(digest)
+        let d2: [u8; 16] = [0; 16]
+        for i in 0..ENCRYPT_MD5_KEY_LEN {
+            d2[i] = d2_vec[i]
+        }
+
+        for iter in 1..=19u8 {
+            let new_key: [u8; 16] = [0; 16]
+            for j in 0..klen {
+                new_key[j] = attr.encryption_key[j] ^ iter
+            }
+            let r_iter = Arc4Ctx.init(new_key[0..klen])
+            let next_d = r_iter.crypt_buf(d2)
+            for k in 0..ENCRYPT_MD5_KEY_LEN {
+                d2[k] = next_d[k]
+            }
+        }
+
+        attr.user_key = [0; 32]
+        for i in 0..ENCRYPT_MD5_KEY_LEN {
+            attr.user_key[i] = d2[i]
+        }
+    }
+}
+
+/// Derives the per-object ARC4 key for `(object_id, gen_no)` (`HPDF_Encrypt_InitKey`).
+pub fn Encrypt.init_key(mut attr: Encrypt, object_id: u32, gen_no: u16) {
+    let klen = attr.key_len.to_u64()
+    attr.encryption_key[klen] = (object_id & 0xFF).to_u8()
+    attr.encryption_key[klen + 1] = ((object_id >> 8) & 0xFF).to_u8()
+    attr.encryption_key[klen + 2] = ((object_id >> 16) & 0xFF).to_u8()
+    attr.encryption_key[klen + 3] = (gen_no & 0xFF).to_u8()
+    attr.encryption_key[klen + 4] = ((gen_no >> 8) & 0xFF).to_u8()
+
+    let ctx = Md5Ctx.new()
+    ctx.update(attr.encryption_key[0..(klen + 5)])
+    attr.md5_encryption_key = ctx.finish()
+
+    let eff_len = if klen + 5 > ENCRYPT_KEY_MAX { ENCRYPT_KEY_MAX } else { klen + 5 }
+    attr.arc4ctx = Arc4Ctx.init(attr.md5_encryption_key[0..eff_len])
+}
+
+/// Resets the ARC4 keystream to the start of the current object's key (`HPDF_Encrypt_Reset`).
+pub fn Encrypt.reset(mut attr: Encrypt) {
+    let klen = attr.key_len.to_u64()
+    let eff_len = if klen + 5 > ENCRYPT_KEY_MAX { ENCRYPT_KEY_MAX } else { klen + 5 }
+    attr.arc4ctx = Arc4Ctx.init(attr.md5_encryption_key[0..eff_len])
+}
+
+/// Encrypts/decrypts `src` using the active ARC4 stream state (`HPDF_Encrypt_CryptBuf`).
+pub fn Encrypt.crypt_buf(mut attr: Encrypt, src: [u8]) -> Vec<u8> {
+    attr.arc4ctx.crypt_buf(src)
+}
+
+// --- `/Encrypt` dictionary (`hpdf_encryptdict.c`) ---
+
+/// PDF `/Encrypt` dictionary and its associated encryption state (`HPDF_EncryptDict`).
+pub struct EncryptDict {
+    pub self_ref: ObjRef,
+    pub doc_id: u64,
+    pub attr: Encrypt,
+    pub dict: PdfDict,
+    pub valid: bool,
+}
+
+/// Creates a new `EncryptDict` bound to `self_ref` (`HPDF_EncryptDict_New`).
+pub fn EncryptDict.new(self_ref: ObjRef, doc_id: u64) -> EncryptDict {
+    let dict = PdfDict.new()
+    dict.is_encrypt_dict = true
+    EncryptDict {
+        self_ref: self_ref,
+        doc_id: doc_id,
+        attr: Encrypt.new(),
+        dict: move dict,
+        valid: true,
+    }
+}
+
+/// Validates that `ed` is an active `EncryptDict` (`HPDF_EncryptDict_Validate`).
+pub fn EncryptDict.validate(ed: EncryptDict) -> bool {
+    ed.valid && ed.self_ref.id > 0
+}
+
+/// Sets owner and user passwords (`HPDF_EncryptDict_SetPassword`).
+/// Fails with `.EncryptInvalidPassword` if `owner_passwd` is empty.
+pub fn EncryptDict.set_password(
+    mut ed: EncryptDict,
+    owner_passwd: str,
+    user_passwd: str
+) fails { Error } {
+    if !ed.validate() {
+        fail .DocEncryptDictNotFound
+    }
+    if owner_passwd.is_empty() {
+        fail .EncryptInvalidPassword
+    }
+    ed.attr.owner_passwd = pad_or_truncate_passwd(owner_passwd)
+    ed.attr.user_passwd = pad_or_truncate_passwd(user_passwd)
+}
+
+priv fn feed_u64_le(mut ctx: Md5Ctx, v: u64) {
+    let b: [u8; 8] = [
+        (v & 0xFF).to_u8(),
+        ((v >> 8) & 0xFF).to_u8(),
+        ((v >> 16) & 0xFF).to_u8(),
+        ((v >> 24) & 0xFF).to_u8(),
+        ((v >> 32) & 0xFF).to_u8(),
+        ((v >> 40) & 0xFF).to_u8(),
+        ((v >> 48) & 0xFF).to_u8(),
+        ((v >> 56) & 0xFF).to_u8(),
+    ]
+    ctx.update(b)
+}
+
+priv fn feed_info_attr(mut ctx: Md5Ctx, info: Info, info_type: InfoType) {
+    if info.get_attr(info_type) is .Some(s) {
+        if !s.is_empty() {
+            let b = std.bytes.of_str(s)
+            ctx.update(b.view_of())
+        }
+    }
+}
+
+/// Derives the 16-byte document file ID `/ID` from `info`, `entry_count`, and unique IDs (`HPDF_EncryptDict_CreateID`).
+pub fn EncryptDict.create_id(mut ed: EncryptDict, info: Info, entry_count: u64) {
+    let ctx = Md5Ctx.new()
+    feed_u64_le(mut ctx, ed.doc_id)
+    feed_u64_le(mut ctx, std.sync.next_unique_id())
+    feed_info_attr(mut ctx, info, .Author)
+    feed_info_attr(mut ctx, info, .Creator)
+    feed_info_attr(mut ctx, info, .Producer)
+    feed_info_attr(mut ctx, info, .Title)
+    feed_info_attr(mut ctx, info, .Subject)
+    feed_info_attr(mut ctx, info, .Keywords)
+    feed_u64_le(mut ctx, entry_count)
+    ed.attr.encrypt_id = ctx.finish()
+}
+
+/// Computes `/O`, `/U`, `/Filter`, `/V`, `/R`, `/Length`, and `/P` on `ed` (`HPDF_EncryptDict_Prepare`).
+pub fn EncryptDict.prepare(mut ed: EncryptDict, info: Info, entry_count: u64) fails { Error } {
+    if !ed.validate() {
+        fail .DocEncryptDictNotFound
+    }
+    ed.create_id(info, entry_count)
+    ed.attr.create_owner_key()
+    ed.attr.create_encryption_key()
+    ed.attr.create_user_key()
+
+    ed.dict.is_encrypt_dict = true
+    ed.dict.add("O", PdfObj.binary(ed.attr.owner_key)?)?
+    ed.dict.add("U", PdfObj.binary(ed.attr.user_key)?)?
+    ed.dict.add_name("Filter", "Standard")?
+
+    if ed.attr.mode == .R2 {
+        ed.dict.add_number("V", 1)?
+        ed.dict.add_number("R", 2)?
+    } else {
+        ed.dict.add_number("V", 2)?
+        ed.dict.add_number("R", 3)?
+        ed.dict.add_number("Length", (ed.attr.key_len * 8).to_i32())?
+    }
+    ed.dict.add_number("P", ed.attr.permission)?
+}
+
+/// Writes `/Encrypt` dictionary unencrypted into `xref`.
+pub fn EncryptDict.write_to_xref(ed: EncryptDict, mut xref: Xref) fails { Error } {
+    let d = ed.dict.clone()
+    d.is_encrypt_dict = true
+    xref.set_obj(ed.self_ref, .Dict(move d))?
+}
+
+// --- Helpers for Option<Encrypt> threading during serialization ---
+
+pub fn encrypt_init_key_opt(mut enc: Option<Encrypt>, object_id: u32, gen_no: u16) {
+    let taken = std.mem.replace(mut enc, .None)
+    match move taken {
+        .Some(e) => {
+            e.init_key(object_id, gen_no)
+            enc = .Some(move e)
+        }
+        .None => {}
+    }
+}
+
+pub fn encrypt_reset_and_crypt_opt(mut enc: Option<Encrypt>, data: [u8]) -> Option<Vec<u8>> {
+    let taken = std.mem.replace(mut enc, .None)
+    match move taken {
+        .Some(e) => {
+            e.reset()
+            let out = e.crypt_buf(data)
+            enc = .Some(move e)
+            .Some(out)
+        }
+        .None => .None,
+    }
+}
+
+pub fn encrypt_crypt_opt(mut enc: Option<Encrypt>, data: [u8]) -> Option<Vec<u8>> {
+    let taken = std.mem.replace(mut enc, .None)
+    match move taken {
+        .Some(e) => {
+            let out = e.crypt_buf(data)
+            enc = .Some(move e)
+            .Some(out)
+        }
+        .None => .None,
+    }
+}
+
+test "md5 RFC 1321 test vectors" {
+    assert std.enc.hex_str(md5_digest([])) == "d41d8cd98f00b204e9800998ecf8427e"
+    assert std.enc.hex_str(md5_digest(std.bytes.of_str("a").view_of())) == "0cc175b9c0f1b6a831c399e269772661"
+    assert std.enc.hex_str(md5_digest(std.bytes.of_str("abc").view_of())) == "900150983cd24fb0d6963f7d28e17f72"
+    assert std.enc.hex_str(md5_digest(std.bytes.of_str("message digest").view_of())) == "f96b697d7cb7938d525a2f31aaf161d0"
+    assert std.enc.hex_str(md5_digest(std.bytes.of_str("abcdefghijklmnopqrstuvwxyz").view_of())) == "c3fcd3d76192e4007dfb496cca67e13b"
+    assert std.enc.hex_str(md5_digest(std.bytes.of_str("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789").view_of())) == "d174ab98d277d9f5a5611c2c9f419d9f"
+}
+
+test "arc4 known-answer vectors" {
+    let rc4_1 = Arc4Ctx.init(std.bytes.of_str("Key").view_of())
+    let ct_1 = rc4_1.crypt_buf(std.bytes.of_str("Plaintext").view_of())
+    assert std.enc.hex_str(ct_1.view_of()) == "bbf316e8d940af0ad3"
+
+    let rc4_2 = Arc4Ctx.init(std.bytes.of_str("Wiki").view_of())
+    let ct_2 = rc4_2.crypt_buf(std.bytes.of_str("pedia").view_of())
+    assert std.enc.hex_str(ct_2.view_of()) == "1021bf0420"
+
+    // Symmetry: encrypting ciphertext with fresh keystream recovers plaintext
+    let rc4_dec = Arc4Ctx.init(std.bytes.of_str("Key").view_of())
+    let pt_1 = rc4_dec.crypt_buf(ct_1.view_of())
+    assert std.bytes.cmp(pt_1.view_of(), std.bytes.of_str("Plaintext").view_of()) == .Equal
+}
+
+test "encrypt R2 and R3 owner/user key derivation and encrypt dict prepare" {
+    let xref = Xref.new(0)
+    let ed_ref = xref.reserve()?
+    let ed = EncryptDict.new(ed_ref, 42)
+    assert ed.validate()
+    assert (try ed.set_password("", "user")).err() == .Some(.EncryptInvalidPassword)
+
+    ed.set_password("owner", "user")?
+    ed.attr.mode = .R3
+    ed.attr.key_len = 16
+    ed.attr.permission = ENABLE_READ.to_i32()
+    let info = Info.new(xref.reserve()?)
+    info.set_attr(.Title, "Encrypted")?
+    ed.prepare(info, 5)?
+    ed.write_to_xref(mut xref)?
+
+    let ms = MemStream.new()
+    ed.dict.write(mut ms)?
+    let out = ms.buf.to_str()?
+    assert out.contains("/Filter /Standard")
+    assert out.contains("/V 2")
+    assert out.contains("/R 3")
+    assert out.contains("/Length 128")
+    assert out.contains("/P 0")
+    assert out.contains("/O <")
+    assert out.contains("/U <")
+
+    // Per-object round-trip test
+    let e = ed.attr.duplicate()
+    e.init_key(7, 0)
+    let ct = e.crypt_buf(std.bytes.of_str("Secret PDF string").view_of())
+    assert std.bytes.cmp(ct.view_of(), std.bytes.of_str("Secret PDF string").view_of()) != .Equal
+    e.reset()
+    let pt = e.crypt_buf(ct.view_of())
+    assert std.bytes.cmp(pt.view_of(), std.bytes.of_str("Secret PDF string").view_of()) == .Equal
+}

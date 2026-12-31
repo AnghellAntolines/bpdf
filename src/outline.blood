@@ -1,0 +1,425 @@
+namespace bpdf
+
+// Document outline (bookmarks) tree ported from `src/hpdf_outline.c`
+// and `include/hpdf_outline.h`.
+
+/// Single PDF outline root or item (`/Type /Outlines`, `HPDF_Outline`).
+pub struct Outline {
+    pub self_ref: ObjRef,
+    pub doc_id: u64,
+    pub dict: PdfDict,
+    pub first: Option<u64>,
+    pub last: Option<u64>,
+    pub prev: Option<u64>,
+    pub next: Option<u64>,
+    pub parent: Option<u64>,
+    pub opened: bool,
+    pub valid: bool,
+}
+
+/// Hierarchical outline tree stored inside `Document`.
+pub struct OutlineTree {
+    pub root_idx: Option<u64>,
+    pub items: Vec<Outline>,
+}
+
+/// Creates an empty `OutlineTree`.
+pub fn OutlineTree.new() -> OutlineTree {
+    OutlineTree {
+        root_idx: .None,
+        items: Vec.new(),
+    }
+}
+
+/// Validates that `o` is an active outline node (`HPDF_Outline_Validate`).
+pub fn Outline.validate(o: Outline) -> bool {
+    o.valid && o.self_ref.id > 0
+}
+
+/// Returns whether child items of `o` are displayed open (`HPDF_Outline_GetOpened`).
+pub fn Outline.get_opened(o: Outline) -> bool {
+    if !o.validate() {
+        return false
+    }
+    o.opened
+}
+
+/// Returns the first child index in `OutlineTree.items`, if any (`HPDF_Outline_GetFirst`).
+pub fn Outline.get_first(o: Outline) -> Option<u64> {
+    if !o.validate() {
+        return .None
+    }
+    o.first
+}
+
+/// Returns the last child index in `OutlineTree.items`, if any (`HPDF_Outline_GetLast`).
+pub fn Outline.get_last(o: Outline) -> Option<u64> {
+    if !o.validate() {
+        return .None
+    }
+    o.last
+}
+
+/// Returns the previous sibling index in `OutlineTree.items`, if any (`HPDF_Outline_GetPrev`).
+pub fn Outline.get_prev(o: Outline) -> Option<u64> {
+    if !o.validate() {
+        return .None
+    }
+    o.prev
+}
+
+/// Returns the next sibling index in `OutlineTree.items`, if any (`HPDF_Outline_GetNext`).
+pub fn Outline.get_next(o: Outline) -> Option<u64> {
+    if !o.validate() {
+        return .None
+    }
+    o.next
+}
+
+/// Returns the parent index in `OutlineTree.items`, if any (`HPDF_Outline_GetParent`).
+pub fn Outline.get_parent(o: Outline) -> Option<u64> {
+    if !o.validate() {
+        return .None
+    }
+    o.parent
+}
+
+/// Returns the indirect reference of `/First`, if present.
+pub fn Outline.get_first_ref(o: Outline) -> Option<ObjRef> {
+    if o.dict.get_view("First") is .Some(v) {
+        if v is .Ref(r) {
+            return .Some(r)
+        }
+    }
+    .None
+}
+
+/// Returns the indirect reference of `/Last`, if present.
+pub fn Outline.get_last_ref(o: Outline) -> Option<ObjRef> {
+    if o.dict.get_view("Last") is .Some(v) {
+        if v is .Ref(r) {
+            return .Some(r)
+        }
+    }
+    .None
+}
+
+/// Returns the indirect reference of `/Prev`, if present.
+pub fn Outline.get_prev_ref(o: Outline) -> Option<ObjRef> {
+    if o.dict.get_view("Prev") is .Some(v) {
+        if v is .Ref(r) {
+            return .Some(r)
+        }
+    }
+    .None
+}
+
+/// Returns the indirect reference of `/Next`, if present.
+pub fn Outline.get_next_ref(o: Outline) -> Option<ObjRef> {
+    if o.dict.get_view("Next") is .Some(v) {
+        if v is .Ref(r) {
+            return .Some(r)
+        }
+    }
+    .None
+}
+
+/// Returns the indirect reference of `/Parent`, if present.
+pub fn Outline.get_parent_ref(o: Outline) -> Option<ObjRef> {
+    if o.dict.get_view("Parent") is .Some(v) {
+        if v is .Ref(r) {
+            return .Some(r)
+        }
+    }
+    .None
+}
+
+/// Sets whether `o` displays its children expanded (`HPDF_Outline_SetOpened`).
+pub fn Outline.set_opened(mut o: Outline, opened: bool) fails { Error } {
+    if !o.validate() {
+        fail .InvalidOutline
+    }
+    o.opened = opened
+}
+
+/// Sets or clears `/Dest` on `o` (`HPDF_Outline_SetDestination`).
+pub fn Outline.set_destination(mut o: Outline, dst: Option<Destination>) fails { Error } {
+    if !o.validate() {
+        fail .InvalidOutline
+    }
+    match dst {
+        .None => {
+            let _ = o.dict.remove("Dest")
+        }
+        .Some(d) => {
+            if !d.validate() || (o.doc_id != 0 && d.doc_id != 0 && o.doc_id != d.doc_id) {
+                fail .InvalidDestination
+            }
+            o.dict.add_ref("Dest", d.self_ref.id, d.self_ref.gen)?
+        }
+    }
+}
+
+/// Creates or returns the root `/Outlines` node in `t` (`HPDF_OutlineRoot_New`).
+pub fn OutlineTree.ensure_root(
+    mut t: OutlineTree,
+    self_ref: ObjRef,
+    doc_id: u64
+) -> u64 fails { Error } {
+    if t.root_idx is .Some(idx) {
+        return idx
+    }
+    let dict = PdfDict.new()
+    dict.add_name("Type", "Outlines")?
+    let root = Outline {
+        self_ref: self_ref,
+        doc_id: doc_id,
+        dict: move dict,
+        first: .None,
+        last: .None,
+        prev: .None,
+        next: .None,
+        parent: .None,
+        opened: true,
+        valid: true,
+    }
+    let idx = t.items.len()
+    t.items.push(move root)
+    t.root_idx = .Some(idx)
+    idx
+}
+
+/// Creates a new outline item under `parent_idx` using raw title bytes and optional `Encoder`.
+pub fn OutlineTree.create_outline_bytes(
+    mut t: OutlineTree,
+    self_ref: ObjRef,
+    doc_id: u64,
+    parent_idx: u64,
+    title: [u8],
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    if parent_idx >= t.items.len() || !t.items[parent_idx].validate() {
+        fail .InvalidOutline
+    }
+    if t.items[parent_idx].doc_id != 0 && doc_id != 0 && t.items[parent_idx].doc_id != doc_id {
+        fail .InvalidOutline
+    }
+    let dict = PdfDict.new()
+    let title_obj = match encoder {
+        .Some(enc) => PdfObj.string_from_bytes_with_encoder(title, enc)?,
+        .None => PdfObj.string_from_bytes(title)?,
+    }
+    dict.add("Title", move title_obj)?
+    dict.add_name("Type", "Outlines")?
+
+    let parent_ref = t.items[parent_idx].self_ref
+    dict.add_ref("Parent", parent_ref.id, parent_ref.gen)?
+
+    let child_idx = t.items.len()
+    let prev_idx = t.items[parent_idx].last
+    if t.items[parent_idx].first.is_none() {
+        t.items[parent_idx].first = .Some(child_idx)
+        t.items[parent_idx].dict.add_ref("First", self_ref.id, self_ref.gen)?
+    }
+    if prev_idx is .Some(last_i) {
+        let last_ref = t.items[last_i].self_ref
+        t.items[last_i].next = .Some(child_idx)
+        t.items[last_i].dict.add_ref("Next", self_ref.id, self_ref.gen)?
+        dict.add_ref("Prev", last_ref.id, last_ref.gen)?
+    }
+    t.items[parent_idx].last = .Some(child_idx)
+    t.items[parent_idx].dict.add_ref("Last", self_ref.id, self_ref.gen)?
+
+    t.items.push(Outline {
+        self_ref: self_ref,
+        doc_id: doc_id,
+        dict: move dict,
+        first: .None,
+        last: .None,
+        prev: prev_idx,
+        next: .None,
+        parent: .Some(parent_idx),
+        opened: true,
+        valid: true,
+    })
+    child_idx
+}
+
+/// Creates a new outline item under `parent_idx` (`HPDF_Outline_New`).
+pub fn OutlineTree.create_outline(
+    mut t: OutlineTree,
+    self_ref: ObjRef,
+    doc_id: u64,
+    parent_idx: u64,
+    title: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    if parent_idx >= t.items.len() || !t.items[parent_idx].validate() {
+        fail .InvalidOutline
+    }
+    if t.items[parent_idx].doc_id != 0 && doc_id != 0 && t.items[parent_idx].doc_id != doc_id {
+        fail .InvalidOutline
+    }
+    let dict = PdfDict.new()
+    let title_obj = match encoder {
+        .Some(enc) => PdfObj.string_with_encoder(title, enc)?,
+        .None => PdfObj.string_from_str(title)?,
+    }
+    dict.add("Title", move title_obj)?
+    dict.add_name("Type", "Outlines")?
+
+    let parent_ref = t.items[parent_idx].self_ref
+    dict.add_ref("Parent", parent_ref.id, parent_ref.gen)?
+
+    let child_idx = t.items.len()
+    let prev_idx = t.items[parent_idx].last
+    if t.items[parent_idx].first.is_none() {
+        t.items[parent_idx].first = .Some(child_idx)
+        t.items[parent_idx].dict.add_ref("First", self_ref.id, self_ref.gen)?
+    }
+    if prev_idx is .Some(last_i) {
+        let last_ref = t.items[last_i].self_ref
+        t.items[last_i].next = .Some(child_idx)
+        t.items[last_i].dict.add_ref("Next", self_ref.id, self_ref.gen)?
+        dict.add_ref("Prev", last_ref.id, last_ref.gen)?
+    }
+    t.items[parent_idx].last = .Some(child_idx)
+    t.items[parent_idx].dict.add_ref("Last", self_ref.id, self_ref.gen)?
+
+    t.items.push(Outline {
+        self_ref: self_ref,
+        doc_id: doc_id,
+        dict: move dict,
+        first: .None,
+        last: .None,
+        prev: prev_idx,
+        next: .None,
+        parent: .Some(parent_idx),
+        opened: true,
+        valid: true,
+    })
+    child_idx
+}
+
+priv fn count_visible_children(t: OutlineTree, idx: u64) -> i32 {
+    let count: i32 = 0
+    let cur = t.items[idx].first
+    while cur is .Some(child_idx) {
+        if child_idx >= t.items.len() {
+            break
+        }
+        count += 1
+        if t.items[child_idx].opened {
+            count += count_visible_children(t, child_idx)
+        }
+        cur = t.items[child_idx].next
+    }
+    count
+}
+
+/// Computes signed `/Count` on every outline node prior to xref serialization (`BeforeWrite`).
+pub fn OutlineTree.before_write(mut t: OutlineTree) fails { Error } {
+    for i in 0..t.items.len() {
+        let count = count_visible_children(t, i)
+        if count == 0 {
+            let _ = t.items[i].dict.remove("Count")
+        } else {
+            let signed_count = if t.items[i].opened { count } else { -count }
+            t.items[i].dict.add_number("Count", signed_count)?
+        }
+    }
+}
+
+/// Updates `/Count` values and writes all outline nodes into `xref`.
+pub fn OutlineTree.prepare_and_write_to_xref(mut t: OutlineTree, mut xref: Xref) fails { Error } {
+    t.before_write()?
+    for i in 0..t.items.len() {
+        xref.set_obj(t.items[i].self_ref, .Dict(t.items[i].dict.clone()))?
+    }
+}
+
+test "outline tree hierarchy, opened count, navigation and destination" {
+    let xref = Xref.new(0)
+    let tree = OutlineTree.new()
+    let root_ref = xref.reserve()?
+    let root = tree.ensure_root(root_ref, 1)?
+    assert tree.items[root].validate()
+    assert tree.items[root].get_opened()
+
+    let ch1 = tree.create_outline(xref.reserve()?, 1, root, "Chapter 1", .None)?
+    let ch2 = tree.create_outline(xref.reserve()?, 1, root, "Chapter 2", .None)?
+    let sec1 = tree.create_outline(xref.reserve()?, 1, ch1, "Section 1.1", .None)?
+    let sec2 = tree.create_outline(xref.reserve()?, 1, ch1, "Section 1.2", .None)?
+
+    assert tree.items[root].get_first() == .Some(ch1)
+    assert tree.items[root].get_last() == .Some(ch2)
+    assert tree.items[ch1].get_parent() == .Some(root)
+    assert tree.items[ch1].get_next() == .Some(ch2)
+    assert tree.items[ch2].get_prev() == .Some(ch1)
+    assert tree.items[ch1].get_first() == .Some(sec1)
+    assert tree.items[ch1].get_last() == .Some(sec2)
+
+    let page_ref = xref.reserve()?
+    let dst = Destination.new(xref.reserve()?, page_ref, 1)?
+    dst.set_xyz(0.0, 800.0, 1.0)?
+    tree.items[ch1].set_destination(.Some(dst))?
+
+    // Collapse Chapter 1 -> its Count becomes -2 and root Count becomes 2 (ch1 + ch2)
+    tree.items[ch1].set_opened(false)?
+    assert !tree.items[ch1].get_opened()
+    tree.prepare_and_write_to_xref(mut xref)?
+
+    if xref.get_entry_by_id(root_ref.id) is .Some(eroot) {
+        let s = MemStream.new()
+        eroot.obj.write(mut s)?
+        let text = s.buf.to_str()?
+        assert text.contains("/Count 2")
+        assert text.contains("/First ")
+        assert text.contains("/Last ")
+    } else {
+        assert false
+    }
+
+    if xref.get_entry_by_id(tree.items[ch1].self_ref.id) is .Some(ec1) {
+        let s1 = MemStream.new()
+        ec1.obj.write(mut s1)?
+        let t1 = s1.buf.to_str()?
+        assert t1.contains("/Count -2")
+        assert t1.contains("/Dest ")
+        assert t1.contains("/Title (Chapter 1)")
+    } else {
+        assert false
+    }
+
+    // Reopen Chapter 1 -> root Count becomes 4
+    tree.items[ch1].set_opened(true)?
+    tree.prepare_and_write_to_xref(mut xref)?
+    if xref.get_entry_by_id(root_ref.id) is .Some(eroot2) {
+        let s2 = MemStream.new()
+        eroot2.obj.write(mut s2)?
+        assert s2.buf.to_str()?.contains("/Count 4")
+    } else {
+        assert false
+    }
+}
+
+test "outline ISO8859-2 byte encoding and validation errors" {
+    let xref = Xref.new(0)
+    let tree = OutlineTree.new()
+    let root = tree.ensure_root(xref.reserve()?, 1)?
+    let iso2 = Encoder.new_basic(ENCODING_ISO8859_2)?
+    let raw: [u8; 3] = [0xD3, 0xD4, 0xD5]
+    let item = tree.create_outline_bytes(xref.reserve()?, 1, root, raw, .Some(iso2))?
+    tree.prepare_and_write_to_xref(mut xref)?
+
+    if xref.get_entry_by_id(tree.items[item].self_ref.id) is .Some(e) {
+        let s = MemStream.new()
+        e.obj.write(mut s)?
+        assert s.buf.to_str()?.contains("/Title <FEFF")
+    } else {
+        assert false
+    }
+
+    let bad = try tree.create_outline(xref.reserve()?, 1, 99, "Bad", .None)
+    assert bad.err() == .Some(.InvalidOutline)
+}

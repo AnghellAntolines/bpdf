@@ -46,6 +46,7 @@ pub struct PdfDict {
     pub filter: u32,
     pub filter_params: Vec<PdfDict>,
     pub hidden: bool,
+    pub is_encrypt_dict: bool,
 }
 
 /// PDF array object.
@@ -272,6 +273,7 @@ pub fn PdfDict.new() -> PdfDict {
         filter: STREAM_FILTER_NONE,
         filter_params: Vec.new(),
         hidden: false,
+        is_encrypt_dict: false,
     }
 }
 
@@ -282,6 +284,7 @@ pub fn PdfDict.new_stream() -> PdfDict {
         filter: STREAM_FILTER_NONE,
         filter_params: Vec.new(),
         hidden: false,
+        is_encrypt_dict: false,
     }
 }
 
@@ -396,9 +399,19 @@ pub fn PdfDict.remove(mut d: PdfDict, key: str) -> bool {
 // --- Serialization to MemStream ---
 
 pub fn PdfArray.write(arr: PdfArray, mut out: MemStream) fails { Error } {
+    let no_enc: Option<Encrypt> = .None
+    arr.write_encrypted(mut out, mut no_enc)?
+}
+
+/// Serializes `arr` into `out`, encrypting string/binary elements when `enc` is `.Some`.
+pub fn PdfArray.write_encrypted(
+    arr: PdfArray,
+    mut out: MemStream,
+    mut enc: Option<Encrypt>
+) fails { Error } {
     out.write_byte(0x5B) // '['
     for i in 0..arr.items.len() {
-        arr.items[i].write(mut out)?
+        arr.items[i].write_encrypted(mut out, mut enc)?
         if i + 1 < arr.items.len() {
             out.write_byte(0x20) // ' '
         }
@@ -407,6 +420,17 @@ pub fn PdfArray.write(arr: PdfArray, mut out: MemStream) fails { Error } {
 }
 
 pub fn PdfDict.write(d: PdfDict, mut out: MemStream) fails { Error } {
+    let no_enc: Option<Encrypt> = .None
+    d.write_encrypted(mut out, mut no_enc)?
+}
+
+/// Serializes `d` (and any attached stream) into `out`, encrypting when `enc` is `.Some`
+/// unless `d.is_encrypt_dict` is true.
+pub fn PdfDict.write_encrypted(
+    d: PdfDict,
+    mut out: MemStream,
+    mut enc: Option<Encrypt>
+) fails { Error } {
     if d.hidden {
         return
     }
@@ -415,7 +439,20 @@ pub fn PdfDict.write(d: PdfDict, mut out: MemStream) fails { Error } {
     let has_stream = d.stream.is_some()
     let payload = MemStream.new()
     if d.stream is .Some(st) {
-        st.write_to_stream(mut payload, d.filter)
+        if d.is_encrypt_dict {
+            st.write_to_stream(mut payload, d.filter)
+        } else {
+            let taken_enc = std.mem.replace(mut enc, .None)
+            match move taken_enc {
+                .Some(e) => {
+                    e.reset()
+                    let some_e: Option<Encrypt> = .Some(move e)
+                    st.write_to_stream_encrypted(mut payload, d.filter, mut some_e)
+                    enc = move some_e
+                }
+                .None => st.write_to_stream(mut payload, d.filter),
+            }
+        }
     }
 
     out.write_str("<<\n")
@@ -445,7 +482,11 @@ pub fn PdfDict.write(d: PdfDict, mut out: MemStream) fails { Error } {
         if !d.filter_params.is_empty() {
             out.write_str("/DecodeParms [")
             for pi in 0..d.filter_params.len() {
-                d.filter_params[pi].write(mut out)?
+                if d.is_encrypt_dict {
+                    d.filter_params[pi].write(mut out)?
+                } else {
+                    d.filter_params[pi].write_encrypted(mut out, mut enc)?
+                }
                 if pi + 1 < d.filter_params.len() {
                     out.write_byte(0x20)
                 }
@@ -473,7 +514,11 @@ pub fn PdfDict.write(d: PdfDict, mut out: MemStream) fails { Error } {
         }
         out.write_escape_name(entry.key)
         out.write_byte(0x20)
-        entry.value.write(mut out)?
+        if d.is_encrypt_dict {
+            entry.value.write(mut out)?
+        } else {
+            entry.value.write_encrypted(mut out, mut enc)?
+        }
         out.write_byte(0x0A)
     }
 
@@ -495,6 +540,16 @@ pub fn PdfDict.write(d: PdfDict, mut out: MemStream) fails { Error } {
 
 /// Serializes any `PdfObj` into `out` in PDF syntax.
 pub fn PdfObj.write(obj: PdfObj, mut out: MemStream) fails { Error } {
+    let no_enc: Option<Encrypt> = .None
+    obj.write_encrypted(mut out, mut no_enc)?
+}
+
+/// Serializes any `PdfObj` into `out`, encrypting string/binary/stream payloads when `enc` is `.Some`.
+pub fn PdfObj.write_encrypted(
+    obj: PdfObj,
+    mut out: MemStream,
+    mut enc: Option<Encrypt>
+) fails { Error } {
     match obj {
         .Null => out.write_str("null"),
         .Boolean(v) => {
@@ -507,10 +562,22 @@ pub fn PdfObj.write(obj: PdfObj, mut out: MemStream) fails { Error } {
         .Number(v) => out.write_int(v),
         .Real(v) => out.write_real(v),
         .Name(s) => out.write_escape_name(s),
-        .String(b) => out.write_escape_text(b.view_of()),
+        .String(b) => {
+            if encrypt_reset_and_crypt_opt(mut enc, b.view_of()) is .Some(ct) {
+                out.write_byte(0x3C) // '<'
+                out.write_binary(ct.view_of())
+                out.write_byte(0x3E) // '>'
+            } else {
+                out.write_escape_text(b.view_of())
+            }
+        }
         .StringEncoded(_, encoded) => {
             out.write_byte(0x3C) // '<'
-            out.write_binary(encoded.view_of())
+            if encrypt_reset_and_crypt_opt(mut enc, encoded.view_of()) is .Some(ct) {
+                out.write_binary(ct.view_of())
+            } else {
+                out.write_binary(encoded.view_of())
+            }
             out.write_byte(0x3E) // '>'
         }
         .Binary(b) => {
@@ -518,7 +585,11 @@ pub fn PdfObj.write(obj: PdfObj, mut out: MemStream) fails { Error } {
                 out.write_str("<>")
             } else {
                 out.write_byte(0x3C) // '<'
-                out.write_binary(b.view_of())
+                if encrypt_reset_and_crypt_opt(mut enc, b.view_of()) is .Some(ct) {
+                    out.write_binary(ct.view_of())
+                } else {
+                    out.write_binary(b.view_of())
+                }
                 out.write_byte(0x3E) // '>'
             }
         }
@@ -529,8 +600,8 @@ pub fn PdfObj.write(obj: PdfObj, mut out: MemStream) fails { Error } {
             out.write_uint(r.gen.to_u32())
             out.write_str(" R")
         }
-        .Array(arr) => arr.write(mut out)?,
-        .Dict(d) => d.write(mut out)?,
+        .Array(arr) => arr.write_encrypted(mut out, mut enc)?,
+        .Dict(d) => d.write_encrypted(mut out, mut enc)?,
     }
 }
 

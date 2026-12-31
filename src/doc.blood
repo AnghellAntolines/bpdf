@@ -4,9 +4,13 @@ namespace bpdf
 //
 // Deferred items to later phases:
 // - CJK pre-built font & encoding tables (`HPDF_UseCN/JP/KR*`) -> F6.
-// - Encryption (`SetPassword`, `SetPermission`, `SetEncryptionMode`), Outlines (`CreateOutline`),
-//   Embedded files (`AttachFile`), Shading (`Shading_New`), PDF/A & ICC (`SetPDFAConformance`,
-//   `OutputIntent`, `ICC_*`) -> F5.
+
+/// OutputIntent entry registered in `Document`.
+pub struct OutputIntentEntry {
+    pub self_ref: ObjRef,
+    pub doc_id: u64,
+    pub dict: PdfDict,
+}
 
 /// Main PDF document handle (`HPDF_Doc_Rec`).
 pub struct Document {
@@ -32,6 +36,24 @@ pub struct Document {
     pub stream: MemStream,
     pub error: ErrorState,
     pub pdfa_type: PdfAType,
+    pub destinations: Vec<Destination>,
+    pub outlines: OutlineTree,
+    pub annotations: Vec<Annotation>,
+    pub shadings: Vec<Shading>,
+    pub exdatas: Vec<ExData>,
+    pub measures_3d: Vec<Measure3D>,
+    pub javascripts: Vec<JavaScript>,
+    pub views_3d: Vec<View3D>,
+    pub u3ds: Vec<U3D>,
+    pub name_dict: Option<NameDict>,
+    pub embedded_files_tree: Option<NameTree>,
+    pub embedded_files: Vec<EmbeddedFile>,
+    pub encrypt_on: bool,
+    pub encrypt_dict: Option<EncryptDict>,
+    pub xmp_extensions: Vec<str>,
+    pub metadata_ref: Option<ObjRef>,
+    pub icc_profiles: Vec<IccProfile>,
+    pub output_intents: Vec<OutputIntentEntry>,
     pub valid: bool,
     /// True while a document is loaded (`HPDF_HasDoc`); false after `free_doc`.
     pub doc_open: bool,
@@ -67,6 +89,24 @@ priv fn init_fresh_state(mut doc: Document) fails { Error } {
     doc.stream.clear()
     doc.error.reset()
     doc.pdfa_type = .NonPdfA
+    doc.destinations.clear()
+    doc.outlines = OutlineTree.new()
+    doc.annotations.clear()
+    doc.shadings.clear()
+    doc.exdatas.clear()
+    doc.measures_3d.clear()
+    doc.javascripts.clear()
+    doc.views_3d.clear()
+    doc.u3ds.clear()
+    doc.name_dict = .None
+    doc.embedded_files_tree = .None
+    doc.embedded_files.clear()
+    doc.encrypt_on = false
+    doc.encrypt_dict = .None
+    doc.xmp_extensions.clear()
+    doc.metadata_ref = .None
+    doc.icc_profiles.clear()
+    doc.output_intents.clear()
     doc.valid = true
     doc.doc_open = true
 }
@@ -106,6 +146,24 @@ pub fn Document.new() -> Document fails { Error } {
         stream: MemStream.new(),
         error: ErrorState.new(),
         pdfa_type: .NonPdfA,
+        destinations: Vec.new(),
+        outlines: OutlineTree.new(),
+        annotations: Vec.new(),
+        shadings: Vec.new(),
+        exdatas: Vec.new(),
+        measures_3d: Vec.new(),
+        javascripts: Vec.new(),
+        views_3d: Vec.new(),
+        u3ds: Vec.new(),
+        name_dict: .None,
+        embedded_files_tree: .None,
+        embedded_files: Vec.new(),
+        encrypt_on: false,
+        encrypt_dict: .None,
+        xmp_extensions: Vec.new(),
+        metadata_ref: .None,
+        icc_profiles: Vec.new(),
+        output_intents: Vec.new(),
         valid: true,
         doc_open: true,
     }
@@ -172,6 +230,24 @@ pub fn Document.close(mut doc: Document) {
     doc.fontdefs.clear()
     doc.encoders.clear()
     doc.cur_encoder_idx = .None
+    doc.destinations.clear()
+    doc.outlines = OutlineTree.new()
+    doc.annotations.clear()
+    doc.shadings.clear()
+    doc.exdatas.clear()
+    doc.measures_3d.clear()
+    doc.javascripts.clear()
+    doc.views_3d.clear()
+    doc.u3ds.clear()
+    doc.name_dict = .None
+    doc.embedded_files_tree = .None
+    doc.embedded_files.clear()
+    doc.encrypt_on = false
+    doc.encrypt_dict = .None
+    doc.xmp_extensions.clear()
+    doc.metadata_ref = .None
+    doc.icc_profiles.clear()
+    doc.output_intents.clear()
     doc.stream.clear()
     doc.error.reset()
     doc.compression_mode = COMP_NONE
@@ -1131,6 +1207,1130 @@ pub fn Document.add_page_label(mut doc: Document, page_num: u32, move page_label
     doc.catalog.add_page_label(page_num, move page_label)?
 }
 
+/// Builds a `/PageLabels` dictionary (`HPDF_PageLabel_New`).
+pub fn Document.page_label_new(
+    doc: Document,
+    style: PageNumStyle,
+    first_page: u32,
+    prefix: Option<str>
+) -> PdfDict fails { Error } {
+    ensure_doc(doc)?
+    page_label_new(style, first_page, prefix, .None)?
+}
+
+/// Creates and registers a styled `/PageLabels` entry (`HPDF_AddPageLabel`).
+pub fn Document.add_page_label_styled(
+    mut doc: Document,
+    page_num: u32,
+    style: PageNumStyle,
+    first_page: u32,
+    prefix: Option<str>
+) fails { Error } {
+    ensure_doc(doc)?
+    let lbl = page_label_new(style, first_page, prefix, .None)?
+    doc.catalog.add_page_label(page_num, move lbl)?
+}
+
+// --- F5 Extras: Encryption, Destinations, Outlines, NameDict, Annotations, Shading, PDF/A, U3D ---
+
+/// Enables document encryption using the prepared `encrypt_dict` (`HPDF_Doc_SetEncryptOn`).
+pub fn Document.set_encrypt_on(mut doc: Document) fails { Error } {
+    ensure_doc(doc)?
+    if doc.encrypt_on {
+        return
+    }
+    let taken = std.mem.replace(mut doc.encrypt_dict, .None)
+    match move taken {
+        .Some(ed) => {
+            doc.xref.trailer.add_ref("Encrypt", ed.self_ref.id, ed.self_ref.gen)?
+            doc.encrypt_dict = .Some(move ed)
+            doc.encrypt_on = true
+        }
+        .None => fail .DocEncryptDictNotFound,
+    }
+}
+
+/// Disables document encryption and removes `/Encrypt` from the trailer (`HPDF_Doc_SetEncryptOff`).
+pub fn Document.set_encrypt_off(mut doc: Document) fails { Error } {
+    ensure_doc(doc)?
+    if !doc.encrypt_on {
+        return
+    }
+    let _ = doc.xref.trailer.remove("Encrypt")
+    let taken = std.mem.replace(mut doc.encrypt_dict, .None)
+    match move taken {
+        .Some(ed) => {
+            doc.xref.set_obj(ed.self_ref, .Null)?
+            doc.encrypt_dict = .Some(move ed)
+        }
+        .None => {}
+    }
+    doc.encrypt_on = false
+}
+
+/// Configures owner and user passwords and enables encryption (`HPDF_SetPassword`).
+pub fn Document.set_password(
+    mut doc: Document,
+    owner_passwd: str,
+    user_passwd: str
+) fails { Error } {
+    ensure_doc(doc)?
+    if doc.encrypt_dict.is_none() {
+        let ed_ref = doc.xref.reserve()?
+        doc.encrypt_dict = .Some(EncryptDict.new(ed_ref, doc.doc_id))
+    }
+    let taken = std.mem.replace(mut doc.encrypt_dict, .None)
+    match move taken {
+        .Some(ed) => {
+            errdefer {
+                doc.encrypt_dict = .Some(move ed)
+            }
+            ed.set_password(owner_passwd, user_passwd)?
+            doc.encrypt_dict = .Some(move ed)
+        }
+        .None => fail .DocEncryptDictNotFound,
+    }
+    doc.set_encrypt_on()?
+}
+
+/// Configures PDF permission flags (`ENABLE_*`, `HPDF_SetPermission`).
+pub fn Document.set_permission(mut doc: Document, permission: u32) fails { Error } {
+    ensure_doc(doc)?
+    let taken = std.mem.replace(mut doc.encrypt_dict, .None)
+    match move taken {
+        .Some(ed) => {
+            ed.attr.permission = permission.to_i32()
+            doc.encrypt_dict = .Some(move ed)
+        }
+        .None => fail .DocEncryptDictNotFound,
+    }
+}
+
+/// Configures encryption mode (`.R2` or `.R3`) and key length in bytes (`5..=16`, or `0` for `16`,
+/// `HPDF_SetEncryptionMode`). Revision 3 bumps PDF version to at least `1.4`.
+pub fn Document.set_encryption_mode(
+    mut doc: Document,
+    mode: EncryptMode,
+    key_len: u32
+) fails { Error } {
+    if !doc.valid {
+        fail .DocInvalidObject
+    }
+    let taken = std.mem.replace(mut doc.encrypt_dict, .None)
+    match move taken {
+        .Some(ed) => {
+            errdefer {
+                doc.encrypt_dict = .Some(move ed)
+            }
+            if mode == .R2 {
+                ed.attr.key_len = 5
+            } else {
+                bump_pdf_version(mut doc, .V14)
+                if key_len == 0 {
+                    ed.attr.key_len = 16
+                } else if key_len >= 5 && key_len <= 16 {
+                    ed.attr.key_len = key_len
+                } else {
+                    fail .InvalidEncryptKeyLen
+                }
+            }
+            ed.attr.mode = mode
+            doc.encrypt_dict = .Some(move ed)
+        }
+        .None => fail .DocEncryptDictNotFound,
+    }
+}
+
+/// Prepares encryption keys and trailer `/ID` (`HPDF_Doc_PrepareEncryption`).
+pub fn Document.prepare_encryption(mut doc: Document) fails { Error } {
+    let entry_count = doc.xref.len()
+    let taken = std.mem.replace(mut doc.encrypt_dict, .None)
+    match move taken {
+        .Some(ed) => {
+            errdefer {
+                doc.encrypt_dict = .Some(move ed)
+            }
+            ed.prepare(doc.info, entry_count)?
+            ed.write_to_xref(mut doc.xref)?
+            doc.xref.trailer.add_ref("Encrypt", ed.self_ref.id, ed.self_ref.gen)?
+            let id_arr = PdfArray.new()
+            id_arr.add(PdfObj.binary(ed.attr.encrypt_id)?)?
+            id_arr.add(PdfObj.binary(ed.attr.encrypt_id)?)?
+            doc.xref.trailer.add("ID", .Array(move id_arr))?
+            doc.encrypt_dict = .Some(move ed)
+        }
+        .None => fail .DocEncryptDictNotFound,
+    }
+}
+
+/// Creates a `Destination` targeting `doc.pages_tree.pages[page_idx]` (`HPDF_Page_CreateDestination`).
+pub fn Document.page_create_destination(mut doc: Document, page_idx: u64) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+        fail .InvalidPage
+    }
+    let dst_ref = doc.xref.reserve()?
+    let dst = Destination.new(dst_ref, doc.pages_tree.pages[page_idx].self_ref, doc.doc_id)?
+    doc.destinations.push(move dst)
+    doc.destinations.len() - 1
+}
+
+/// Sets or clears `/OpenAction` on the catalog using a `doc.destinations` index (`HPDF_SetOpenAction`).
+pub fn Document.set_open_action_dest(mut doc: Document, dst_idx: Option<u64>) fails { Error } {
+    ensure_doc(doc)?
+    match dst_idx {
+        .None => doc.catalog.set_open_action(.None)?,
+        .Some(di) => {
+            if di >= doc.destinations.len() || !doc.destinations[di].validate()
+                || doc.destinations[di].doc_id != doc.doc_id {
+                fail .InvalidDestination
+            }
+            doc.catalog.set_open_action(.Some(doc.destinations[di].self_ref))?
+        }
+    }
+}
+
+priv fn ensure_outline_parent(
+    mut doc: Document,
+    parent_idx: Option<u64>
+) -> u64 fails { Error } {
+    match parent_idx {
+        .Some(pi) => {
+            if pi >= doc.outlines.items.len() || !doc.outlines.items[pi].validate() {
+                fail .InvalidOutline
+            }
+            pi
+        }
+        .None => {
+            if doc.outlines.root_idx is .Some(ri) {
+                ri
+            } else {
+                let root_ref = doc.xref.reserve()?
+                let ri = doc.outlines.ensure_root(root_ref, doc.doc_id)?
+                doc.catalog.set_outlines(root_ref)?
+                ri
+            }
+        }
+    }
+}
+
+/// Creates a bookmark outline node under `parent_idx` (or document root if `None`) (`HPDF_CreateOutline`).
+pub fn Document.create_outline(
+    mut doc: Document,
+    parent_idx: Option<u64>,
+    title: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if encoder is .Some(enc) {
+        if !enc.validate() {
+            fail .InvalidEncoder
+        }
+    }
+    let parent = ensure_outline_parent(mut doc, parent_idx)?
+    let item_ref = doc.xref.reserve()?
+    doc.outlines.create_outline(item_ref, doc.doc_id, parent, title, encoder)?
+}
+
+/// Byte-slice variant of `Document.create_outline` for non-UTF-8 single/double-byte encodings.
+pub fn Document.create_outline_bytes(
+    mut doc: Document,
+    parent_idx: Option<u64>,
+    title: [u8],
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if encoder is .Some(enc) {
+        if !enc.validate() {
+            fail .InvalidEncoder
+        }
+    }
+    let parent = ensure_outline_parent(mut doc, parent_idx)?
+    let item_ref = doc.xref.reserve()?
+    doc.outlines.create_outline_bytes(item_ref, doc.doc_id, parent, title, encoder)?
+}
+
+/// Sets `/Dest` on `doc.outlines.items[outline_idx]` (`HPDF_Outline_SetDestination`).
+pub fn Document.outline_set_destination(
+    mut doc: Document,
+    outline_idx: u64,
+    dst_idx: Option<u64>
+) fails { Error } {
+    ensure_doc(doc)?
+    if outline_idx >= doc.outlines.items.len() || !doc.outlines.items[outline_idx].validate() {
+        fail .InvalidOutline
+    }
+    match dst_idx {
+        .None => doc.outlines.items[outline_idx].set_destination(.None)?,
+        .Some(di) => {
+            if di >= doc.destinations.len() || !doc.destinations[di].validate() {
+                fail .InvalidDestination
+            }
+            let d = doc.destinations[di].duplicate()
+            doc.outlines.items[outline_idx].set_destination(.Some(move d))?
+        }
+    }
+}
+
+/// Sets `/Open` state on `doc.outlines.items[outline_idx]` (`HPDF_Outline_SetOpened`).
+pub fn Document.outline_set_opened(
+    mut doc: Document,
+    outline_idx: u64,
+    opened: bool
+) fails { Error } {
+    ensure_doc(doc)?
+    if outline_idx >= doc.outlines.items.len() {
+        fail .InvalidOutline
+    }
+    doc.outlines.items[outline_idx].set_opened(opened)?
+}
+
+priv fn ensure_embedded_files_tree(mut doc: Document) fails { Error } {
+    if doc.name_dict.is_none() {
+        let nd_ref = doc.xref.reserve()?
+        doc.name_dict = .Some(NameDict.new(nd_ref, doc.doc_id))
+        doc.catalog.set_names(nd_ref)?
+    }
+    if doc.embedded_files_tree.is_none() {
+        let nt_ref = doc.xref.reserve()?
+        let nt = NameTree.new(nt_ref, doc.doc_id)?
+        let taken_nd = std.mem.replace(mut doc.name_dict, .None)
+        match move taken_nd {
+            .Some(nd) => {
+                nd.set_name_tree_ref(.EmbeddedFiles, nt_ref)?
+                doc.name_dict = .Some(move nd)
+            }
+            .None => fail .NameCannotGetNames,
+        }
+        doc.embedded_files_tree = .Some(move nt)
+    }
+}
+
+priv fn register_embedded_file(
+    mut doc: Document,
+    key_name: str,
+    move ef: EmbeddedFile
+) -> u64 fails { Error } {
+    let ef_ref = ef.self_ref
+    let taken_nt = std.mem.replace(mut doc.embedded_files_tree, .None)
+    match move taken_nt {
+        .Some(nt) => {
+            errdefer {
+                doc.embedded_files_tree = .Some(move nt)
+            }
+            nt.add_str(key_name, .Ref(ef_ref))?
+            doc.embedded_files_tree = .Some(move nt)
+        }
+        .None => fail .NameCannotGetNames,
+    }
+    doc.catalog.add_af_ref(ef_ref)?
+    bump_pdf_version(mut doc, .V17)
+    doc.embedded_files.push(move ef)
+    doc.embedded_files.len() - 1
+}
+
+/// Attaches a file from disk to the document (`HPDF_AttachFile`), returning its index in `doc.embedded_files`.
+pub fn Document.attach_file(
+    mut doc: Document,
+    file_path: str
+) -> u64 needs { std.sys.Fs } fails { Error } {
+    ensure_doc(doc)?
+    ensure_embedded_files_tree(mut doc)?
+    let ef_ref = doc.xref.reserve()?
+    let fs_ref = doc.xref.reserve()?
+    let ef = EmbeddedFile.new_from_file(ef_ref, fs_ref, doc.doc_id, file_path)?
+    register_embedded_file(mut doc, file_path, move ef)?
+}
+
+/// Attaches an in-memory payload as an embedded file under `file_name`.
+pub fn Document.attach_file_from_mem(
+    mut doc: Document,
+    file_name: str,
+    data: [u8]
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    ensure_embedded_files_tree(mut doc)?
+    let ef_ref = doc.xref.reserve()?
+    let fs_ref = doc.xref.reserve()?
+    let ef = EmbeddedFile.new_from_bytes(ef_ref, fs_ref, doc.doc_id, file_name, data)?
+    register_embedded_file(mut doc, file_name, move ef)?
+}
+
+priv fn validate_page_and_encoder(
+    doc: Document,
+    page_idx: u64,
+    encoder: Option<Encoder>
+) fails { Error } {
+    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+        fail .InvalidPage
+    }
+    if encoder is .Some(enc) {
+        if !enc.validate() {
+            fail .InvalidEncoder
+        }
+    }
+}
+
+priv fn register_page_annot(
+    mut doc: Document,
+    page_idx: u64,
+    move annot: Annotation
+) -> u64 fails { Error } {
+    let page_ref = doc.pages_tree.pages[page_idx].self_ref
+    annot.set_page_ref(page_ref)?
+    let aref = annot.self_ref
+    doc.pages_tree.pages[page_idx].add_annotation_ref(aref)
+    doc.annotations.push(move annot)
+    doc.annotations.len() - 1
+}
+
+/// Creates a Text (sticky note) annotation on `page_idx` (`HPDF_Page_CreateTextAnnot`).
+pub fn Document.page_create_text_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    validate_page_and_encoder(doc, page_idx, encoder)?
+    let aref = doc.xref.reserve()?
+    let annot = Annotation.markup_new(aref, doc.doc_id, rect, text, encoder, .TextNotes)?
+    register_page_annot(mut doc, page_idx, move annot)?
+}
+
+/// Byte-slice variant of `Document.page_create_text_annot`.
+pub fn Document.page_create_text_annot_bytes(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: [u8],
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    validate_page_and_encoder(doc, page_idx, encoder)?
+    let aref = doc.xref.reserve()?
+    let annot = Annotation.markup_new_bytes(aref, doc.doc_id, rect, text, encoder, .TextNotes)?
+    register_page_annot(mut doc, page_idx, move annot)?
+}
+
+/// Creates a FreeText annotation on `page_idx` (`HPDF_Page_CreateFreeTextAnnot`).
+pub fn Document.page_create_free_text_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    validate_page_and_encoder(doc, page_idx, encoder)?
+    let aref = doc.xref.reserve()?
+    let annot = Annotation.markup_new(aref, doc.doc_id, rect, text, encoder, .FreeText)?
+    register_page_annot(mut doc, page_idx, move annot)?
+}
+
+/// Creates a Line annotation on `page_idx` (`HPDF_Page_CreateLineAnnot`).
+pub fn Document.page_create_line_annot(
+    mut doc: Document,
+    page_idx: u64,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    validate_page_and_encoder(doc, page_idx, encoder)?
+    let aref = doc.xref.reserve()?
+    let annot = Annotation.markup_new(
+        aref, doc.doc_id, Rect.new(0.0, 0.0, 0.0, 0.0), text, encoder, .Line
+    )?
+    register_page_annot(mut doc, page_idx, move annot)?
+}
+
+/// Creates a Widget annotation on `page_idx` (`HPDF_Page_CreateWidgetAnnot`).
+pub fn Document.page_create_widget_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+        fail .InvalidPage
+    }
+    let aref = doc.xref.reserve()?
+    let annot = Annotation.widget_new(aref, doc.doc_id, rect)?
+    register_page_annot(mut doc, page_idx, move annot)?
+}
+
+/// Creates a white-only-while-printing Widget annotation (`HPDF_Page_CreateWidgetAnnot_WhiteOnlyWhilePrint`).
+pub fn Document.page_create_widget_annot_white_only_while_print(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    let annot_idx = doc.page_create_widget_annot(page_idx, rect)?
+    let fx_ref = doc.create_xobject_as_white_rect(rect.left, rect.bottom, rect.right, rect.top)?
+
+    let ap = PdfDict.new()
+    ap.add_ref("N", fx_ref.id, fx_ref.gen)?
+    doc.annotations[annot_idx].dict.add("AP", .Dict(move ap))?
+
+    let bg = PdfArray.new()
+    bg.add_real(1.0)?
+    bg.add_real(1.0)?
+    bg.add_real(1.0)?
+    let mk = PdfDict.new()
+    mk.add("BG", .Array(move bg))?
+    doc.annotations[annot_idx].dict.add("MK", .Dict(move mk))?
+
+    doc.annotations[annot_idx].dict.add_name("FT", "Btn")?
+    doc.annotations[annot_idx].dict.add_number("F", 36)?
+    doc.annotations[annot_idx].dict.add("T", PdfObj.string_from_str("Blind")?)?
+    annot_idx
+}
+
+/// Creates a Link annotation targeting an optional destination (`HPDF_Page_CreateLinkAnnot`).
+pub fn Document.page_create_link_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    dst_idx: Option<u64>
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+        fail .InvalidPage
+    }
+    let dst_opt: Option<Destination> = match dst_idx {
+        .None => .None,
+        .Some(di) => {
+            if di >= doc.destinations.len() || !doc.destinations[di].validate() {
+                fail .InvalidDestination
+            }
+            .Some(doc.destinations[di].duplicate())
+        }
+    }
+    let aref = doc.xref.reserve()?
+    let annot = Annotation.link_new(aref, doc.doc_id, rect, dst_opt)?
+    register_page_annot(mut doc, page_idx, move annot)?
+}
+
+/// Creates a URI Link annotation on `page_idx` (`HPDF_Page_CreateURILinkAnnot`).
+pub fn Document.page_create_uri_link_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    uri: str
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+        fail .InvalidPage
+    }
+    let aref = doc.xref.reserve()?
+    let annot = Annotation.uri_link_new(aref, doc.doc_id, rect, uri)?
+    register_page_annot(mut doc, page_idx, move annot)?
+}
+
+/// Creates a text markup annotation (`HPDF_Page_CreateTextMarkupAnnot`).
+pub fn Document.page_create_text_markup_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>,
+    subtype: AnnotType
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    validate_page_and_encoder(doc, page_idx, encoder)?
+    let aref = doc.xref.reserve()?
+    let annot = Annotation.markup_new(aref, doc.doc_id, rect, text, encoder, subtype)?
+    register_page_annot(mut doc, page_idx, move annot)?
+}
+
+/// Creates a Highlight annotation (`HPDF_Page_CreateHighlightAnnot`).
+pub fn Document.page_create_highlight_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_text_markup_annot(page_idx, rect, text, encoder, .Highlight)?
+}
+
+/// Creates an Underline annotation (`HPDF_Page_CreateUnderlineAnnot`).
+pub fn Document.page_create_underline_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_text_markup_annot(page_idx, rect, text, encoder, .Underline)?
+}
+
+/// Creates a Squiggly annotation (`HPDF_Page_CreateSquigglyAnnot`).
+pub fn Document.page_create_squiggly_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_text_markup_annot(page_idx, rect, text, encoder, .Squiggly)?
+}
+
+/// Creates a StrikeOut annotation (`HPDF_Page_CreateStrikeOutAnnot`).
+pub fn Document.page_create_strike_out_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_text_markup_annot(page_idx, rect, text, encoder, .StrikeOut)?
+}
+
+/// Creates a Popup annotation referencing `parent_annot_idx` (`HPDF_Page_CreatePopupAnnot`).
+pub fn Document.page_create_popup_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    parent_annot_idx: u64
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+        fail .InvalidPage
+    }
+    if parent_annot_idx >= doc.annotations.len() || !doc.annotations[parent_annot_idx].validate() {
+        fail .InvalidAnnotation
+    }
+    let aref = doc.xref.reserve()?
+    let parent_ref = doc.annotations[parent_annot_idx].self_ref
+    let annot = Annotation.popup_new(aref, doc.doc_id, rect, parent_ref)?
+    register_page_annot(mut doc, page_idx, move annot)?
+}
+
+/// Creates a Stamp annotation on `page_idx` (`HPDF_Page_CreateStampAnnot`).
+pub fn Document.page_create_stamp_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    name: StampAnnotName,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    validate_page_and_encoder(doc, page_idx, encoder)?
+    let aref = doc.xref.reserve()?
+    let annot = Annotation.stamp_new(aref, doc.doc_id, rect, name, text, encoder)?
+    register_page_annot(mut doc, page_idx, move annot)?
+}
+
+/// Creates a Projection annotation on `page_idx` (`HPDF_Page_CreateProjectionAnnot`).
+pub fn Document.page_create_projection_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    validate_page_and_encoder(doc, page_idx, encoder)?
+    let aref = doc.xref.reserve()?
+    let annot = Annotation.projection_new(aref, doc.doc_id, rect, text, encoder)?
+    register_page_annot(mut doc, page_idx, move annot)?
+}
+
+/// Creates a Square annotation on `page_idx` (`HPDF_Page_CreateSquareAnnot`).
+pub fn Document.page_create_square_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_text_markup_annot(page_idx, rect, text, encoder, .Square)?
+}
+
+/// Creates a Circle annotation on `page_idx` (`HPDF_Page_CreateCircleAnnot`).
+pub fn Document.page_create_circle_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_text_markup_annot(page_idx, rect, text, encoder, .Circle)?
+}
+
+/// Creates a 3D annotation on `page_idx` referencing `doc.u3ds[u3d_idx]` (`HPDF_Page_Create3DAnnot`).
+pub fn Document.page_create_3d_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    opts: Annot3DOptions,
+    u3d_idx: u64,
+    ap_img_idx: Option<u64>
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+        fail .InvalidPage
+    }
+    if u3d_idx >= doc.u3ds.len() || !doc.u3ds[u3d_idx].validate() {
+        fail .InvalidU3dData
+    }
+    let ap_ref: Option<ObjRef> = match ap_img_idx {
+        .None => .None,
+        .Some(ii) => {
+            if ii >= doc.images.len() || !doc.images[ii].validate() {
+                fail .InvalidImage
+            }
+            .Some(doc.images[ii].self_ref)
+        }
+    }
+    let aref = doc.xref.reserve()?
+    let annot = Annotation.annot_3d_new(
+        aref, doc.doc_id, rect, opts, doc.u3ds[u3d_idx].self_ref, ap_ref
+    )?
+    register_page_annot(mut doc, page_idx, move annot)?
+}
+
+pub fn Document.link_annot_set_javascript(
+    mut doc: Document,
+    annot_idx: u64,
+    js_idx: u64
+) fails { Error } {
+    ensure_doc(doc)?
+    if annot_idx >= doc.annotations.len() { fail .InvalidAnnotation }
+    if js_idx >= doc.javascripts.len() || !doc.javascripts[js_idx].validate() { fail .InvalidObject }
+    doc.annotations[annot_idx].link_set_javascript(doc.javascripts[js_idx].self_ref)?
+}
+
+pub fn Document.markup_annot_set_popup(
+    mut doc: Document,
+    annot_idx: u64,
+    popup_idx: u64
+) fails { Error } {
+    ensure_doc(doc)?
+    if annot_idx >= doc.annotations.len() || popup_idx >= doc.annotations.len() {
+        fail .InvalidAnnotation
+    }
+    if !doc.annotations[popup_idx].validate() { fail .InvalidAnnotation }
+    let pref = doc.annotations[popup_idx].self_ref
+    doc.annotations[annot_idx].markup_set_popup(pref)?
+}
+
+pub fn Document.annot_set_3d_view(
+    mut doc: Document,
+    annot_idx: u64,
+    annot3d_idx: u64,
+    view_idx: u64
+) fails { Error } {
+    ensure_doc(doc)?
+    if annot_idx >= doc.annotations.len() || annot3d_idx >= doc.annotations.len() {
+        fail .InvalidAnnotation
+    }
+    if view_idx >= doc.views_3d.len() || !doc.views_3d[view_idx].validate() {
+        fail .InvalidU3dData
+    }
+    let a3d_ref = doc.annotations[annot3d_idx].self_ref
+    let v_ref = doc.views_3d[view_idx].self_ref ?? fail .InvalidU3dData
+    doc.annotations[annot_idx].set_3d_view(a3d_ref, v_ref)?
+}
+
+pub fn Document.projection_annot_set_ex_data(
+    mut doc: Document,
+    annot_idx: u64,
+    exdata_idx: u64
+) fails { Error } {
+    ensure_doc(doc)?
+    if annot_idx >= doc.annotations.len() { fail .InvalidAnnotation }
+    if exdata_idx >= doc.exdatas.len() || !doc.exdatas[exdata_idx].validate() { fail .InvalidObject }
+    doc.annotations[annot_idx].projection_set_ex_data(doc.exdatas[exdata_idx].self_ref)?
+}
+
+/// Creates a Type-4 Free-Form Triangle Mesh shading (`HPDF_Shading_New`).
+pub fn Document.shading_new(
+    mut doc: Document,
+    shading_type: ShadingType,
+    color_space: ColorSpace,
+    x_min: f32,
+    x_max: f32,
+    y_min: f32,
+    y_max: f32
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    let sh_ref = doc.xref.reserve()?
+    let sh = Shading.new(sh_ref, doc.doc_id, shading_type, color_space, x_min, x_max, y_min, y_max)?
+    doc.shadings.push(move sh)
+    doc.shadings.len() - 1
+}
+
+/// Paints `doc.shadings[shading_idx]` on `doc.pages_tree.pages[page_idx]` (`HPDF_Page_SetShading`).
+pub fn Document.page_set_shading(
+    mut doc: Document,
+    page_idx: u64,
+    shading_idx: u64
+) fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() { fail .InvalidPage }
+    if shading_idx >= doc.shadings.len() || !doc.shadings[shading_idx].validate() {
+        fail .InvalidObject
+    }
+    doc.pages_tree.pages[page_idx].set_shading(doc.shadings[shading_idx])?
+}
+
+/// Creates an `ExData` dictionary for a 3D annotation (`HPDF_Page_Create3DAnnotExData`).
+pub fn Document.page_create_3d_annot_ex_data(
+    mut doc: Document,
+    page_idx: u64
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+        fail .InvalidPage
+    }
+    let ex_ref = doc.xref.reserve()?
+    let ex = ExData.new(ex_ref, doc.doc_id)?
+    doc.exdatas.push(move ex)
+    doc.exdatas.len() - 1
+}
+
+/// Binds a 3D measurement to an `ExData` dictionary (`HPDF_3DAnnotExData_Set3DMeasurement`).
+pub fn Document.exdata_set_3d_measurement(
+    mut doc: Document,
+    exdata_idx: u64,
+    measure_idx: u64
+) fails { Error } {
+    ensure_doc(doc)?
+    if exdata_idx >= doc.exdatas.len() || measure_idx >= doc.measures_3d.len() {
+        fail .InvalidObject
+    }
+    if !doc.measures_3d[measure_idx].validate() { fail .InvalidObject }
+    doc.exdatas[exdata_idx].set_3d_measurement(doc.measures_3d[measure_idx].self_ref)?
+}
+
+// --- PDF/A & ICC wrappers ---
+
+/// Configures PDF/A conformance level (`HPDF_SetPDFAConformance`).
+pub fn Document.set_pdfa_conformance(mut doc: Document, pdfa_type: PdfAType) fails { Error } {
+    if !doc.valid {
+        fail .DocInvalidObject
+    }
+    doc.pdfa_type = pdfa_type
+}
+
+/// Appends a raw XMP extension XML block (`HPDF_AddPDFAXmpExtension`).
+pub fn Document.add_pdfa_xmp_extension(mut doc: Document, xmp_ext: str) fails { Error } {
+    if !doc.valid {
+        fail .DocInvalidObject
+    }
+    if !xmp_ext.is_empty() {
+        doc.xmp_extensions.push(xmp_ext.clone())
+    }
+}
+
+/// Clears all XMP extensions (`HPDF_PDFA_ClearXmpExtensions`).
+pub fn Document.clear_pdfa_xmp_extensions(mut doc: Document) {
+    doc.xmp_extensions.clear()
+}
+
+/// Loads an ICC profile from memory (`HPDF_ICC_LoadIccFromMem`), returning its index in `doc.icc_profiles`.
+pub fn Document.icc_load_from_mem(
+    mut doc: Document,
+    icc_data: [u8],
+    num_component: i32
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    let icc_ref = doc.xref.reserve()?
+    let icc = IccProfile.load_from_mem(icc_ref, doc.doc_id, icc_data, num_component)?
+    doc.icc_profiles.push(move icc)
+    doc.icc_profiles.len() - 1
+}
+
+/// Loads an ICC profile from disk (`HPDF_LoadIccProfileFromFile`).
+pub fn Document.load_icc_profile_from_file(
+    mut doc: Document,
+    icc_file_name: str,
+    num_component: i32
+) -> u64 needs { std.sys.Fs } fails { Error } {
+    ensure_doc(doc)?
+    let icc_ref = doc.xref.reserve()?
+    let icc = IccProfile.load_from_file(icc_ref, doc.doc_id, icc_file_name, num_component)?
+    doc.icc_profiles.push(move icc)
+    doc.icc_profiles.len() - 1
+}
+
+/// Creates an `[/ICCBased icc_ref]` color space array (`HPDF_AddColorspaceFromProfile`).
+pub fn Document.add_colorspace_from_profile(
+    doc: Document,
+    icc_idx: u64
+) -> PdfArray fails { Error } {
+    ensure_doc(doc)?
+    if icc_idx >= doc.icc_profiles.len() || !doc.icc_profiles[icc_idx].validate() {
+        fail .InvalidObject
+    }
+    add_colorspace_from_profile(doc.icc_profiles[icc_idx].self_ref)?
+}
+
+/// Appends a PDF/A OutputIntent referencing `doc.icc_profiles[icc_idx]` (`HPDF_AppendOutputIntents`).
+pub fn Document.append_output_intents(
+    mut doc: Document,
+    icc_name: str,
+    icc_idx: u64
+) fails { Error } {
+    ensure_doc(doc)?
+    if icc_idx >= doc.icc_profiles.len() || !doc.icc_profiles[icc_idx].validate() {
+        fail .InvalidObject
+    }
+    let intent_ref = doc.xref.reserve()?
+    let intent_dict = build_pdfa_output_intent(icc_name, doc.icc_profiles[icc_idx].self_ref)?
+    doc.output_intents.push(OutputIntentEntry {
+        self_ref: intent_ref,
+        doc_id: doc.doc_id,
+        dict: move intent_dict,
+    })
+    doc.catalog.append_output_intent_ref(intent_ref)?
+}
+
+/// Creates a PDF/X OutputIntent entry (`HPDF_OutputIntent_New`).
+pub fn Document.output_intent_new(
+    mut doc: Document,
+    identifier: str,
+    condition: str,
+    registry: str,
+    info_str: Option<str>,
+    output_profile_idx: Option<u64>
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    let prof_ref: Option<ObjRef> = match output_profile_idx {
+        .None => .None,
+        .Some(ii) => {
+            if ii >= doc.icc_profiles.len() || !doc.icc_profiles[ii].validate() {
+                fail .InvalidObject
+            }
+            .Some(doc.icc_profiles[ii].self_ref)
+        }
+    }
+    let intent_ref = doc.xref.reserve()?
+    let intent_dict = build_output_intent(identifier, condition, registry, info_str, prof_ref)?
+    doc.output_intents.push(OutputIntentEntry {
+        self_ref: intent_ref,
+        doc_id: doc.doc_id,
+        dict: move intent_dict,
+    })
+    doc.output_intents.len() - 1
+}
+
+/// Appends an OutputIntent entry created by `output_intent_new` to the catalog (`HPDF_AddIntent`).
+pub fn Document.add_intent(mut doc: Document, intent_idx: u64) fails { Error } {
+    ensure_doc(doc)?
+    if intent_idx >= doc.output_intents.len() {
+        fail .InvalidObject
+    }
+    doc.catalog.append_output_intent_ref(doc.output_intents[intent_idx].self_ref)?
+}
+
+/// Generates trailer `/ID` if not already set (`HPDF_PDFA_GenerateID`).
+pub fn Document.pdfa_generate_id(mut doc: Document) fails { Error } {
+    ensure_doc(doc)?
+    if doc.xref.trailer.get_view("ID").is_some() {
+        return
+    }
+    let id_bytes = generate_pdfa_id(doc.doc_id, doc.info)
+    let id_arr = PdfArray.new()
+    id_arr.add(PdfObj.binary(id_bytes)?)?
+    id_arr.add(PdfObj.binary(id_bytes)?)?
+    doc.xref.trailer.add("ID", .Array(move id_arr))?
+}
+
+/// Attaches PDF/A structure, XMP `/Metadata` stream, version bump, and `/ID` (`HPDF_PDFA_AddXmpMetadata`).
+pub fn Document.pdfa_add_xmp_metadata(mut doc: Document) fails { Error } {
+    ensure_doc(doc)?
+    doc.catalog.set_pdfa_structure()?
+    let packet_opt = build_xmp_metadata_packet(
+        doc.info, doc.pdfa_type, doc.xmp_extensions.view_of()
+    )?
+    if packet_opt is .Some((xml_bytes, min_ver)) {
+        let meta_ref = match doc.metadata_ref {
+            .Some(r) => r,
+            .None => {
+                let r = doc.xref.reserve()?
+                doc.metadata_ref = .Some(r)
+                r
+            }
+        }
+        let meta_dict = build_xmp_metadata_dict(xml_bytes.view_of())?
+        doc.xref.set_obj(meta_ref, .Dict(move meta_dict))?
+        doc.catalog.set_metadata(meta_ref)?
+        bump_pdf_version(mut doc, min_ver)
+        doc.pdfa_generate_id()?
+    }
+}
+
+// --- U3D / JavaScript / 3DView / 3DMeasure wrappers ---
+
+pub fn Document.create_javascript(mut doc: Document, code: str) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    let jref = doc.xref.reserve()?
+    doc.javascripts.push(JavaScript.new(jref, doc.doc_id, code))
+    doc.javascripts.len() - 1
+}
+
+pub fn Document.load_js_from_file(
+    mut doc: Document,
+    filename: str
+) -> u64 needs { std.sys.Fs } fails { Error } {
+    ensure_doc(doc)?
+    let jref = doc.xref.reserve()?
+    let js = JavaScript.load_from_file(jref, doc.doc_id, filename)?
+    doc.javascripts.push(move js)
+    doc.javascripts.len() - 1
+}
+
+pub fn Document.load_u3d_from_mem(mut doc: Document, data: [u8]) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    let uref = doc.xref.reserve()?
+    let u = U3D.load_from_mem(uref, doc.doc_id, data)?
+    doc.u3ds.push(move u)
+    doc.u3ds.len() - 1
+}
+
+pub fn Document.load_u3d_from_file(
+    mut doc: Document,
+    filename: str
+) -> u64 needs { std.sys.Fs } fails { Error } {
+    ensure_doc(doc)?
+    bump_pdf_version(mut doc, .V17)
+    let uref = doc.xref.reserve()?
+    let u = U3D.load_from_file(uref, doc.doc_id, filename)?
+    doc.u3ds.push(move u)
+    doc.u3ds.len() - 1
+}
+
+pub fn Document.create_3d_view(mut doc: Document, name: str) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    let vref = doc.xref.reserve()?
+    let v = View3D.new(vref, doc.doc_id, name)?
+    doc.views_3d.push(move v)
+    doc.views_3d.len() - 1
+}
+
+pub fn Document.page_create_3d_view(
+    mut doc: Document,
+    page_idx: u64,
+    u3d_idx: u64,
+    _annot3d_idx: u64,
+    name: str
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+        fail .InvalidPage
+    }
+    if u3d_idx >= doc.u3ds.len() || !doc.u3ds[u3d_idx].validate() {
+        fail .InvalidU3dData
+    }
+    let vidx = doc.create_3d_view(name)?
+    doc.u3d_add_3d_view(u3d_idx, vidx)?
+    vidx
+}
+
+pub fn Document.u3d_add_3d_view(
+    mut doc: Document,
+    u3d_idx: u64,
+    view_idx: u64
+) fails { Error } {
+    ensure_doc(doc)?
+    if u3d_idx >= doc.u3ds.len() || view_idx >= doc.views_3d.len() {
+        fail .InvalidU3dData
+    }
+    doc.u3ds[u3d_idx].add_3d_view(doc.views_3d[view_idx])?
+}
+
+pub fn Document.u3d_add_on_instanciate(
+    mut doc: Document,
+    u3d_idx: u64,
+    js_idx: u64
+) fails { Error } {
+    ensure_doc(doc)?
+    if u3d_idx >= doc.u3ds.len() || js_idx >= doc.javascripts.len() {
+        fail .InvalidU3dData
+    }
+    doc.u3ds[u3d_idx].add_on_instanciate(doc.javascripts[js_idx].self_ref)?
+}
+
+pub fn Document.page_create_3dc_3d_measure(
+    mut doc: Document,
+    page_idx: u64,
+    first_anchor: Point3D,
+    text_anchor: Point3D
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+        fail .InvalidPage
+    }
+    let mref = doc.xref.reserve()?
+    let m = Measure3D.new_3dc(mref, doc.doc_id, first_anchor, text_anchor)?
+    doc.measures_3d.push(move m)
+    doc.measures_3d.len() - 1
+}
+
+pub fn Document.page_create_pd3_3d_measure(
+    mut doc: Document,
+    page_idx: u64,
+    annotation_plane_normal: Point3D,
+    first_anchor_point: Point3D,
+    second_anchor_point: Point3D,
+    leader_lines_direction: Point3D,
+    measurement_value_point: Point3D,
+    text_y_direction: Point3D,
+    value: f32,
+    units_string: str
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+        fail .InvalidPage
+    }
+    let mref = doc.xref.reserve()?
+    let m = Measure3D.new_pd3(
+        mref,
+        doc.doc_id,
+        annotation_plane_normal,
+        first_anchor_point,
+        second_anchor_point,
+        leader_lines_direction,
+        measurement_value_point,
+        text_y_direction,
+        value,
+        units_string,
+    )?
+    doc.measures_3d.push(move m)
+    doc.measures_3d.len() - 1
+}
+
+pub fn Document.view_3d_add_3dc_3d_measure(
+    mut doc: Document,
+    view_idx: u64,
+    measure_idx: u64
+) fails { Error } {
+    ensure_doc(doc)?
+    if view_idx >= doc.views_3d.len() || measure_idx >= doc.measures_3d.len() {
+        fail .InvalidU3dData
+    }
+    doc.views_3d[view_idx].add_3dc_3d_measure(doc.measures_3d[measure_idx].self_ref)?
+}
+
+pub fn Document.measure_3dc_set_projection_annotation(
+    mut doc: Document,
+    measure_idx: u64,
+    annot_idx: u64
+) fails { Error } {
+    ensure_doc(doc)?
+    if measure_idx >= doc.measures_3d.len() { fail .InvalidObject }
+    if annot_idx >= doc.annotations.len() || !doc.annotations[annot_idx].validate() {
+        fail .InvalidAnnotation
+    }
+    doc.measures_3d[measure_idx].set_projection_annotation(doc.annotations[annot_idx].self_ref)?
+}
+
 // --- Info wrappers ---
 
 pub fn Document.set_info_attr(mut doc: Document, info_type: InfoType, value: str) fails { Error } {
@@ -1194,7 +2394,54 @@ priv fn sync_used_font_codes(mut doc: Document) {
     }
 }
 
+priv fn write_f5_objects_to_xref(mut doc: Document) fails { Error } {
+    for i in 0..doc.destinations.len() {
+        doc.destinations[i].write_to_xref(mut doc.xref)?
+    }
+    doc.outlines.prepare_and_write_to_xref(mut doc.xref)?
+    for i in 0..doc.annotations.len() {
+        doc.annotations[i].write_to_xref(mut doc.xref)?
+    }
+    for i in 0..doc.shadings.len() {
+        doc.shadings[i].write_to_xref(mut doc.xref)?
+    }
+    for i in 0..doc.exdatas.len() {
+        doc.exdatas[i].write_to_xref(mut doc.xref)?
+    }
+    for i in 0..doc.measures_3d.len() {
+        doc.measures_3d[i].write_to_xref(mut doc.xref)?
+    }
+    for i in 0..doc.javascripts.len() {
+        doc.javascripts[i].write_to_xref(mut doc.xref)?
+    }
+    for i in 0..doc.views_3d.len() {
+        doc.views_3d[i].write_to_xref(mut doc.xref)?
+    }
+    for i in 0..doc.u3ds.len() {
+        doc.u3ds[i].write_to_xref(mut doc.xref)?
+    }
+    for i in 0..doc.embedded_files.len() {
+        doc.embedded_files[i].write_to_xref(mut doc.xref)?
+    }
+    if doc.embedded_files_tree is .Some(nt) {
+        nt.write_to_xref(mut doc.xref)?
+    }
+    if doc.name_dict is .Some(nd) {
+        nd.write_to_xref(mut doc.xref)?
+    }
+    for i in 0..doc.icc_profiles.len() {
+        doc.icc_profiles[i].write_to_xref(mut doc.xref)?
+    }
+    for i in 0..doc.output_intents.len() {
+        doc.xref.set_obj(doc.output_intents[i].self_ref, .Dict(doc.output_intents[i].dict.clone()))?
+    }
+}
+
 priv fn internal_save_to_stream(mut doc: Document, mut out: MemStream) fails { Error } {
+    if doc.pdfa_type != .NonPdfA {
+        doc.pdfa_add_xmp_metadata()?
+    }
+
     write_pdf_header(doc.pdf_version, mut out)
 
     sync_used_font_codes(mut doc)
@@ -1215,6 +2462,8 @@ priv fn internal_save_to_stream(mut doc: Document, mut out: MemStream) fails { E
         doc.images[i].write_to_xref(mut doc.xref)?
     }
 
+    write_f5_objects_to_xref(mut doc)?
+
     doc.pages_tree.prepare_and_write_to_xref(mut doc.xref)?
     doc.catalog.write_to_xref(mut doc.xref)?
     doc.info.write_to_xref(mut doc.xref)?
@@ -1225,7 +2474,17 @@ priv fn internal_save_to_stream(mut doc: Document, mut out: MemStream) fails { E
     doc.xref.set_root(doc.catalog.self_ref)?
     doc.xref.trailer.add_ref("Info", doc.info.self_ref.id, doc.info.self_ref.gen)?
 
-    doc.xref.write_to_stream(mut out)?
+    if doc.encrypt_on {
+        doc.prepare_encryption()?
+        let enc_opt: Option<Encrypt> = if doc.encrypt_dict is .Some(ed) {
+            .Some(ed.attr.duplicate())
+        } else {
+            fail .DocEncryptDictNotFound
+        }
+        doc.xref.write_to_stream_encrypted(mut out, mut enc_opt)?
+    } else {
+        doc.xref.write_to_stream(mut out)?
+    }
 
     for i in 0..doc.images.len() {
         if doc.images[i].delayed_loading {

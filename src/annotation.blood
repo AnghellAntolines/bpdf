@@ -1,0 +1,930 @@
+namespace bpdf
+
+// PDF Annotations ported from `src/hpdf_annotation.c` and `include/hpdf_annotation.h`.
+
+priv fn annot_type_name(t: AnnotType) -> str {
+    match t {
+        .TextNotes => "Text",
+        .Link => "Link",
+        .Sound => "Sound",
+        .FreeText => "FreeText",
+        .Stamp => "Stamp",
+        .Square => "Square",
+        .Circle => "Circle",
+        .StrikeOut => "StrikeOut",
+        .Highlight => "Highlight",
+        .Underline => "Underline",
+        .Ink => "Ink",
+        .FileAttachment => "FileAttachment",
+        .Popup => "Popup",
+        .Annot3D => "3D",
+        .Squiggly => "Squiggly",
+        .Line => "Line",
+        .Projection => "Projection",
+        .Widget => "Widget",
+    }
+}
+
+priv fn annot_icon_name(icon: AnnotIcon) -> str {
+    match icon {
+        .Comment => "Comment",
+        .Key => "Key",
+        .Note => "Note",
+        .Help => "Help",
+        .NewParagraph => "NewParagraph",
+        .Paragraph => "Paragraph",
+        .Insert => "Insert",
+    }
+}
+
+priv fn annot_intent_name(intent: AnnotIntent) -> str {
+    match intent {
+        .FreeTextCallout => "FreeTextCallout",
+        .FreeTextTypewriter => "FreeTextTypeWriter",
+        .LinearArrow => "LineArrow",
+        .LineDimension => "LineDimension",
+        .PolygonCloud => "PolygonCloud",
+        .PolyLineDimension => "PolyLineDimension",
+        .PolygonDimension => "PolygonDimension",
+    }
+}
+
+priv fn line_ending_style_name(style: LineAnnotEndingStyle) -> str {
+    match style {
+        .None => "None",
+        .Square => "Square",
+        .Circle => "Circle",
+        .Diamond => "Diamond",
+        .OpenArrow => "OpenArrow",
+        .ClosedArrow => "ClosedArrow",
+        .Butt => "Butt",
+        .ROpenArrow => "ROpenArrow",
+        .RClosedArrow => "RClosedArrow",
+        .Slash => "Slash",
+    }
+}
+
+priv fn line_cap_position_name(pos: LineAnnotCapPosition) -> str {
+    match pos {
+        .Inline => "Inline",
+        .Top => "Top",
+    }
+}
+
+priv fn stamp_annot_name_str(name: StampAnnotName) -> str {
+    match name {
+        .Approved => "Approved",
+        .Experimental => "Experimental",
+        .NotApproved => "NotApproved",
+        .AsIs => "AsIs",
+        .Expired => "Expired",
+        .NotForPublicRelease => "NotForPublicRelease",
+        .Confidential => "Confidential",
+        .Final => "Final",
+        .Sold => "Sold",
+        .Departmental => "Departmental",
+        .ForComment => "ForComment",
+        .TopSecret => "TopSecret",
+        .Draft => "Draft",
+        .ForPublicRelease => "ForPublicRelease",
+    }
+}
+
+/// Returns the PDF `/F` bitmask bit corresponding to `flag`.
+pub fn annot_flgs_bit(flag: AnnotFlgs) -> u32 {
+    match flag {
+        .Invisible => 1,
+        .Hidden => 2,
+        .Print => 4,
+        .NoZoom => 8,
+        .NoRotate => 16,
+        .NoView => 32,
+        .ReadOnly => 64,
+    }
+}
+
+/// Display options for 3D annotations (`HPDF_Page_Create3DAnnot`).
+@derive(Copy, Eq, Show)
+pub struct Annot3DOptions {
+    pub show_toolbar: bool,
+    pub show_nav_panel: bool,
+}
+
+/// PDF Annotation dictionary (`HPDF_Annotation`).
+pub struct Annotation {
+    pub self_ref: ObjRef,
+    pub doc_id: u64,
+    pub annot_type: AnnotType,
+    pub dict: PdfDict,
+    pub valid: bool,
+}
+
+priv fn normalize_rect(r: Rect) -> Rect {
+    if r.top < r.bottom {
+        Rect.new(r.left, r.top, r.right, r.bottom)
+    } else {
+        r
+    }
+}
+
+priv fn encode_annot_string(text: str, encoder: Option<Encoder>) -> PdfObj fails { Error } {
+    match encoder {
+        .Some(enc) => PdfObj.string_with_encoder(text, enc)?,
+        .None => PdfObj.string_from_str(text)?,
+    }
+}
+
+priv fn encode_annot_bytes(text: [u8], encoder: Option<Encoder>) -> PdfObj fails { Error } {
+    match encoder {
+        .Some(enc) => PdfObj.string_from_bytes_with_encoder(text, enc)?,
+        .None => PdfObj.string_from_bytes(text)?,
+    }
+}
+
+/// Creates a generic annotation dictionary of `annot_type` at `rect` (`HPDF_Annotation_New`).
+pub fn Annotation.new(
+    self_ref: ObjRef,
+    doc_id: u64,
+    annot_type: AnnotType,
+    rect: Rect
+) -> Annotation fails { Error } {
+    let nr = normalize_rect(rect)
+    let dict = PdfDict.new()
+    dict.add("Rect", .Array(PdfArray.from_box(nr)?))?
+    dict.add_name("Type", "Annot")?
+    dict.add_name("Subtype", annot_type_name(annot_type))?
+    Annotation {
+        self_ref: self_ref,
+        doc_id: doc_id,
+        annot_type: annot_type,
+        dict: move dict,
+        valid: true,
+    }
+}
+
+/// Creates a Widget annotation (`HPDF_WidgetAnnot_New`).
+pub fn Annotation.widget_new(
+    self_ref: ObjRef,
+    doc_id: u64,
+    rect: Rect
+) -> Annotation fails { Error } {
+    Annotation.new(self_ref, doc_id, .Widget, rect)?
+}
+
+/// Creates a Link annotation targeting an optional `Destination` (`HPDF_LinkAnnot_New`).
+pub fn Annotation.link_new(
+    self_ref: ObjRef,
+    doc_id: u64,
+    rect: Rect,
+    dst: Option<Destination>
+) -> Annotation fails { Error } {
+    let annot = Annotation.new(self_ref, doc_id, .Link, rect)?
+    if dst is .Some(d) {
+        if !d.validate() || (doc_id != 0 && d.doc_id != 0 && doc_id != d.doc_id) {
+            fail .InvalidDestination
+        }
+        annot.dict.add_ref("Dest", d.self_ref.id, d.self_ref.gen)?
+    }
+    annot
+}
+
+/// Creates a URI Link annotation (`HPDF_URILinkAnnot_New`).
+pub fn Annotation.uri_link_new(
+    self_ref: ObjRef,
+    doc_id: u64,
+    rect: Rect,
+    uri: str
+) -> Annotation fails { Error } {
+    if uri.is_empty() || uri.len() > LIMIT_MAX_STRING_LEN {
+        fail .InvalidUri
+    }
+    let annot = Annotation.new(self_ref, doc_id, .Link, rect)?
+    let action = PdfDict.new()
+    action.add_name("Type", "Action")?
+    action.add_name("S", "URI")?
+    action.add("URI", PdfObj.string_from_str(uri)?)?
+    annot.dict.add("A", .Dict(move action))?
+    annot
+}
+
+/// Creates a 3D annotation referencing `u3d_ref` and optional appearance `ap_ref` (`HPDF_3DAnnot_New`).
+pub fn Annotation.annot_3d_new(
+    self_ref: ObjRef,
+    doc_id: u64,
+    rect: Rect,
+    opts: Annot3DOptions,
+    u3d_ref: ObjRef,
+    ap_ref: Option<ObjRef>
+) -> Annotation fails { Error } {
+    if u3d_ref.id == 0 {
+        fail .InvalidU3dData
+    }
+    let annot = Annotation.new(self_ref, doc_id, .Annot3D, rect)?
+    annot.dict.add_number("F", 68)?
+    annot.dict.add("Contents", PdfObj.string_from_str("3D Model")?)?
+
+    let action = PdfDict.new()
+    action.add_name("A", "PO")?
+    action.add_boolean("TB", opts.show_toolbar)?
+    action.add_boolean("NP", opts.show_nav_panel)?
+    action.add_name("DIS", "U")?
+    action.add_name("AIS", "L")?
+    annot.dict.add("3DA", .Dict(move action))?
+    annot.dict.add_ref("3DD", u3d_ref.id, u3d_ref.gen)?
+
+    let appearance = PdfDict.new()
+    match ap_ref {
+        .Some(ap) => appearance.add_ref("N", ap.id, ap.gen)?,
+        .None => appearance.add("N", .Dict(PdfDict.new()))?,
+    }
+    annot.dict.add("AP", .Dict(move appearance))?
+    annot
+}
+
+/// Creates a markup annotation (`Text`, `FreeText`, `Line`, `Square`, `Circle`, `Highlight`, etc.)
+/// with UTF-8/ASCII `text` and optional `Encoder` (`HPDF_MarkupAnnot_New`).
+pub fn Annotation.markup_new(
+    self_ref: ObjRef,
+    doc_id: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>,
+    subtype: AnnotType
+) -> Annotation fails { Error } {
+    let annot = Annotation.new(self_ref, doc_id, subtype, rect)?
+    let s = encode_annot_string(text, encoder)?
+    annot.dict.add("Contents", move s)?
+    annot
+}
+
+/// Byte-slice variant of `Annotation.markup_new` for non-UTF-8 single/double-byte encodings.
+pub fn Annotation.markup_new_bytes(
+    self_ref: ObjRef,
+    doc_id: u64,
+    rect: Rect,
+    text: [u8],
+    encoder: Option<Encoder>,
+    subtype: AnnotType
+) -> Annotation fails { Error } {
+    let annot = Annotation.new(self_ref, doc_id, subtype, rect)?
+    let s = encode_annot_bytes(text, encoder)?
+    annot.dict.add("Contents", move s)?
+    annot
+}
+
+/// Creates a Popup annotation attached to `parent_ref` (`HPDF_PopupAnnot_New`).
+pub fn Annotation.popup_new(
+    self_ref: ObjRef,
+    doc_id: u64,
+    rect: Rect,
+    parent_ref: ObjRef
+) -> Annotation fails { Error } {
+    if parent_ref.id == 0 {
+        fail .InvalidAnnotation
+    }
+    let annot = Annotation.new(self_ref, doc_id, .Popup, rect)?
+    annot.dict.add_ref("Parent", parent_ref.id, parent_ref.gen)?
+    annot
+}
+
+/// Creates a Stamp annotation (`HPDF_StampAnnot_New`).
+pub fn Annotation.stamp_new(
+    self_ref: ObjRef,
+    doc_id: u64,
+    rect: Rect,
+    name: StampAnnotName,
+    text: str,
+    encoder: Option<Encoder>
+) -> Annotation fails { Error } {
+    let annot = Annotation.new(self_ref, doc_id, .Stamp, rect)?
+    annot.dict.add_name("Name", stamp_annot_name_str(name))?
+    let s = encode_annot_string(text, encoder)?
+    annot.dict.add("Contents", move s)?
+    annot
+}
+
+/// Byte-slice variant of `Annotation.stamp_new`.
+pub fn Annotation.stamp_new_bytes(
+    self_ref: ObjRef,
+    doc_id: u64,
+    rect: Rect,
+    name: StampAnnotName,
+    text: [u8],
+    encoder: Option<Encoder>
+) -> Annotation fails { Error } {
+    let annot = Annotation.new(self_ref, doc_id, .Stamp, rect)?
+    annot.dict.add_name("Name", stamp_annot_name_str(name))?
+    let s = encode_annot_bytes(text, encoder)?
+    annot.dict.add("Contents", move s)?
+    annot
+}
+
+/// Creates a Projection annotation (`HPDF_ProjectionAnnot_New`).
+pub fn Annotation.projection_new(
+    self_ref: ObjRef,
+    doc_id: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> Annotation fails { Error } {
+    let annot = Annotation.new(self_ref, doc_id, .Projection, rect)?
+    let s = encode_annot_string(text, encoder)?
+    annot.dict.add("Contents", move s)?
+    annot
+}
+
+/// Byte-slice variant of `Annotation.projection_new`.
+pub fn Annotation.projection_new_bytes(
+    self_ref: ObjRef,
+    doc_id: u64,
+    rect: Rect,
+    text: [u8],
+    encoder: Option<Encoder>
+) -> Annotation fails { Error } {
+    let annot = Annotation.new(self_ref, doc_id, .Projection, rect)?
+    let s = encode_annot_bytes(text, encoder)?
+    annot.dict.add("Contents", move s)?
+    annot
+}
+
+/// Validates that `annot` is an initialized `/Annot` dictionary (`HPDF_Annotation_Validate`).
+pub fn Annotation.validate(annot: Annotation) -> bool {
+    if !annot.valid || annot.self_ref.id == 0 {
+        return false
+    }
+    if annot.dict.get_view("Type") is .Some(v) {
+        if v is .Name(s) {
+            return s == "Annot"
+        }
+    }
+    false
+}
+
+priv fn check_annot_subtype(annot: Annotation, expected: AnnotType) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    if annot.dict.get_view("Subtype") is .Some(v) {
+        if v is .Name(s) {
+            if s == annot_type_name(expected) {
+                return
+            }
+        }
+    }
+    fail .InvalidAnnotation
+}
+
+/// Sets the owning page `/P` entry on `annot`.
+pub fn Annotation.set_page_ref(mut annot: Annotation, page_ref: ObjRef) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    annot.dict.add_ref("P", page_ref.id, page_ref.gen)?
+}
+
+/// Sets the `/F` annotation flags bitmask.
+pub fn Annotation.set_flags(mut annot: Annotation, flags: u32) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    annot.dict.add_number("F", flags.to_i32())?
+}
+
+/// Sets `/BS` border style (`HPDF_Annotation_SetBorderStyle`).
+/// Emits `/D [dash_on dash_off dash_phase]` when `dash_phase != 0` (upstream 2.4.6
+/// mistakenly appends `dash_off` instead of `dash_phase`).
+pub fn Annotation.set_border_style(
+    mut annot: Annotation,
+    subtype: BSSubtype,
+    width: f32,
+    dash_on: u16,
+    dash_off: u16,
+    dash_phase: u16
+) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    let bs = PdfDict.new()
+    if subtype == .Dashed {
+        let dash = PdfArray.new()
+        dash.add_real(dash_on.to_f32())?
+        dash.add_real(dash_off.to_f32())?
+        if dash_phase != 0 {
+            dash.add_real(dash_phase.to_f32())?
+        }
+        bs.add_name("Type", "Border")?
+        bs.add("D", .Array(move dash))?
+    }
+    let s_name = match subtype {
+        .Solid => "S",
+        .Dashed => "D",
+        .Beveled => "B",
+        .Inset => "I",
+        .Underlined => "U",
+    }
+    bs.add_name("S", s_name)?
+    if width != BS_DEF_WIDTH {
+        bs.add_real("W", width)?
+    }
+    annot.dict.add("BS", .Dict(move bs))?
+}
+
+/// Sets a `/JavaScript` action on a Link annotation (`HPDF_LinkAnnot_SetJavaScript`).
+pub fn Annotation.link_set_javascript(mut annot: Annotation, js_ref: ObjRef) fails { Error } {
+    check_annot_subtype(annot, .Link)?
+    if js_ref.id == 0 {
+        fail .InvalidObject
+    }
+    let action = PdfDict.new()
+    action.add_ref("JS", js_ref.id, js_ref.gen)?
+    action.add_name("S", "JavaScript")?
+    annot.dict.add("A", .Dict(move action))?
+}
+
+/// Sets `/Border` on a Link annotation (`HPDF_LinkAnnot_SetBorderStyle`).
+pub fn Annotation.link_set_border_style(
+    mut annot: Annotation,
+    width: f32,
+    dash_on: u16,
+    dash_off: u16
+) fails { Error } {
+    check_annot_subtype(annot, .Link)?
+    if width < 0.0 {
+        fail .InvalidParameter
+    }
+    let arr = PdfArray.new()
+    arr.add_number(0)?
+    arr.add_number(0)?
+    arr.add_real(width)?
+    if dash_on != 0 && dash_off != 0 {
+        let dash = PdfArray.new()
+        dash.add_number(dash_on.to_i32())?
+        dash.add_number(dash_off.to_i32())?
+        arr.add(.Array(move dash))?
+    }
+    annot.dict.add("Border", .Array(move arr))?
+}
+
+/// Sets `/H` highlight mode on a Link annotation (`HPDF_LinkAnnot_SetHighlightMode`).
+pub fn Annotation.link_set_highlight_mode(
+    mut annot: Annotation,
+    mode: AnnotHighlightMode
+) fails { Error } {
+    check_annot_subtype(annot, .Link)?
+    match mode {
+        .NoHighlight => annot.dict.add_name("H", "N")?,
+        .InvertBorder => annot.dict.add_name("H", "O")?,
+        .DownAppearance => annot.dict.add_name("H", "P")?,
+        .InvertBox => {
+            let _ = annot.dict.remove("H")
+        }
+    }
+}
+
+/// Sets `/Name` icon on a Text annotation (`HPDF_TextAnnot_SetIcon`).
+pub fn Annotation.text_set_icon(mut annot: Annotation, icon: AnnotIcon) fails { Error } {
+    check_annot_subtype(annot, .TextNotes)?
+    annot.dict.add_name("Name", annot_icon_name(icon))?
+}
+
+/// Sets `/Open` on a Text annotation (`HPDF_TextAnnot_SetOpened`).
+pub fn Annotation.text_set_opened(mut annot: Annotation, opened: bool) fails { Error } {
+    check_annot_subtype(annot, .TextNotes)?
+    annot.dict.add_boolean("Open", opened)?
+}
+
+/// Sets `/Open` on a Popup annotation (`HPDF_PopupAnnot_SetOpened`).
+pub fn Annotation.popup_set_opened(mut annot: Annotation, opened: bool) fails { Error } {
+    check_annot_subtype(annot, .Popup)?
+    annot.dict.add_boolean("Open", opened)?
+}
+
+/// Sets `/C` to an RGB color array (`HPDF_Annot_SetRGBColor`).
+pub fn Annotation.set_rgb_color(mut annot: Annotation, color: RgbColor) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    let arr = PdfArray.new()
+    arr.add_real(color.r)?
+    arr.add_real(color.g)?
+    arr.add_real(color.b)?
+    annot.dict.add("C", .Array(move arr))?
+}
+
+/// Sets `/C` to a CMYK color array (`HPDF_Annot_SetCMYKColor`).
+pub fn Annotation.set_cmyk_color(mut annot: Annotation, color: CmykColor) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    let arr = PdfArray.new()
+    arr.add_real(color.c)?
+    arr.add_real(color.m)?
+    arr.add_real(color.y)?
+    arr.add_real(color.k)?
+    annot.dict.add("C", .Array(move arr))?
+}
+
+/// Sets `/C` to a Gray color array (`HPDF_Annot_SetGrayColor`).
+pub fn Annotation.set_gray_color(mut annot: Annotation, color: f32) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    let arr = PdfArray.new()
+    arr.add_real(color)?
+    annot.dict.add("C", .Array(move arr))?
+}
+
+/// Sets `/C` to an empty transparent color array (`HPDF_Annot_SetNoColor`).
+pub fn Annotation.set_no_color(mut annot: Annotation) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    annot.dict.add("C", .Array(PdfArray.new()))?
+}
+
+/// Sets `/T` markup title (`HPDF_MarkupAnnot_SetTitle`).
+pub fn Annotation.markup_set_title(mut annot: Annotation, name: str) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    annot.dict.add("T", PdfObj.string_from_str(name)?)?
+}
+
+/// Sets `/Subj` markup subject (`HPDF_MarkupAnnot_SetSubject`).
+pub fn Annotation.markup_set_subject(mut annot: Annotation, name: str) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    annot.dict.add("Subj", PdfObj.string_from_str(name)?)?
+}
+
+/// Sets `/CreationDate` on a markup annotation (`HPDF_MarkupAnnot_SetCreationDate`).
+pub fn Annotation.markup_set_creation_date(mut annot: Annotation, value: Date) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    let formatted = format_pdf_date(value)?
+    annot.dict.add("CreationDate", PdfObj.string_from_bytes(formatted.view_of())?)?
+}
+
+/// Sets `/CA` opacity on a markup annotation (`HPDF_MarkupAnnot_SetTransparency`).
+pub fn Annotation.markup_set_transparency(mut annot: Annotation, value: f32) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    annot.dict.add_real("CA", value)?
+}
+
+/// Sets `/IT` intent on a markup annotation (`HPDF_MarkupAnnot_SetIntent`).
+pub fn Annotation.markup_set_intent(mut annot: Annotation, intent: AnnotIntent) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    annot.dict.add_name("IT", annot_intent_name(intent))?
+}
+
+/// Links a popup annotation via `/Popup` (`HPDF_MarkupAnnot_SetPopup`).
+pub fn Annotation.markup_set_popup(mut annot: Annotation, popup_ref: ObjRef) fails { Error } {
+    if !annot.validate() || popup_ref.id == 0 {
+        fail .InvalidAnnotation
+    }
+    annot.dict.add_ref("Popup", popup_ref.id, popup_ref.gen)?
+}
+
+/// Sets `/RD` rectangle difference (`HPDF_MarkupAnnot_SetRectDiff`).
+pub fn Annotation.markup_set_rect_diff(mut annot: Annotation, rect: Rect) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    let nr = normalize_rect(rect)
+    annot.dict.add("RD", .Array(PdfArray.from_box(nr)?))?
+}
+
+/// Sets `/BE` cloudy border effect (`HPDF_MarkupAnnot_SetCloudEffect`).
+pub fn Annotation.markup_set_cloud_effect(mut annot: Annotation, cloud_intensity: i32) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    let be = PdfDict.new()
+    be.add_name("S", "C")?
+    be.add_number("I", cloud_intensity)?
+    annot.dict.add("BE", .Dict(move be))?
+}
+
+/// Sets `/IC` interior RGB color (`HPDF_MarkupAnnot_SetInteriorRGBColor`).
+pub fn Annotation.markup_set_interior_rgb_color(mut annot: Annotation, color: RgbColor) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    let arr = PdfArray.new()
+    arr.add_real(color.r)?
+    arr.add_real(color.g)?
+    arr.add_real(color.b)?
+    annot.dict.add("IC", .Array(move arr))?
+}
+
+/// Sets `/IC` interior CMYK color (`HPDF_MarkupAnnot_SetInteriorCMYKColor`).
+pub fn Annotation.markup_set_interior_cmyk_color(mut annot: Annotation, color: CmykColor) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    let arr = PdfArray.new()
+    arr.add_real(color.c)?
+    arr.add_real(color.m)?
+    arr.add_real(color.y)?
+    arr.add_real(color.k)?
+    annot.dict.add("IC", .Array(move arr))?
+}
+
+/// Sets `/IC` interior Gray color (`HPDF_MarkupAnnot_SetInteriorGrayColor`).
+pub fn Annotation.markup_set_interior_gray_color(mut annot: Annotation, color: f32) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    let arr = PdfArray.new()
+    arr.add_real(color)?
+    annot.dict.add("IC", .Array(move arr))?
+}
+
+/// Sets `/IC` interior transparent (`[]`) (`HPDF_MarkupAnnot_SetInteriorTransparent`).
+pub fn Annotation.markup_set_interior_transparent(mut annot: Annotation) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    annot.dict.add("IC", .Array(PdfArray.new()))?
+}
+
+/// Sets `/QuadPoints` on text markup annotations (`HPDF_TextMarkupAnnot_SetQuadPoints`).
+pub fn Annotation.text_markup_set_quad_points(
+    mut annot: Annotation,
+    lb: Point,
+    rb: Point,
+    lt: Point,
+    rt: Point
+) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    let qp = PdfArray.new()
+    qp.add_real(lb.x)?
+    qp.add_real(lb.y)?
+    qp.add_real(rb.x)?
+    qp.add_real(rb.y)?
+    qp.add_real(lt.x)?
+    qp.add_real(lt.y)?
+    qp.add_real(rt.x)?
+    qp.add_real(rt.y)?
+    annot.dict.add("QuadPoints", .Array(move qp))?
+}
+
+/// Attaches `/ExData` referencing a 3D annotation and 3D view (`HPDF_Annot_Set3DView`).
+pub fn Annotation.set_3d_view(
+    mut annot: Annotation,
+    annot3d_ref: ObjRef,
+    view3d_ref: ObjRef
+) fails { Error } {
+    if !annot.validate() || annot3d_ref.id == 0 || view3d_ref.id == 0 {
+        fail .InvalidAnnotation
+    }
+    let ex = PdfDict.new()
+    ex.add_name("Type", "ExData")?
+    ex.add_name("Subtype", "Markup3D")?
+    ex.add_ref("3DA", annot3d_ref.id, annot3d_ref.gen)?
+    ex.add_ref("3DV", view3d_ref.id, view3d_ref.gen)?
+    annot.dict.add("ExData", .Dict(move ex))?
+}
+
+/// Sets `/LE` line ending styles on a FreeText annotation (`HPDF_FreeTextAnnot_SetLineEndingStyle`).
+pub fn Annotation.free_text_set_line_ending_style(
+    mut annot: Annotation,
+    start_style: LineAnnotEndingStyle,
+    end_style: LineAnnotEndingStyle
+) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    let le = PdfArray.new()
+    le.add_name(line_ending_style_name(start_style))?
+    le.add_name(line_ending_style_name(end_style))?
+    annot.dict.add("LE", .Array(move le))?
+}
+
+/// Sets `/DS` default style string on a FreeText annotation (`HPDF_FreeTextAnnot_SetDefaultStyle`).
+pub fn Annotation.free_text_set_default_style(mut annot: Annotation, style: str) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    annot.dict.add("DS", PdfObj.string_from_str(style)?)?
+}
+
+/// Sets a 3-point `/CL` callout line on a FreeText annotation (`HPDF_FreeTextAnnot_Set3PointCalloutLine`).
+pub fn Annotation.free_text_set_3point_callout_line(
+    mut annot: Annotation,
+    start_pt: Point,
+    knee_pt: Point,
+    end_pt: Point
+) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    let cl = PdfArray.new()
+    cl.add_real(start_pt.x)?
+    cl.add_real(start_pt.y)?
+    cl.add_real(knee_pt.x)?
+    cl.add_real(knee_pt.y)?
+    cl.add_real(end_pt.x)?
+    cl.add_real(end_pt.y)?
+    annot.dict.add("CL", .Array(move cl))?
+}
+
+/// Sets a 2-point `/CL` callout line on a FreeText annotation (`HPDF_FreeTextAnnot_Set2PointCalloutLine`).
+pub fn Annotation.free_text_set_2point_callout_line(
+    mut annot: Annotation,
+    start_pt: Point,
+    end_pt: Point
+) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    let cl = PdfArray.new()
+    cl.add_real(start_pt.x)?
+    cl.add_real(start_pt.y)?
+    cl.add_real(end_pt.x)?
+    cl.add_real(end_pt.y)?
+    annot.dict.add("CL", .Array(move cl))?
+}
+
+/// Sets `/L` endpoints and `/LE` ending styles on a Line annotation (`HPDF_LineAnnot_SetPosition`).
+pub fn Annotation.line_set_position(
+    mut annot: Annotation,
+    start_pt: Point,
+    start_style: LineAnnotEndingStyle,
+    end_pt: Point,
+    end_style: LineAnnotEndingStyle
+) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    let l = PdfArray.new()
+    l.add_real(start_pt.x)?
+    l.add_real(start_pt.y)?
+    l.add_real(end_pt.x)?
+    l.add_real(end_pt.y)?
+    annot.dict.add("L", .Array(move l))?
+
+    let le = PdfArray.new()
+    le.add_name(line_ending_style_name(start_style))?
+    le.add_name(line_ending_style_name(end_style))?
+    annot.dict.add("LE", .Array(move le))?
+}
+
+/// Sets `/LL`, `/LLE`, `/LLO` leader lines on a Line annotation (`HPDF_LineAnnot_SetLeader`).
+pub fn Annotation.line_set_leader(
+    mut annot: Annotation,
+    leader_len: i32,
+    leader_ext_len: i32,
+    leader_offset_len: i32
+) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    annot.dict.add_number("LL", leader_len)?
+    annot.dict.add_number("LLE", leader_ext_len)?
+    annot.dict.add_number("LLO", leader_offset_len)?
+}
+
+/// Sets `/Cap`, `/CP`, `/CO` caption options on a Line annotation (`HPDF_LineAnnot_SetCaption`).
+pub fn Annotation.line_set_caption(
+    mut annot: Annotation,
+    show_caption: bool,
+    position: LineAnnotCapPosition,
+    horz_offset: i32,
+    vert_offset: i32
+) fails { Error } {
+    if !annot.validate() {
+        fail .InvalidAnnotation
+    }
+    annot.dict.add_boolean("Cap", show_caption)?
+    annot.dict.add_name("CP", line_cap_position_name(position))?
+    let co = PdfArray.new()
+    co.add_number(horz_offset)?
+    co.add_number(vert_offset)?
+    annot.dict.add("CO", .Array(move co))?
+}
+
+/// Sets `/ExData` on a Projection annotation (`HPDF_ProjectionAnnot_SetExData`).
+pub fn Annotation.projection_set_ex_data(mut annot: Annotation, exdata_ref: ObjRef) fails { Error } {
+    if !annot.validate() || exdata_ref.id == 0 {
+        fail .InvalidObject
+    }
+    annot.dict.add_ref("ExData", exdata_ref.id, exdata_ref.gen)?
+}
+
+/// Writes `annot` dictionary into `xref` at `annot.self_ref`.
+pub fn Annotation.write_to_xref(annot: Annotation, mut xref: Xref) fails { Error } {
+    xref.set_obj(annot.self_ref, .Dict(annot.dict.clone()))?
+}
+
+test "annotation link, uri, text, popup, stamp and validation" {
+    let xref = Xref.new(0)
+    let page_ref = xref.reserve()?
+    let dst = Destination.new(xref.reserve()?, page_ref, 1)?
+
+    let link = Annotation.link_new(xref.reserve()?, 1, Rect.new(10.0, 200.0, 110.0, 180.0), .Some(dst))?
+    assert link.validate()
+    link.set_page_ref(page_ref)?
+    link.link_set_highlight_mode(.InvertBorder)?
+    link.link_set_border_style(2.0, 3, 2)?
+    link.set_border_style(.Dashed, 1.5, 4, 2, 1)?
+
+    let ms_link = MemStream.new()
+    link.dict.write(mut ms_link)?
+    let link_s = ms_link.buf.to_str()?
+    assert link_s.contains("/Subtype /Link")
+    assert link_s.contains("/Rect [10 180 110 200]")
+    assert link_s.contains("/H /O")
+    assert link_s.contains("/Border [0 0 2 [3 2]]")
+    assert link_s.contains("/BS <<")
+
+    let uri = Annotation.uri_link_new(xref.reserve()?, 1, Rect.new(10.0, 100.0, 120.0, 120.0), "https://libharu.org")?
+    let ms_uri = MemStream.new()
+    uri.dict.write(mut ms_uri)?
+    assert ms_uri.buf.to_str()?.contains("/URI (https:\\057\\057libharu.org)")
+    assert (try Annotation.uri_link_new(xref.reserve()?, 1, Rect.new(0.0, 0.0, 10.0, 10.0), "")).err() == .Some(.InvalidUri)
+
+    let txt = Annotation.markup_new(xref.reserve()?, 1, Rect.new(50.0, 350.0, 150.0, 400.0), "Hello Note", .None, .TextNotes)?
+    txt.text_set_icon(.Note)?
+    txt.text_set_opened(true)?
+    txt.set_rgb_color(RgbColor.new(1.0, 0.8, 0.0))?
+    txt.markup_set_title("Author")?
+    txt.markup_set_subject("Review")?
+    txt.markup_set_transparency(0.75)?
+    assert (try uri.text_set_icon(.Note)).err() == .Some(.InvalidAnnotation)
+
+    let popup = Annotation.popup_new(xref.reserve()?, 1, Rect.new(160.0, 350.0, 300.0, 420.0), txt.self_ref)?
+    popup.popup_set_opened(false)?
+    txt.markup_set_popup(popup.self_ref)?
+
+    let stamp = Annotation.stamp_new(xref.reserve()?, 1, Rect.new(10.0, 10.0, 100.0, 50.0), .Approved, "OK", .None)?
+    let ms_stamp = MemStream.new()
+    stamp.dict.write(mut ms_stamp)?
+    assert ms_stamp.buf.to_str()?.contains("/Subtype /Stamp")
+    assert ms_stamp.buf.to_str()?.contains("/Name /Approved")
+}
+
+test "annotation highlight, freetext, line, square, circle, widget and 3D" {
+    let xref = Xref.new(0)
+    let hl = Annotation.markup_new(xref.reserve()?, 1, Rect.new(10.0, 10.0, 100.0, 30.0), "HL", .None, .Highlight)?
+    hl.text_markup_set_quad_points(
+        Point.new(10.0, 10.0),
+        Point.new(100.0, 10.0),
+        Point.new(10.0, 30.0),
+        Point.new(100.0, 30.0),
+    )?
+    let ms_hl = MemStream.new()
+    hl.dict.write(mut ms_hl)?
+    assert ms_hl.buf.to_str()?.contains("/Subtype /Highlight")
+    assert ms_hl.buf.to_str()?.contains("/QuadPoints [10 10 100 10 10 30 100 30]")
+
+    let ft = Annotation.markup_new(xref.reserve()?, 1, Rect.new(20.0, 20.0, 200.0, 80.0), "Callout", .None, .FreeText)?
+    ft.free_text_set_line_ending_style(.OpenArrow, .ClosedArrow)?
+    ft.free_text_set_3point_callout_line(Point.new(20.0, 20.0), Point.new(50.0, 40.0), Point.new(90.0, 40.0))?
+    ft.free_text_set_default_style("font: Helvetica 12pt")?
+    ft.markup_set_intent(.FreeTextCallout)?
+    ft.markup_set_rect_diff(Rect.new(1.0, 1.0, 2.0, 2.0))?
+    ft.markup_set_cloud_effect(2)?
+    ft.markup_set_interior_rgb_color(RgbColor.new(0.9, 0.9, 1.0))?
+    let ms_ft = MemStream.new()
+    ft.dict.write(mut ms_ft)?
+    let ft_s = ms_ft.buf.to_str()?
+    assert ft_s.contains("/IT /FreeTextCallout")
+    assert ft_s.contains("/CL [20 20 50 40 90 40]")
+    assert ft_s.contains("/BE <<")
+
+    let ln = Annotation.markup_new(xref.reserve()?, 1, Rect.new(0.0, 0.0, 0.0, 0.0), "Line", .None, .Line)?
+    ln.line_set_position(Point.new(10.0, 10.0), .Butt, Point.new(200.0, 10.0), .ClosedArrow)?
+    ln.line_set_leader(10, 5, 2)?
+    ln.line_set_caption(true, .Top, 0, 4)?
+    let ms_ln = MemStream.new()
+    ln.dict.write(mut ms_ln)?
+    let ln_s = ms_ln.buf.to_str()?
+    assert ln_s.contains("/L [10 10 200 10]")
+    assert ln_s.contains("/Cap true")
+    assert ln_s.contains("/CP /Top")
+
+    let a3d = Annotation.annot_3d_new(
+        xref.reserve()?,
+        1,
+        Rect.new(50.0, 50.0, 250.0, 250.0),
+        Annot3DOptions { show_toolbar: true, show_nav_panel: false },
+        ObjRef.new(20, 0),
+        .None,
+    )?
+    let ms_3d = MemStream.new()
+    a3d.dict.write(mut ms_3d)?
+    let s3d = ms_3d.buf.to_str()?
+    assert s3d.contains("/Subtype /3D")
+    assert s3d.contains("/3DD 20 0 R")
+    assert s3d.contains("/TB true")
+    assert s3d.contains("/NP false")
+}

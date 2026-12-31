@@ -1,11 +1,6 @@
 namespace bpdf
 
 // Root PDF catalog ported from `src/hpdf_catalog.c` and `include/hpdf_catalog.h`.
-//
-// Deferred F5 items:
-// - `Names` (`NameDict`), `Outlines` (`Outline`), `PageLabels` (`PageLabel`),
-//   and `OpenAction` (`Destination`) belong to F5; here `/Catalog` exposes
-//   object-reference / dictionary setters without creating F5 stubs.
 
 /// PDF document `/Catalog` root dictionary.
 pub struct Catalog {
@@ -251,6 +246,70 @@ pub fn Catalog.get_viewer_preference(c: Catalog) -> u32 {
         }
     }
     value
+}
+
+/// Appends an associated file reference to `/AF` on the catalog (`HPDF_AttachFile`).
+pub fn Catalog.add_af_ref(mut c: Catalog, file_ref: ObjRef) fails { Error } {
+    if c.dict.find_index("AF") is .Some(idx) {
+        let taken = std.mem.replace(mut c.dict.entries[idx].value, .Null)
+        match move taken {
+            .Array(arr) => {
+                errdefer {
+                    c.dict.entries[idx].value = .Array(move arr)
+                }
+                arr.add_ref(file_ref.id, file_ref.gen)?
+                c.dict.entries[idx].value = .Array(move arr)
+                return
+            }
+            other => {
+                c.dict.entries[idx].value = move other
+            }
+        }
+    }
+    let arr = PdfArray.new()
+    arr.add_ref(file_ref.id, file_ref.gen)?
+    c.dict.add("AF", .Array(move arr))?
+}
+
+/// Adds `/MarkInfo << /Marked true >>` and `/StructTreeRoot << /Type /StructTreeRoot /K [] >>`
+/// to the catalog for PDF/A compliance (`HPDF_PDFA_AddXmpMetadata`).
+pub fn Catalog.set_pdfa_structure(mut c: Catalog) fails { Error } {
+    let mark_info = PdfDict.new()
+    mark_info.add_boolean("Marked", true)?
+    c.dict.add("MarkInfo", .Dict(move mark_info))?
+
+    let struct_root = PdfDict.new()
+    struct_root.add_name("Type", "StructTreeRoot")?
+    struct_root.add("K", .Array(PdfArray.new()))?
+    c.dict.add("StructTreeRoot", .Dict(move struct_root))?
+}
+
+/// Sets `/Metadata` indirect stream reference on the catalog.
+pub fn Catalog.set_metadata(mut c: Catalog, metadata_ref: ObjRef) fails { Error } {
+    c.dict.add_ref("Metadata", metadata_ref.id, metadata_ref.gen)?
+}
+
+/// Appends an `OutputIntent` indirect reference to `/OutputIntents` on the catalog.
+pub fn Catalog.append_output_intent_ref(mut c: Catalog, intent_ref: ObjRef) fails { Error } {
+    if c.dict.find_index("OutputIntents") is .Some(idx) {
+        let taken = std.mem.replace(mut c.dict.entries[idx].value, .Null)
+        match move taken {
+            .Array(arr) => {
+                errdefer {
+                    c.dict.entries[idx].value = .Array(move arr)
+                }
+                arr.add_ref(intent_ref.id, intent_ref.gen)?
+                c.dict.entries[idx].value = .Array(move arr)
+                return
+            }
+            other => {
+                c.dict.entries[idx].value = move other
+            }
+        }
+    }
+    let arr = PdfArray.new()
+    arr.add_ref(intent_ref.id, intent_ref.gen)?
+    c.dict.add("OutputIntents", .Array(move arr))?
 }
 
 /// Registers the catalog dictionary into `xref` at `c.self_ref`.

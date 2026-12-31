@@ -8,9 +8,11 @@ namespace bpdf
 // `Error`, `Rect`, `Point`, `RgbColor`, `CmykColor`, `Date`, etc.) live in
 // `namespace bpdf` and are directly exported.
 //
-// Scope boundary (strictly F1 + F2 + F3 + F4):
-// - F5 (Annotations, Destinations, Outlines, PageLabels, NameDict, Shading,
-//       Encryption, PDF/A, U3D) -> deferred.
+// Scope boundary (F1 + F2 + F3 + F4 + F5 implemented; F6 deferred):
+// - F1–F4: Core PDF objects, xref, streams, catalog, pages, graphics state,
+//          fonts/encodings, images, document serialization.
+// - F5: Annotations, Destinations, Outlines, PageLabels, NameDict/EmbeddedFiles,
+//       Shading, Encryption (RC4 R2/R3), PDF/A & ICC OutputIntents, U3D/ExData.
 // - F6 (CJK pre-built font/encoding tables) -> deferred.
 
 // --- Version constants (`include/hpdf_version.h`) ---
@@ -1882,6 +1884,1773 @@ test "milestone 4 multipage PDF with JPEG, PNG, Raw, CCITT, Form XObject and ext
             assert ppm.stderr.is_empty()
             assert std.sys.Fs.exists(dir.join("page_render-1.png")?)?
             assert std.sys.Fs.exists(dir.join("page_render-2.png")?)?
+        }
+    }
+}
+
+// =========================================================================
+// F5 Public API wrappers (Encryption, PDF/A, PageLabels, Destinations,
+// Outlines, EmbeddedFiles/NameDict, Annotations, Shading, ExData, U3D)
+// =========================================================================
+
+// --- Encryption ---
+
+/// Enables PDF encryption (`Encrypt` dictionary initialized lazily if absent).
+pub fn doc_set_encrypt_on(mut doc: Document) fails { Error } {
+    doc.set_encrypt_on()?
+}
+
+/// Disables PDF encryption on `doc`.
+pub fn doc_set_encrypt_off(mut doc: Document) fails { Error } {
+    doc.set_encrypt_off()?
+}
+
+/// Sets owner and user passwords and enables encryption (`HPDF_SetPassword`).
+pub fn set_password(
+    mut doc: Document,
+    owner_passwd: str,
+    user_passwd: str
+) fails { Error } {
+    doc.set_password(owner_passwd, user_passwd)?
+}
+
+/// Sets document permission bitmask (`HPDF_SetPermission`).
+pub fn set_permission(mut doc: Document, permission: u32) fails { Error } {
+    doc.set_permission(permission)?
+}
+
+/// Sets RC4 encryption revision and key length in bytes (`HPDF_SetEncryptionMode`).
+pub fn set_encryption_mode(
+    mut doc: Document,
+    mode: EncryptMode,
+    key_len: u32
+) fails { Error } {
+    doc.set_encryption_mode(mode, key_len)?
+}
+
+// --- PDF/A & ICC OutputIntents ---
+
+/// Configures PDF/A conformance level (`HPDF_SetPDFAConformance`).
+pub fn set_pdfa_conformance(mut doc: Document, pdfa_type: PdfAType) fails { Error } {
+    doc.set_pdfa_conformance(pdfa_type)?
+}
+
+/// Appends an XMP extension XML snippet (`HPDF_AddPDFAXmpExtension`).
+pub fn add_pdfa_xmp_extension(mut doc: Document, xmp_ext: str) fails { Error } {
+    doc.add_pdfa_xmp_extension(xmp_ext)?
+}
+
+/// Clears all XMP extensions registered on `doc` (`HPDF_PDFA_ClearXmpExtensions`).
+pub fn clear_pdfa_xmp_extensions(mut doc: Document) {
+    doc.clear_pdfa_xmp_extensions()
+}
+
+/// Loads an ICC profile from bytes (`HPDF_ICC_LoadIccFromMem`), returning its document index.
+pub fn icc_load_from_mem(
+    mut doc: Document,
+    icc_data: [u8],
+    num_component: i32
+) -> u64 fails { Error } {
+    doc.icc_load_from_mem(icc_data, num_component)?
+}
+
+/// Loads an ICC profile from file (`HPDF_LoadIccProfileFromFile`), returning its document index.
+pub fn load_icc_profile_from_file(
+    mut doc: Document,
+    icc_file_name: str,
+    num_component: i32
+) -> u64 needs { std.sys.Fs } fails { Error } {
+    doc.load_icc_profile_from_file(icc_file_name, num_component)?
+}
+
+/// Creates an `[/ICCBased ...]` color space array for `doc.icc_profiles[icc_idx]` (`HPDF_AddColorspaceFromProfile`).
+pub fn doc_add_colorspace_from_profile(
+    doc: Document,
+    icc_idx: u64
+) -> PdfArray fails { Error } {
+    doc.add_colorspace_from_profile(icc_idx)?
+}
+
+/// Appends a PDF/A `OutputIntent` entry referencing `doc.icc_profiles[icc_idx]` (`HPDF_AppendOutputIntents`).
+pub fn append_output_intents(
+    mut doc: Document,
+    icc_name: str,
+    icc_idx: u64
+) fails { Error } {
+    doc.append_output_intents(icc_name, icc_idx)?
+}
+
+/// Creates a PDF/X `OutputIntent` entry (`HPDF_OutputIntent_New`).
+pub fn output_intent_new(
+    mut doc: Document,
+    identifier: str,
+    condition: str,
+    registry: str,
+    info_str: Option<str>,
+    output_profile_idx: Option<u64>
+) -> u64 fails { Error } {
+    doc.output_intent_new(identifier, condition, registry, info_str, output_profile_idx)?
+}
+
+/// Registers an `OutputIntent` entry created by `output_intent_new` in the catalog (`HPDF_AddIntent`).
+pub fn add_intent(mut doc: Document, intent_idx: u64) fails { Error } {
+    doc.add_intent(intent_idx)?
+}
+
+/// Generates trailer `/ID` if absent (`HPDF_PDFA_GenerateID`).
+pub fn pdfa_generate_id(mut doc: Document) fails { Error } {
+    doc.pdfa_generate_id()?
+}
+
+/// Attaches PDF/A structure and XMP `/Metadata` stream (`HPDF_PDFA_AddXmpMetadata`).
+pub fn pdfa_add_xmp_metadata(mut doc: Document) fails { Error } {
+    doc.pdfa_add_xmp_metadata()?
+}
+
+// --- PageLabels ---
+
+/// Adds a styled page label range starting at 0-based page index `page_num` (`HPDF_AddPageLabel`).
+pub fn add_page_label_styled(
+    mut doc: Document,
+    page_num: u32,
+    style: PageNumStyle,
+    first_page: u32,
+    prefix: Option<str>
+) fails { Error } {
+    doc.add_page_label_styled(page_num, style, first_page, prefix)?
+}
+
+// --- Destinations & OpenAction ---
+
+/// Creates a `Destination` targeting `page_idx` (`HPDF_Page_CreateDestination`).
+pub fn page_create_destination(mut doc: Document, page_idx: u64) -> u64 fails { Error } {
+    doc.page_create_destination(page_idx)?
+}
+
+/// Sets `/OpenAction` on catalog to `doc.destinations[dst_idx]` (`HPDF_SetOpenAction`).
+pub fn set_open_action_dest(mut doc: Document, dst_idx: Option<u64>) fails { Error } {
+    doc.set_open_action_dest(dst_idx)?
+}
+
+/// Validates a `Destination` handle (`HPDF_Destination_Validate`).
+pub fn destination_validate(dst: Destination) -> bool {
+    dst.validate()
+}
+
+/// Sets destination to `/XYZ left top zoom` (`HPDF_Destination_SetXYZ`).
+pub fn destination_set_xyz(
+    mut dst: Destination,
+    left: f32,
+    top: f32,
+    zoom: f32
+) fails { Error } {
+    dst.set_xyz(left, top, zoom)?
+}
+
+/// Sets destination to `/Fit` (`HPDF_Destination_SetFit`).
+pub fn destination_set_fit(mut dst: Destination) fails { Error } {
+    dst.set_fit()?
+}
+
+/// Sets destination to `/FitH top` (`HPDF_Destination_SetFitH`).
+pub fn destination_set_fit_h(mut dst: Destination, top: f32) fails { Error } {
+    dst.set_fit_h(top)?
+}
+
+/// Sets destination to `/FitV left` (`HPDF_Destination_SetFitV`).
+pub fn destination_set_fit_v(mut dst: Destination, left: f32) fails { Error } {
+    dst.set_fit_v(left)?
+}
+
+/// Sets destination to `/FitR left bottom right top` (`HPDF_Destination_SetFitR`).
+pub fn destination_set_fit_r(
+    mut dst: Destination,
+    left: f32,
+    bottom: f32,
+    right: f32,
+    top: f32
+) fails { Error } {
+    dst.set_fit_r(left, bottom, right, top)?
+}
+
+/// Sets destination to `/FitB` (`HPDF_Destination_SetFitB`).
+pub fn destination_set_fit_b(mut dst: Destination) fails { Error } {
+    dst.set_fit_b()?
+}
+
+/// Sets destination to `/FitBH top` (`HPDF_Destination_SetFitBH`).
+pub fn destination_set_fit_bh(mut dst: Destination, top: f32) fails { Error } {
+    dst.set_fit_bh(top)?
+}
+
+/// Sets destination to `/FitBV left` (`HPDF_Destination_SetFitBV`).
+pub fn destination_set_fit_bv(mut dst: Destination, left: f32) fails { Error } {
+    dst.set_fit_bv(left)?
+}
+
+// --- Outlines ---
+
+/// Creates an outline item under `parent_idx` (`HPDF_CreateOutline`).
+pub fn create_outline(
+    mut doc: Document,
+    parent_idx: Option<u64>,
+    title: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.create_outline(parent_idx, title, encoder)?
+}
+
+/// Byte-slice variant of `create_outline`.
+pub fn create_outline_bytes(
+    mut doc: Document,
+    parent_idx: Option<u64>,
+    title: [u8],
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.create_outline_bytes(parent_idx, title, encoder)?
+}
+
+/// Binds an outline item's `/Dest` to `doc.destinations[dst_idx]` (`HPDF_Outline_SetDestination`).
+pub fn outline_set_destination(
+    mut doc: Document,
+    outline_idx: u64,
+    dst_idx: Option<u64>
+) fails { Error } {
+    doc.outline_set_destination(outline_idx, dst_idx)?
+}
+
+/// Sets whether outline item `outline_idx` is open (`HPDF_Outline_SetOpened`).
+pub fn outline_set_opened(
+    mut doc: Document,
+    outline_idx: u64,
+    opened: bool
+) fails { Error } {
+    doc.outline_set_opened(outline_idx, opened)?
+}
+
+/// Validates an `Outline` handle (`HPDF_Outline_Validate`).
+pub fn outline_validate(o: Outline) -> bool {
+    o.validate()
+}
+
+/// Returns whether outline item `o` is opened (`HPDF_Outline_GetOpened`).
+pub fn outline_get_opened(o: Outline) -> bool {
+    o.get_opened()
+}
+
+/// Returns the first child index of `o` (`HPDF_Outline_GetFirst`).
+pub fn outline_get_first(o: Outline) -> Option<u64> {
+    o.get_first()
+}
+
+/// Returns the last child index of `o` (`HPDF_Outline_GetLast`).
+pub fn outline_get_last(o: Outline) -> Option<u64> {
+    o.get_last()
+}
+
+/// Returns the previous sibling index of `o` (`HPDF_Outline_GetPrev`).
+pub fn outline_get_prev(o: Outline) -> Option<u64> {
+    o.get_prev()
+}
+
+/// Returns the next sibling index of `o` (`HPDF_Outline_GetNext`).
+pub fn outline_get_next(o: Outline) -> Option<u64> {
+    o.get_next()
+}
+
+/// Returns the parent index of `o` (`HPDF_Outline_GetParent`).
+pub fn outline_get_parent(o: Outline) -> Option<u64> {
+    o.get_parent()
+}
+
+// --- Attachments / EmbeddedFiles ---
+
+/// Attaches a file from disk into `doc`'s `/EmbeddedFiles` name tree (`HPDF_AttachFile`).
+pub fn attach_file(
+    mut doc: Document,
+    file_path: str
+) -> u64 needs { std.sys.Fs } fails { Error } {
+    doc.attach_file(file_path)?
+}
+
+/// Attaches an in-memory buffer into `doc`'s `/EmbeddedFiles` name tree.
+pub fn attach_file_from_mem(
+    mut doc: Document,
+    file_name: str,
+    data: [u8]
+) -> u64 fails { Error } {
+    doc.attach_file_from_mem(file_name, data)?
+}
+
+/// Validates an `EmbeddedFile` handle (`HPDF_EmbeddedFile_Validate`).
+pub fn embedded_file_validate(ef: EmbeddedFile) -> bool {
+    ef.validate()
+}
+
+/// Sets `/F` and `/UF` on an embedded file (`HPDF_EmbeddedFile_SetName`).
+pub fn embedded_file_set_name(mut ef: EmbeddedFile, new_name: str) fails { Error } {
+    ef.set_name(new_name)?
+}
+
+/// Sets `/Desc` on an embedded file (`HPDF_EmbeddedFile_SetDescription`).
+pub fn embedded_file_set_description(
+    mut ef: EmbeddedFile,
+    new_description: str
+) fails { Error } {
+    ef.set_description(new_description)?
+}
+
+/// Sets MIME `/Subtype` on an embedded file stream (`HPDF_EmbeddedFile_SetSubtype`).
+pub fn embedded_file_set_subtype(mut ef: EmbeddedFile, subtype: str) fails { Error } {
+    ef.set_subtype(subtype)?
+}
+
+/// Sets `/AFRelationship` on an embedded file (`HPDF_EmbeddedFile_SetAFRelationship`).
+pub fn embedded_file_set_af_relationship(
+    mut ef: EmbeddedFile,
+    rel: AFRelationship
+) fails { Error } {
+    ef.set_af_relationship(rel)?
+}
+
+/// Sets `/Params /Size` on an embedded file stream (`HPDF_EmbeddedFile_SetSize`).
+pub fn embedded_file_set_size(mut ef: EmbeddedFile, size: u64) fails { Error } {
+    ef.set_size(size)?
+}
+
+/// Sets `/Params /CreationDate` on an embedded file (`HPDF_EmbeddedFile_SetCreationDate`).
+pub fn embedded_file_set_creation_date(
+    mut ef: EmbeddedFile,
+    creation_date: Date
+) fails { Error } {
+    ef.set_creation_date(creation_date)?
+}
+
+/// Sets `/Params /ModDate` on an embedded file (`HPDF_EmbeddedFile_SetLastModificationDate`).
+pub fn embedded_file_set_last_modification_date(
+    mut ef: EmbeddedFile,
+    last_modification_date: Date
+) fails { Error } {
+    ef.set_last_modification_date(last_modification_date)?
+}
+
+// --- Annotations ---
+
+/// Creates a Text annotation on `page_idx` (`HPDF_Page_CreateTextAnnot`).
+pub fn page_create_text_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_text_annot(page_idx, rect, text, encoder)?
+}
+
+/// Byte-slice variant of `page_create_text_annot`.
+pub fn page_create_text_annot_bytes(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: [u8],
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_text_annot_bytes(page_idx, rect, text, encoder)?
+}
+
+/// Creates a FreeText annotation on `page_idx` (`HPDF_Page_CreateFreeTextAnnot`).
+pub fn page_create_free_text_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_free_text_annot(page_idx, rect, text, encoder)?
+}
+
+/// Creates a Line annotation on `page_idx` (`HPDF_Page_CreateLineAnnot`).
+pub fn page_create_line_annot(
+    mut doc: Document,
+    page_idx: u64,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_line_annot(page_idx, text, encoder)?
+}
+
+/// Creates a Widget annotation on `page_idx` (`HPDF_Page_CreateWidgetAnnot`).
+pub fn page_create_widget_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect
+) -> u64 fails { Error } {
+    doc.page_create_widget_annot(page_idx, rect)?
+}
+
+/// Creates a Widget annotation visible only in print (`HPDF_Page_CreateWidgetAnnot_WhiteOnlyWhilePrint`).
+pub fn page_create_widget_annot_white_only_while_print(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect
+) -> u64 fails { Error } {
+    doc.page_create_widget_annot_white_only_while_print(page_idx, rect)?
+}
+
+/// Creates a Link annotation on `page_idx` (`HPDF_Page_CreateLinkAnnot`).
+pub fn page_create_link_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    dst_idx: Option<u64>
+) -> u64 fails { Error } {
+    doc.page_create_link_annot(page_idx, rect, dst_idx)?
+}
+
+/// Creates a URI Link annotation on `page_idx` (`HPDF_Page_CreateURILinkAnnot`).
+pub fn page_create_uri_link_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    uri: str
+) -> u64 fails { Error } {
+    doc.page_create_uri_link_annot(page_idx, rect, uri)?
+}
+
+/// Creates a text markup annotation (`HPDF_Page_CreateTextMarkupAnnot`).
+pub fn page_create_text_markup_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>,
+    subtype: AnnotType
+) -> u64 fails { Error } {
+    doc.page_create_text_markup_annot(page_idx, rect, text, encoder, subtype)?
+}
+
+/// Creates a Highlight annotation (`HPDF_Page_CreateHighlightAnnot`).
+pub fn page_create_highlight_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_highlight_annot(page_idx, rect, text, encoder)?
+}
+
+/// Creates an Underline annotation (`HPDF_Page_CreateUnderlineAnnot`).
+pub fn page_create_underline_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_underline_annot(page_idx, rect, text, encoder)?
+}
+
+/// Creates a Squiggly annotation (`HPDF_Page_CreateSquigglyAnnot`).
+pub fn page_create_squiggly_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_squiggly_annot(page_idx, rect, text, encoder)?
+}
+
+/// Creates a StrikeOut annotation (`HPDF_Page_CreateStrikeOutAnnot`).
+pub fn page_create_strike_out_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_strike_out_annot(page_idx, rect, text, encoder)?
+}
+
+/// Creates a Popup annotation referencing `parent_annot_idx` (`HPDF_Page_CreatePopupAnnot`).
+pub fn page_create_popup_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    parent_annot_idx: u64
+) -> u64 fails { Error } {
+    doc.page_create_popup_annot(page_idx, rect, parent_annot_idx)?
+}
+
+/// Creates a Stamp annotation (`HPDF_Page_CreateStampAnnot`).
+pub fn page_create_stamp_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    name: StampAnnotName,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_stamp_annot(page_idx, rect, name, text, encoder)?
+}
+
+/// Creates a Projection annotation (`HPDF_Page_CreateProjectionAnnot`).
+pub fn page_create_projection_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_projection_annot(page_idx, rect, text, encoder)?
+}
+
+/// Creates a Square annotation (`HPDF_Page_CreateSquareAnnot`).
+pub fn page_create_square_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_square_annot(page_idx, rect, text, encoder)?
+}
+
+/// Creates a Circle annotation (`HPDF_Page_CreateCircleAnnot`).
+pub fn page_create_circle_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    encoder: Option<Encoder>
+) -> u64 fails { Error } {
+    doc.page_create_circle_annot(page_idx, rect, text, encoder)?
+}
+
+/// Creates a 3D annotation (`HPDF_Page_Create3DAnnot`).
+pub fn page_create_3d_annot(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    opts: Annot3DOptions,
+    u3d_idx: u64,
+    ap_img_idx: Option<u64>
+) -> u64 fails { Error } {
+    doc.page_create_3d_annot(page_idx, rect, opts, u3d_idx, ap_img_idx)?
+}
+
+/// Binds a JavaScript action to `doc.annotations[annot_idx]` (`HPDF_LinkAnnot_SetJavaScript`).
+pub fn doc_link_annot_set_javascript(
+    mut doc: Document,
+    annot_idx: u64,
+    js_idx: u64
+) fails { Error } {
+    doc.link_annot_set_javascript(annot_idx, js_idx)?
+}
+
+/// Binds a popup annotation to `doc.annotations[annot_idx]` (`HPDF_MarkupAnnot_SetPopup`).
+pub fn doc_markup_annot_set_popup(
+    mut doc: Document,
+    annot_idx: u64,
+    popup_idx: u64
+) fails { Error } {
+    doc.markup_annot_set_popup(annot_idx, popup_idx)?
+}
+
+/// Binds a 3D view reference to `doc.annotations[annot_idx]` (`HPDF_Annot_Set3DView`).
+pub fn doc_annot_set_3d_view(
+    mut doc: Document,
+    annot_idx: u64,
+    annot3d_idx: u64,
+    view_idx: u64
+) fails { Error } {
+    doc.annot_set_3d_view(annot_idx, annot3d_idx, view_idx)?
+}
+
+/// Binds an `ExData` entry to a projection annotation (`HPDF_ProjectionAnnot_SetExData`).
+pub fn doc_projection_annot_set_ex_data(
+    mut doc: Document,
+    annot_idx: u64,
+    exdata_idx: u64
+) fails { Error } {
+    doc.projection_annot_set_ex_data(annot_idx, exdata_idx)?
+}
+
+/// Validates an `Annotation` handle (`HPDF_Annotation_Validate`).
+pub fn annot_validate(annot: Annotation) -> bool {
+    annot.validate()
+}
+
+/// Sets `/F` flags on an `Annotation` (`HPDF_Annotation_SetFlags`).
+pub fn annot_set_flags(mut annot: Annotation, flags: u32) fails { Error } {
+    annot.set_flags(flags)?
+}
+
+/// Sets `/BS` border style on an `Annotation` (`HPDF_Annotation_SetBorderStyle`).
+pub fn annot_set_border_style(
+    mut annot: Annotation,
+    subtype: BSSubtype,
+    width: f32,
+    dash_on: u16,
+    dash_off: u16,
+    dash_phase: u16
+) fails { Error } {
+    annot.set_border_style(subtype, width, dash_on, dash_off, dash_phase)?
+}
+
+/// Sets `/Border` on a Link annotation (`HPDF_LinkAnnot_SetBorderStyle`).
+pub fn link_annot_set_border_style(
+    mut annot: Annotation,
+    width: f32,
+    dash_on: u16,
+    dash_off: u16
+) fails { Error } {
+    annot.link_set_border_style(width, dash_on, dash_off)?
+}
+
+/// Sets `/H` highlight mode on a Link annotation (`HPDF_LinkAnnot_SetHighlightMode`).
+pub fn link_annot_set_highlight_mode(
+    mut annot: Annotation,
+    mode: AnnotHighlightMode
+) fails { Error } {
+    annot.link_set_highlight_mode(mode)?
+}
+
+/// Sets icon on a Text annotation (`HPDF_TextAnnot_SetIcon`).
+pub fn text_annot_set_icon(mut annot: Annotation, icon: AnnotIcon) fails { Error } {
+    annot.text_set_icon(icon)?
+}
+
+/// Sets opened state on a Text annotation (`HPDF_TextAnnot_SetOpened`).
+pub fn text_annot_set_opened(mut annot: Annotation, opened: bool) fails { Error } {
+    annot.text_set_opened(opened)?
+}
+
+/// Sets opened state on a Popup annotation (`HPDF_PopupAnnot_SetOpened`).
+pub fn popup_annot_set_opened(mut annot: Annotation, opened: bool) fails { Error } {
+    annot.popup_set_opened(opened)?
+}
+
+/// Sets RGB color `/C` on an annotation (`HPDF_Annot_SetRGBColor`).
+pub fn annot_set_rgb_color(mut annot: Annotation, color: RgbColor) fails { Error } {
+    annot.set_rgb_color(color)?
+}
+
+/// Sets CMYK color `/C` on an annotation (`HPDF_Annot_SetCMYKColor`).
+pub fn annot_set_cmyk_color(mut annot: Annotation, color: CmykColor) fails { Error } {
+    annot.set_cmyk_color(color)?
+}
+
+/// Sets Gray color `/C` on an annotation (`HPDF_Annot_SetGrayColor`).
+pub fn annot_set_gray_color(mut annot: Annotation, color: f32) fails { Error } {
+    annot.set_gray_color(color)?
+}
+
+/// Sets transparent `/C []` on an annotation (`HPDF_Annot_SetNoColor`).
+pub fn annot_set_no_color(mut annot: Annotation) fails { Error } {
+    annot.set_no_color()?
+}
+
+/// Sets markup annotation `/T` title (`HPDF_MarkupAnnot_SetTitle`).
+pub fn markup_annot_set_title(mut annot: Annotation, name: str) fails { Error } {
+    annot.markup_set_title(name)?
+}
+
+/// Sets markup annotation `/Subj` subject (`HPDF_MarkupAnnot_SetSubject`).
+pub fn markup_annot_set_subject(mut annot: Annotation, name: str) fails { Error } {
+    annot.markup_set_subject(name)?
+}
+
+/// Sets markup annotation `/CreationDate` (`HPDF_MarkupAnnot_SetCreationDate`).
+pub fn markup_annot_set_creation_date(mut annot: Annotation, value: Date) fails { Error } {
+    annot.markup_set_creation_date(value)?
+}
+
+/// Sets markup annotation `/CA` transparency (`HPDF_MarkupAnnot_SetTransparency`).
+pub fn markup_annot_set_transparency(mut annot: Annotation, value: f32) fails { Error } {
+    annot.markup_set_transparency(value)?
+}
+
+/// Sets markup annotation `/IT` intent (`HPDF_MarkupAnnot_SetIntent`).
+pub fn markup_annot_set_intent(mut annot: Annotation, intent: AnnotIntent) fails { Error } {
+    annot.markup_set_intent(intent)?
+}
+
+/// Sets markup annotation `/RD` rect diff (`HPDF_MarkupAnnot_SetRectDiff`).
+pub fn markup_annot_set_rect_diff(mut annot: Annotation, rect: Rect) fails { Error } {
+    annot.markup_set_rect_diff(rect)?
+}
+
+/// Sets markup annotation `/BE` cloud border effect (`HPDF_MarkupAnnot_SetCloudEffect`).
+pub fn markup_annot_set_cloud_effect(
+    mut annot: Annotation,
+    cloud_intensity: i32
+) fails { Error } {
+    annot.markup_set_cloud_effect(cloud_intensity)?
+}
+
+/// Sets markup annotation `/IC` interior RGB color (`HPDF_MarkupAnnot_SetInteriorRGBColor`).
+pub fn markup_annot_set_interior_rgb_color(
+    mut annot: Annotation,
+    color: RgbColor
+) fails { Error } {
+    annot.markup_set_interior_rgb_color(color)?
+}
+
+/// Sets markup annotation `/IC` interior CMYK color (`HPDF_MarkupAnnot_SetInteriorCMYKColor`).
+pub fn markup_annot_set_interior_cmyk_color(
+    mut annot: Annotation,
+    color: CmykColor
+) fails { Error } {
+    annot.markup_set_interior_cmyk_color(color)?
+}
+
+/// Sets markup annotation `/IC` interior Gray color (`HPDF_MarkupAnnot_SetInteriorGrayColor`).
+pub fn markup_annot_set_interior_gray_color(mut annot: Annotation, color: f32) fails { Error } {
+    annot.markup_set_interior_gray_color(color)?
+}
+
+/// Sets markup annotation `/IC` interior transparent (`HPDF_MarkupAnnot_SetInteriorTransparent`).
+pub fn markup_annot_set_interior_transparent(mut annot: Annotation) fails { Error } {
+    annot.markup_set_interior_transparent()?
+}
+
+/// Sets `/QuadPoints` on a text markup annotation (`HPDF_TextMarkupAnnot_SetQuadPoints`).
+pub fn text_markup_annot_set_quad_points(
+    mut annot: Annotation,
+    lb: Point,
+    rb: Point,
+    lt: Point,
+    rt: Point
+) fails { Error } {
+    annot.text_markup_set_quad_points(lb, rb, lt, rt)?
+}
+
+/// Sets `/LE` line ending styles on a FreeText annotation (`HPDF_FreeTextAnnot_SetLineEndingStyle`).
+pub fn free_text_annot_set_line_ending_style(
+    mut annot: Annotation,
+    start_style: LineAnnotEndingStyle,
+    end_style: LineAnnotEndingStyle
+) fails { Error } {
+    annot.free_text_set_line_ending_style(start_style, end_style)?
+}
+
+/// Sets `/DS` default style string on a FreeText annotation (`HPDF_FreeTextAnnot_SetDefaultStyle`).
+pub fn free_text_annot_set_default_style(mut annot: Annotation, style: str) fails { Error } {
+    annot.free_text_set_default_style(style)?
+}
+
+/// Sets a 3-point callout line `/CL` on a FreeText annotation (`HPDF_FreeTextAnnot_Set3PointCalloutLine`).
+pub fn free_text_annot_set_3point_callout_line(
+    mut annot: Annotation,
+    start_pt: Point,
+    knee_pt: Point,
+    end_pt: Point
+) fails { Error } {
+    annot.free_text_set_3point_callout_line(start_pt, knee_pt, end_pt)?
+}
+
+/// Sets a 2-point callout line `/CL` on a FreeText annotation (`HPDF_FreeTextAnnot_Set2PointCalloutLine`).
+pub fn free_text_annot_set_2point_callout_line(
+    mut annot: Annotation,
+    start_pt: Point,
+    end_pt: Point
+) fails { Error } {
+    annot.free_text_set_2point_callout_line(start_pt, end_pt)?
+}
+
+/// Sets `/L` endpoints and `/LE` styles on a Line annotation (`HPDF_LineAnnot_SetPosition`).
+pub fn line_annot_set_position(
+    mut annot: Annotation,
+    start_pt: Point,
+    start_style: LineAnnotEndingStyle,
+    end_pt: Point,
+    end_style: LineAnnotEndingStyle
+) fails { Error } {
+    annot.line_set_position(start_pt, start_style, end_pt, end_style)?
+}
+
+/// Sets leader line lengths on a Line annotation (`HPDF_LineAnnot_SetLeader`).
+pub fn line_annot_set_leader(
+    mut annot: Annotation,
+    leader_len: i32,
+    leader_ext_len: i32,
+    leader_offset_len: i32
+) fails { Error } {
+    annot.line_set_leader(leader_len, leader_ext_len, leader_offset_len)?
+}
+
+/// Sets caption options on a Line annotation (`HPDF_LineAnnot_SetCaption`).
+pub fn line_annot_set_caption(
+    mut annot: Annotation,
+    show_caption: bool,
+    position: LineAnnotCapPosition,
+    horz_offset: i32,
+    vert_offset: i32
+) fails { Error } {
+    annot.line_set_caption(show_caption, position, horz_offset, vert_offset)?
+}
+
+// --- Shading ---
+
+/// Creates a Type-4 Free-Form Triangle Mesh shading (`HPDF_Shading_New`).
+pub fn shading_new(
+    mut doc: Document,
+    shading_type: ShadingType,
+    color_space: ColorSpace,
+    x_min: f32,
+    x_max: f32,
+    y_min: f32,
+    y_max: f32
+) -> u64 fails { Error } {
+    doc.shading_new(shading_type, color_space, x_min, x_max, y_min, y_max)?
+}
+
+/// Appends an RGB vertex to `shading` (`HPDF_Shading_AddVertexRGB`).
+pub fn shading_add_vertex_rgb(
+    mut shading: Shading,
+    edge_flag: ShadingEdgeFlag,
+    x: f32,
+    y: f32,
+    r: u8,
+    g: u8,
+    b: u8
+) fails { Error } {
+    shading.add_vertex_rgb(edge_flag, x, y, r, g, b)?
+}
+
+/// Paints `shading` onto `page` (`HPDF_Page_SetShading`).
+pub fn page_set_shading(mut page: Page, shading: Shading) fails { Error } {
+    page.set_shading(shading)?
+}
+
+/// Paints `doc.shadings[shading_idx]` onto `doc.pages_tree.pages[page_idx]` (`HPDF_Page_SetShading`).
+pub fn doc_page_set_shading(
+    mut doc: Document,
+    page_idx: u64,
+    shading_idx: u64
+) fails { Error } {
+    doc.page_set_shading(page_idx, shading_idx)?
+}
+
+// --- ExData & U3D / 3D Views / 3D Measures / JavaScript ---
+
+/// Creates an `ExData` dictionary (`HPDF_Page_Create3DAnnotExData`).
+pub fn page_create_3d_annot_ex_data(mut doc: Document, page_idx: u64) -> u64 fails { Error } {
+    doc.page_create_3d_annot_ex_data(page_idx)?
+}
+
+/// Binds `doc.measures_3d[measure_idx]` to `doc.exdatas[exdata_idx]` (`HPDF_3DAnnotExData_Set3DMeasurement`).
+pub fn doc_exdata_set_3d_measurement(
+    mut doc: Document,
+    exdata_idx: u64,
+    measure_idx: u64
+) fails { Error } {
+    doc.exdata_set_3d_measurement(exdata_idx, measure_idx)?
+}
+
+/// Creates a JavaScript object on `doc` (`HPDF_CreateJavaScript`).
+pub fn create_javascript(mut doc: Document, code: str) -> u64 fails { Error } {
+    doc.create_javascript(code)?
+}
+
+/// Loads a JavaScript source file onto `doc` (`HPDF_LoadJSFromFile`).
+pub fn load_js_from_file(
+    mut doc: Document,
+    filename: str
+) -> u64 needs { std.sys.Fs } fails { Error } {
+    doc.load_js_from_file(filename)?
+}
+
+/// Loads a U3D/PRC model from memory (`HPDF_LoadU3DFromMem`).
+pub fn load_u3d_from_mem(mut doc: Document, data: [u8]) -> u64 fails { Error } {
+    doc.load_u3d_from_mem(data)?
+}
+
+/// Loads a U3D/PRC model from file (`HPDF_LoadU3DFromFile`).
+pub fn load_u3d_from_file(
+    mut doc: Document,
+    filename: str
+) -> u64 needs { std.sys.Fs } fails { Error } {
+    doc.load_u3d_from_file(filename)?
+}
+
+/// Creates an indirect `View3D` on `doc` (`HPDF_Create3DView`).
+pub fn create_3d_view(mut doc: Document, name: str) -> u64 fails { Error } {
+    doc.create_3d_view(name)?
+}
+
+/// Creates a direct standalone `View3D` (`HPDF_Create3DView` without registration).
+pub fn create_direct_3d_view(name: str) -> View3D fails { Error } {
+    View3D.create(name)?
+}
+
+/// Creates and attaches a `View3D` on `doc.u3ds[u3d_idx]` (`HPDF_Page_Create3DView`).
+pub fn page_create_3d_view(
+    mut doc: Document,
+    page_idx: u64,
+    u3d_idx: u64,
+    annot3d_idx: u64,
+    name: str
+) -> u64 fails { Error } {
+    doc.page_create_3d_view(page_idx, u3d_idx, annot3d_idx, name)?
+}
+
+/// Appends `doc.views_3d[view_idx]` to `doc.u3ds[u3d_idx]` (`HPDF_U3D_Add3DView`).
+pub fn doc_u3d_add_3d_view(
+    mut doc: Document,
+    u3d_idx: u64,
+    view_idx: u64
+) fails { Error } {
+    doc.u3d_add_3d_view(u3d_idx, view_idx)?
+}
+
+/// Binds an `/OnInstantiate` JavaScript reference to `doc.u3ds[u3d_idx]` (`HPDF_U3D_AddOnInstanciate`).
+pub fn doc_u3d_add_on_instanciate(
+    mut doc: Document,
+    u3d_idx: u64,
+    js_idx: u64
+) fails { Error } {
+    doc.u3d_add_on_instanciate(u3d_idx, js_idx)?
+}
+
+/// Sets default 3D view name `/DV` on `u` (`HPDF_U3D_SetDefault3DView`).
+pub fn u3d_set_default_3d_view(mut u: U3D, name: str) fails { Error } {
+    u.set_default_3d_view(name)?
+}
+
+/// Creates a `Node3D` for `view` (`HPDF_3DView_CreateNode`).
+pub fn view_3d_create_node(view: View3D, name: str) -> Node3D fails { Error } {
+    view.create_node(name)?
+}
+
+/// Adds `node` to `view` (`HPDF_3DView_AddNode`).
+pub fn view_3d_add_node(mut view: View3D, node: Node3D) fails { Error } {
+    view.add_node(node)?
+}
+
+/// Sets opacity on `node` (`HPDF_3DViewNode_SetOpacity`).
+pub fn view_3d_node_set_opacity(mut node: Node3D, opacity: f32) fails { Error } {
+    node.set_opacity(opacity)?
+}
+
+/// Sets visibility on `node` (`HPDF_3DViewNode_SetVisibility`).
+pub fn view_3d_node_set_visibility(mut node: Node3D, visible: bool) fails { Error } {
+    node.set_visibility(visible)?
+}
+
+/// Sets 3D transform matrix on `node` (`HPDF_3DViewNode_SetMatrix`).
+pub fn view_3d_node_set_matrix(mut node: Node3D, mat: Matrix3D) fails { Error } {
+    node.set_matrix(mat)?
+}
+
+/// Sets lighting scheme on `view` (`HPDF_3DView_SetLighting`).
+pub fn view_3d_set_lighting(mut view: View3D, scheme: str) fails { Error } {
+    view.set_lighting(scheme)?
+}
+
+/// Sets background color on `view` (`HPDF_3DView_SetBackgroundColor`).
+pub fn view_3d_set_background_color(
+    mut view: View3D,
+    r: f32,
+    g: f32,
+    b: f32
+) fails { Error } {
+    view.set_background_color(r, g, b)?
+}
+
+/// Sets perspective projection on `view` (`HPDF_3DView_SetPerspectiveProjection`).
+pub fn view_3d_set_perspective_projection(mut view: View3D, fov: f32) fails { Error } {
+    view.set_perspective_projection(fov)?
+}
+
+/// Sets orthogonal projection on `view` (`HPDF_3DView_SetOrthogonalProjection`).
+pub fn view_3d_set_orthogonal_projection(mut view: View3D, mag: f32) fails { Error } {
+    view.set_orthogonal_projection(mag)?
+}
+
+/// Sets camera transform on `view` (`HPDF_3DView_SetCamera`).
+pub fn view_3d_set_camera(
+    mut view: View3D,
+    coox: f32,
+    cooy: f32,
+    cooz: f32,
+    c2cx: f32,
+    c2cy: f32,
+    c2cz: f32,
+    roo: f32,
+    roll: f32
+) fails { Error } {
+    view.set_camera(coox, cooy, cooz, c2cx, c2cy, c2cz, roo, roll)?
+}
+
+/// Sets camera transform by matrix on `view` (`HPDF_3DView_SetCameraByMatrix`).
+pub fn view_3d_set_camera_by_matrix(
+    mut view: View3D,
+    mat: Matrix3D,
+    co: f32
+) fails { Error } {
+    view.set_camera_by_matrix(mat, co)?
+}
+
+/// Enables cross-section on `view` (`HPDF_3DView_SetCrossSectionOn`).
+pub fn view_3d_set_cross_section_on(
+    mut view: View3D,
+    center: Point3D,
+    roll: f32,
+    pitch: f32,
+    opacity: f32,
+    show_intersection: bool
+) fails { Error } {
+    view.set_cross_section_on(center, roll, pitch, opacity, show_intersection)?
+}
+
+/// Disables cross-section on `view` (`HPDF_3DView_SetCrossSectionOff`).
+pub fn view_3d_set_cross_section_off(mut view: View3D) fails { Error } {
+    view.set_cross_section_off()?
+}
+
+/// Creates a 3DC 3D measurement (`HPDF_Page_Create3DC3DMeasure`).
+pub fn page_create_3dc_3d_measure(
+    mut doc: Document,
+    page_idx: u64,
+    first_anchor: Point3D,
+    text_anchor: Point3D
+) -> u64 fails { Error } {
+    doc.page_create_3dc_3d_measure(page_idx, first_anchor, text_anchor)?
+}
+
+/// Creates a PD3 3D measurement (`HPDF_Page_CreatePD33DMeasure`).
+pub fn page_create_pd3_3d_measure(
+    mut doc: Document,
+    page_idx: u64,
+    annotation_plane_normal: Point3D,
+    first_anchor_point: Point3D,
+    second_anchor_point: Point3D,
+    leader_lines_direction: Point3D,
+    measurement_value_point: Point3D,
+    text_y_direction: Point3D,
+    value: f32,
+    units_string: str
+) -> u64 fails { Error } {
+    doc.page_create_pd3_3d_measure(
+        page_idx,
+        annotation_plane_normal,
+        first_anchor_point,
+        second_anchor_point,
+        leader_lines_direction,
+        measurement_value_point,
+        text_y_direction,
+        value,
+        units_string,
+    )?
+}
+
+/// Appends `doc.measures_3d[measure_idx]` to `doc.views_3d[view_idx]` (`HPDF_3DView_Add3DC3DMeasure`).
+pub fn doc_view_3d_add_3dc_3d_measure(
+    mut doc: Document,
+    view_idx: u64,
+    measure_idx: u64
+) fails { Error } {
+    doc.view_3d_add_3dc_3d_measure(view_idx, measure_idx)?
+}
+
+/// Sets projection annotation `/S` on `doc.measures_3d[measure_idx]` (`HPDF_3DC3DMeasure_SetProjectionAnotation`).
+pub fn doc_measure_3dc_set_projection_annotation(
+    mut doc: Document,
+    measure_idx: u64,
+    annot_idx: u64
+) fails { Error } {
+    doc.measure_3dc_set_projection_annotation(measure_idx, annot_idx)?
+}
+
+/// Sets RGB color on `Measure3D` (`HPDF_3DMeasure_SetColor`).
+pub fn measure_3d_set_color(mut m: Measure3D, color: RgbColor) fails { Error } {
+    m.set_color(color)?
+}
+
+/// Sets text size on `Measure3D` (`HPDF_3DMeasure_SetTextSize`).
+pub fn measure_3d_set_text_size(mut m: Measure3D, text_size: f32) fails { Error } {
+    m.set_text_size(text_size)?
+}
+
+/// Sets name on `Measure3D` (`HPDF_3DMeasure_SetName`).
+pub fn measure_3d_set_name(mut m: Measure3D, name: str) fails { Error } {
+    m.set_name(name)?
+}
+
+/// Sets text box size on `Measure3D` (`HPDF_3DC3DMeasure_SetTextBoxSize`).
+pub fn measure_3dc_set_text_box_size(mut m: Measure3D, x: i32, y: i32) fails { Error } {
+    m.set_text_box_size(x, y)?
+}
+
+/// Sets text on `Measure3D` (`HPDF_3DC3DMeasure_SetText`).
+pub fn measure_3dc_set_text(
+    mut m: Measure3D,
+    text: str,
+    encoder: Option<Encoder>
+) fails { Error } {
+    m.set_text(text, encoder)?
+}
+
+// --- F5 Unit & Milestone 5 Integration Tests ---
+
+test "public API F5 features coverage" {
+    let doc = Document.new()?
+    let font = doc.get_font("Helvetica", .None)?
+    let p0 = doc.add_page()?
+    let p1 = doc.add_page()?
+    doc.pages_tree.pages[p0].set_font_and_size(font, 12.0)?
+    doc.pages_tree.pages[p0].begin_text()?
+    doc.pages_tree.pages[p0].text_out(72.0, 720.0, "F5 Public API Smoke")?
+    doc.pages_tree.pages[p0].end_text()?
+
+    // Page labels
+    add_page_label_styled(mut doc, 0, .LowerRoman, 1, .Some("pre-"))?
+    add_page_label_styled(mut doc, 1, .Decimal, 1, .None)?
+
+    // Destinations & OpenAction
+    let dst0 = page_create_destination(mut doc, p0)?
+    assert destination_validate(doc.destinations[dst0])
+    destination_set_xyz(mut doc.destinations[dst0], 0.0, 792.0, 1.0)?
+    let dst1 = page_create_destination(mut doc, p1)?
+    destination_set_fit_h(mut doc.destinations[dst1], 750.0)?
+    set_open_action_dest(mut doc, .Some(dst0))?
+
+    // Outlines
+    let root_bm = create_outline(mut doc, .None, "Chapters", .None)?
+    let child_bm = create_outline(mut doc, .Some(root_bm), "Chapter 2", .None)?
+    outline_set_destination(mut doc, child_bm, .Some(dst1))?
+    outline_set_opened(mut doc, root_bm, true)?
+    assert outline_validate(doc.outlines.items[root_bm])
+    assert outline_get_opened(doc.outlines.items[root_bm])
+    assert outline_get_first(doc.outlines.items[root_bm]) == .Some(child_bm)
+    assert outline_get_last(doc.outlines.items[root_bm]) == .Some(child_bm)
+    assert outline_get_parent(doc.outlines.items[child_bm]) == .Some(root_bm)
+
+    // Annotations
+    let t_annot = page_create_text_annot(
+        mut doc, p0, Rect.new(50.0, 600.0, 80.0, 630.0), "Sticky Note", .None
+    )?
+    assert annot_validate(doc.annotations[t_annot])
+    text_annot_set_icon(mut doc.annotations[t_annot], .Comment)?
+    text_annot_set_opened(mut doc.annotations[t_annot], true)?
+    annot_set_rgb_color(mut doc.annotations[t_annot], RgbColor.new(1.0, 0.85, 0.0))?
+
+    let popup = page_create_popup_annot(
+        mut doc, p0, Rect.new(90.0, 600.0, 200.0, 680.0), t_annot
+    )?
+    popup_annot_set_opened(mut doc.annotations[popup], false)?
+    doc_markup_annot_set_popup(mut doc, t_annot, popup)?
+
+    let link_a = page_create_link_annot(
+        mut doc, p0, Rect.new(70.0, 560.0, 190.0, 580.0), .Some(dst1)
+    )?
+    link_annot_set_border_style(mut doc.annotations[link_a], 1.5, 3, 2)?
+    link_annot_set_highlight_mode(mut doc.annotations[link_a], .InvertBorder)?
+    let js_idx = create_javascript(mut doc, "app.alert('F5');")?
+    doc_link_annot_set_javascript(mut doc, link_a, js_idx)?
+
+    let uri_a = page_create_uri_link_annot(
+        mut doc, p0, Rect.new(70.0, 530.0, 210.0, 550.0), "https://libharu.org"
+    )?
+    assert annot_validate(doc.annotations[uri_a])
+
+    let hl = page_create_highlight_annot(
+        mut doc, p0, Rect.new(70.0, 500.0, 200.0, 515.0), "Highlighted", .None
+    )?
+    text_markup_annot_set_quad_points(
+        mut doc.annotations[hl],
+        Point.new(70.0, 500.0),
+        Point.new(200.0, 500.0),
+        Point.new(70.0, 515.0),
+        Point.new(200.0, 515.0),
+    )?
+    let _ul = page_create_underline_annot(
+        mut doc, p0, Rect.new(70.0, 480.0, 180.0, 495.0), "Underlined", .None
+    )?
+    let _sq_t = page_create_squiggly_annot(
+        mut doc, p0, Rect.new(70.0, 460.0, 180.0, 475.0), "Squiggly", .None
+    )?
+    let _so = page_create_strike_out_annot(
+        mut doc, p0, Rect.new(70.0, 440.0, 180.0, 455.0), "StrikeOut", .None
+    )?
+
+    let ft = page_create_free_text_annot(
+        mut doc, p0, Rect.new(220.0, 550.0, 380.0, 610.0), "Callout text", .None
+    )?
+    free_text_annot_set_default_style(mut doc.annotations[ft], "font: Helvetica 10pt")?
+    free_text_annot_set_line_ending_style(mut doc.annotations[ft], .None, .OpenArrow)?
+    free_text_annot_set_3point_callout_line(
+        mut doc.annotations[ft],
+        Point.new(220.0, 580.0),
+        Point.new(200.0, 580.0),
+        Point.new(190.0, 570.0),
+    )?
+
+    let ln = page_create_line_annot(mut doc, p0, "Measure Line", .None)?
+    line_annot_set_position(
+        mut doc.annotations[ln],
+        Point.new(70.0, 400.0),
+        .Circle,
+        Point.new(270.0, 400.0),
+        .ClosedArrow,
+    )?
+    line_annot_set_leader(mut doc.annotations[ln], 12, 4, 2)?
+    line_annot_set_caption(mut doc.annotations[ln], true, .Top, 0, 2)?
+
+    let stamp = page_create_stamp_annot(
+        mut doc, p0, Rect.new(300.0, 680.0, 420.0, 720.0), .Approved, "Approved", .None
+    )?
+    markup_annot_set_title(mut doc.annotations[stamp], "Reviewer")?
+    markup_annot_set_subject(mut doc.annotations[stamp], "Signoff")?
+    markup_annot_set_transparency(mut doc.annotations[stamp], 0.85)?
+
+    let sq = page_create_square_annot(
+        mut doc, p0, Rect.new(300.0, 450.0, 400.0, 510.0), "Cloud Box", .None
+    )?
+    markup_annot_set_cloud_effect(mut doc.annotations[sq], 1)?
+    markup_annot_set_interior_rgb_color(mut doc.annotations[sq], RgbColor.new(0.9, 0.95, 1.0))?
+
+    let _cir = page_create_circle_annot(
+        mut doc, p0, Rect.new(410.0, 450.0, 470.0, 510.0), "Circle", .None
+    )?
+    annot_set_gray_color(mut doc.annotations[_cir], 0.5)?
+    free_text_annot_set_2point_callout_line(
+        mut doc.annotations[ft], Point.new(220.0, 580.0), Point.new(190.0, 570.0)
+    )?
+    let _w = page_create_widget_annot_white_only_while_print(
+        mut doc, p0, Rect.new(50.0, 50.0, 120.0, 70.0)
+    )?
+    annot_set_cmyk_color(mut doc.annotations[_w], CmykColor.new(0.0, 0.2, 0.4, 0.1))?
+    annot_set_no_color(mut doc.annotations[sq])?
+    annot_set_flags(mut doc.annotations[sq], annot_flgs_bit(.Print))?
+    annot_set_border_style(mut doc.annotations[sq], .Dashed, 1.0, 3, 2, 1)?
+
+    // Shading
+    let sh_idx = shading_new(mut doc, .FreeFormTriangleMesh, .DeviceRgb, 70.0, 220.0, 240.0, 360.0)?
+    shading_add_vertex_rgb(mut doc.shadings[sh_idx], .NoConnection, 70.0, 240.0, 255, 0, 0)?
+    shading_add_vertex_rgb(mut doc.shadings[sh_idx], .NoConnection, 220.0, 240.0, 0, 255, 0)?
+    shading_add_vertex_rgb(mut doc.shadings[sh_idx], .NoConnection, 145.0, 360.0, 0, 0, 255)?
+    doc_page_set_shading(mut doc, p0, sh_idx)?
+
+    // Attachment
+    let ef_idx = attach_file_from_mem(
+        mut doc, "notes.txt", std.bytes.of_str("Attached payload bytes").view_of()
+    )?
+    assert embedded_file_validate(doc.embedded_files[ef_idx])
+    embedded_file_set_description(mut doc.embedded_files[ef_idx], "Embedded note")?
+    embedded_file_set_subtype(mut doc.embedded_files[ef_idx], "text/plain")?
+    embedded_file_set_af_relationship(mut doc.embedded_files[ef_idx], .Data)?
+
+    let bytes = doc.get_contents()?
+    let v = bytes.view_of()
+    let n = v.len()
+    assert std.bytes.find(v, 0, n, std.bytes.of_str("/Outlines").view_of()) < n
+    assert std.bytes.find(v, 0, n, std.bytes.of_str("/PageLabels").view_of()) < n
+    assert std.bytes.find(v, 0, n, std.bytes.of_str("/OpenAction").view_of()) < n
+    assert std.bytes.find(v, 0, n, std.bytes.of_str("/ShadingType 4").view_of()) < n
+    assert std.bytes.find(v, 0, n, std.bytes.of_str("/EmbeddedFiles").view_of()) < n
+    assert std.bytes.find(v, 0, n, std.bytes.of_str("/AFRelationship /Data").view_of()) < n
+    assert std.bytes.find(v, 0, n, std.bytes.of_str("/S /JavaScript").view_of()) < n
+    assert std.bytes.find(v, 0, n, std.bytes.of_str("/D [3 2 1]").view_of()) < n
+    doc.free_doc()?
+}
+
+test "milestone 5 comprehensive F5 extras and PDF/A external validation" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf_m5_")?
+        defer dir.close_quiet()
+
+        // 1. Rich 2-page PDF/A-3b document with F3 text + F4 image + F5 extras
+        let doc = Document.new()?
+        doc.set_info_attr(.Title, "Milestone 5 Rich PDF/A-3b Document")?
+        doc.set_info_attr(.Author, "bpdf test suite")?
+        doc.set_info_attr(.Subject, "F5 Comprehensive Integration")?
+        doc.set_info_attr(.Creator, "bpdf")?
+        doc.set_info_date_attr(.CreationDate, Date {
+            year: 2026, month: 12, day: 31,
+            hour: 12, minutes: 0, seconds: 0,
+            ind: 0x5A, off_hour: 0, off_minutes: 0,
+        })?
+
+        set_pdfa_conformance(mut doc, .PdfA3b)?
+        add_pdfa_xmp_extension(
+            mut doc,
+            "<rdf:Description xmlns:fx='urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#' rdf:about='' fx:DocumentType='INVOICE'/>",
+        )?
+        let icc_idx = load_icc_profile_from_file(
+            mut doc, "upstream/libharu/demo/pdf_a/device_rgb.icc", 3
+        )?
+        append_output_intents(mut doc, "sRGB", icc_idx)?
+
+        let font = doc.get_font("Helvetica", .None)?
+        // Synthetic 2x2 RGB raw image (F4)
+        let img_pixels: [u8; 12] = [
+            255, 0, 0,
+            0, 255, 0,
+            0, 0, 255,
+            255, 255, 0,
+        ]
+        let img_idx = doc.load_raw_image_from_mem(img_pixels, 2, 2, .DeviceRgb, 8)?
+
+        let p0 = doc.add_page()?
+        let p1 = doc.add_page()?
+        doc.pages_tree.pages[p0].set_size(.A4, .Portrait)?
+        doc.pages_tree.pages[p1].set_size(.A4, .Portrait)?
+
+        // Page 1 content (text + F4 image + F5 shading)
+        doc.pages_tree.pages[p0].set_font_and_size(font, 16.0)?
+        doc.pages_tree.pages[p0].begin_text()?
+        doc.pages_tree.pages[p0].text_out(72.0, 760.0, "Milestone 5 Page One: PDF/A-3b + Shading + Annots")?
+        doc.pages_tree.pages[p0].end_text()?
+        doc.pages_tree.pages[p0].draw_image(doc.images[img_idx], 72.0, 620.0, 64.0, 64.0)?
+
+        let sh_idx = shading_new(mut doc, .FreeFormTriangleMesh, .DeviceRgb, 200.0, 340.0, 580.0, 700.0)?
+        shading_add_vertex_rgb(mut doc.shadings[sh_idx], .NoConnection, 200.0, 580.0, 255, 40, 40)?
+        shading_add_vertex_rgb(mut doc.shadings[sh_idx], .NoConnection, 340.0, 580.0, 40, 220, 40)?
+        shading_add_vertex_rgb(mut doc.shadings[sh_idx], .NoConnection, 270.0, 700.0, 40, 80, 255)?
+        doc_page_set_shading(mut doc, p0, sh_idx)?
+
+        // Page 2 content
+        doc.pages_tree.pages[p1].set_font_and_size(font, 14.0)?
+        doc.pages_tree.pages[p1].begin_text()?
+        doc.pages_tree.pages[p1].text_out(72.0, 760.0, "Milestone 5 Page Two: Destination Target")?
+        doc.pages_tree.pages[p1].end_text()?
+
+        // Page labels, Destinations, Outlines
+        add_page_label_styled(mut doc, 0, .LowerRoman, 1, .Some("cover-"))?
+        add_page_label_styled(mut doc, 1, .Decimal, 1, .None)?
+
+        let d0 = page_create_destination(mut doc, p0)?
+        destination_set_xyz(mut doc.destinations[d0], 0.0, 842.0, 1.0)?
+        let d1 = page_create_destination(mut doc, p1)?
+        destination_set_fit(mut doc.destinations[d1])?
+        set_open_action_dest(mut doc, .Some(d0))?
+
+        let bm_root = create_outline(mut doc, .None, "Document Sections", .None)?
+        let bm_p1 = create_outline(mut doc, .Some(bm_root), "Page 1 Overview", .None)?
+        outline_set_destination(mut doc, bm_p1, .Some(d0))?
+        let bm_p2 = create_outline(mut doc, .Some(bm_root), "Page 2 Target", .None)?
+        outline_set_destination(mut doc, bm_p2, .Some(d1))?
+        outline_set_opened(mut doc, bm_root, true)?
+
+        // Annotations (Link, URI, Text+Popup, Highlight, Stamp, Circle, Line, FreeText, Widget)
+        let _lnk = page_create_link_annot(
+            mut doc, p0, Rect.new(72.0, 520.0, 220.0, 540.0), .Some(d1)
+        )?
+        let _uri = page_create_uri_link_annot(
+            mut doc, p0, Rect.new(72.0, 490.0, 240.0, 510.0), "https://libharu.org"
+        )?
+        let note = page_create_text_annot(
+            mut doc, p0, Rect.new(72.0, 440.0, 96.0, 464.0), "Review note", .None
+        )?
+        text_annot_set_icon(mut doc.annotations[note], .Note)?
+        let pop = page_create_popup_annot(
+            mut doc, p0, Rect.new(110.0, 420.0, 250.0, 470.0), note
+        )?
+        doc_markup_annot_set_popup(mut doc, note, pop)?
+
+        let hl = page_create_highlight_annot(
+            mut doc, p0, Rect.new(72.0, 755.0, 240.0, 775.0), "Highlight", .None
+        )?
+        text_markup_annot_set_quad_points(
+            mut doc.annotations[hl],
+            Point.new(72.0, 755.0),
+            Point.new(240.0, 755.0),
+            Point.new(72.0, 775.0),
+            Point.new(240.0, 775.0),
+        )?
+        let _st = page_create_stamp_annot(
+            mut doc, p0, Rect.new(360.0, 620.0, 480.0, 660.0), .Final, "Final", .None
+        )?
+        let cir = page_create_circle_annot(
+            mut doc, p1, Rect.new(72.0, 620.0, 160.0, 700.0), "Circle Note", .None
+        )?
+        annot_set_rgb_color(mut doc.annotations[cir], RgbColor.new(0.1, 0.3, 0.8))?
+        markup_annot_set_interior_rgb_color(
+            mut doc.annotations[cir], RgbColor.new(0.85, 0.92, 1.0)
+        )?
+        let ln = page_create_line_annot(mut doc, p1, "Dimension Line", .None)?
+        line_annot_set_position(
+            mut doc.annotations[ln],
+            Point.new(200.0, 660.0),
+            .Butt,
+            Point.new(340.0, 660.0),
+            .ClosedArrow,
+        )?
+        line_annot_set_leader(mut doc.annotations[ln], 10, 4, 2)?
+        line_annot_set_caption(mut doc.annotations[ln], true, .Top, 0, 2)?
+
+        let xml_payload = "<?xml version=\"1.0\"?><invoice><id>M5-001</id></invoice>"
+        let ef_idx = attach_file_from_mem(
+            mut doc, "factur-x.xml", std.bytes.of_str(xml_payload).view_of()
+        )?
+        embedded_file_set_subtype(mut doc.embedded_files[ef_idx], "text/xml")?
+        embedded_file_set_af_relationship(mut doc.embedded_files[ef_idx], .Alternative)?
+
+        let pdfa_path = dir.join("milestone5_pdfa3b.pdf")?
+        doc.save_to_file(pdfa_path)?
+        doc.free_doc()?
+
+        let raw = std.sys.Fs.read(pdfa_path)?
+        let v = raw.view_of()
+        let n = v.len()
+        // Structural validation of F5 extras, PDF/A, xref, startxref and EOF
+        assert has_bytes(v, "%PDF-1.7\n")
+        assert has_bytes(v, "/Type /Catalog")
+        assert has_bytes(v, "/OpenAction")
+        assert has_bytes(v, "/Annots [")
+        assert has_bytes(v, "/Subtype /Link")
+        assert has_bytes(v, "/URI (")
+        assert has_bytes(v, "/Subtype /Text")
+        assert has_bytes(v, "/Subtype /Popup")
+        assert has_bytes(v, "/Subtype /Highlight")
+        assert has_bytes(v, "/QuadPoints [")
+        assert has_bytes(v, "/Subtype /Stamp")
+        assert has_bytes(v, "/Subtype /Circle")
+        assert has_bytes(v, "/Subtype /Line")
+        assert has_bytes(v, "/L [")
+        assert has_bytes(v, "/Outlines ")
+        assert has_bytes(v, "/Type /Outlines")
+        assert has_bytes(v, "/First ")
+        assert has_bytes(v, "/Last ")
+        assert has_bytes(v, "/Next ")
+        assert has_bytes(v, "/Prev ")
+        assert has_bytes(v, "/Parent ")
+        assert has_bytes(v, "/Dest ")
+        assert has_bytes(v, "/PageLabels")
+        assert has_bytes(v, "/Nums [")
+        assert has_bytes(v, "/S /r")
+        assert has_bytes(v, "/S /D")
+        assert has_bytes(v, "/P (cover-)")
+        assert has_bytes(v, "/Shading")
+        assert has_bytes(v, "/ShadingType 4")
+        assert has_bytes(v, "/ColorSpace /DeviceRGB")
+        assert has_bytes(v, "/Sh0 sh")
+        assert has_bytes(v, "/Names ")
+        assert has_bytes(v, "/EmbeddedFiles")
+        assert has_bytes(v, "/EF <<")
+        assert has_bytes(v, "/Type /Filespec")
+        assert has_bytes(v, "/Type /EmbeddedFile")
+        assert has_bytes(v, "/AFRelationship /Alternative")
+        assert has_bytes(v, "/AF [")
+        assert has_bytes(v, "factur-x.xml")
+        assert has_bytes(v, "/Metadata ")
+        assert has_bytes(v, "/Type /Metadata")
+        assert has_bytes(v, "/Subtype /XML")
+        assert has_bytes(v, "pdfaid:part='3'")
+        assert has_bytes(v, "/MarkInfo")
+        assert has_bytes(v, "/Marked true")
+        assert has_bytes(v, "/StructTreeRoot")
+        assert has_bytes(v, "/OutputIntents")
+        assert has_bytes(v, "/S /GTS_PDFA1")
+        assert has_bytes(v, "/DestOutputProfile")
+        assert has_bytes(v, "/N 3")
+        assert has_bytes(v, "/Alternate /DeviceRGB")
+        assert has_bytes(v, "acsp")
+        assert has_bytes(v, "/ID [<")
+        assert has_bytes(v, "xref\n")
+        assert has_bytes(v, "trailer\n")
+        let xref_needle = std.bytes.of_str("xref\n")
+        let xref_pos = std.bytes.find(v, 0, n, xref_needle.view_of())
+        assert xref_pos < n
+        assert has_bytes(v, "\nstartxref\n${xref_pos}\n%%EOF\n")
+
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            let cmd = std.sys.command("/usr/bin/pdfinfo")
+            std.sys.arg(mut cmd, pdfa_path)
+            let out = std.sys.Process.run(cmd)?
+            assert out.stdout.contains("Pages:")
+            assert out.stdout.contains("2")
+            assert out.stdout.contains("PDF version:")
+            assert out.stdout.contains("1.7")
+            assert out.stdout.contains("Milestone 5 Rich PDF/A-3b Document")
+        }
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let cmd = std.sys.command("/usr/bin/pdftotext")
+            std.sys.arg(mut cmd, pdfa_path)
+            std.sys.arg(mut cmd, "-")
+            let out = std.sys.Process.run(cmd)?
+            assert out.stdout.contains("Milestone 5 Page One")
+            assert out.stdout.contains("Milestone 5 Page Two")
+        }
+        if std.sys.Fs.exists("/usr/bin/pdfdetach")? {
+            let cmd = std.sys.command("/usr/bin/pdfdetach")
+            std.sys.arg(mut cmd, "-list")
+            std.sys.arg(mut cmd, pdfa_path)
+            let out = std.sys.Process.run(cmd)?
+            assert out.stdout.contains("factur-x.xml")
+
+            let detach_dir = dir.join("detached")?
+            std.sys.Fs.make_dir_all(detach_dir)?
+            let save_cmd = std.sys.command("/usr/bin/pdfdetach")
+            std.sys.arg(mut save_cmd, "-saveall")
+            std.sys.arg(mut save_cmd, "-o")
+            std.sys.arg(mut save_cmd, detach_dir)
+            std.sys.arg(mut save_cmd, pdfa_path)
+            let _ = std.sys.Process.run(save_cmd)?
+            let extracted = std.sys.Fs.read_text(dir.join("detached/factur-x.xml")?)?
+            assert extracted == xml_payload
+        }
+        if std.sys.Fs.exists("/usr/bin/gs")? {
+            let cmd = std.sys.command("/usr/bin/gs")
+            std.sys.arg(mut cmd, "-dNOPAUSE")
+            std.sys.arg(mut cmd, "-dBATCH")
+            std.sys.arg(mut cmd, "-sDEVICE=nullpage")
+            std.sys.arg(mut cmd, pdfa_path)
+            let gs_out = std.sys.Process.run(cmd)?
+            assert gs_out.stderr.is_empty()
+        }
+        if std.sys.Fs.exists("/usr/bin/pdftoppm")? {
+            let ppm_prefix = dir.join("m5_render")?
+            let cmd = std.sys.command("/usr/bin/pdftoppm")
+            std.sys.arg(mut cmd, "-png")
+            std.sys.arg(mut cmd, "-r")
+            std.sys.arg(mut cmd, "72")
+            std.sys.arg(mut cmd, pdfa_path)
+            std.sys.arg(mut cmd, ppm_prefix)
+            let ppm = std.sys.Process.run(cmd)?
+            assert ppm.stderr.is_empty()
+            assert std.sys.Fs.exists(dir.join("m5_render-1.png")?)?
+            assert std.sys.Fs.exists(dir.join("m5_render-2.png")?)?
+        }
+
+        // 2. Synthetic U3D 3DAnnot / 3DView / Node3D / 3DMeasure / ExData / JavaScript PDF
+        let doc3d = Document.new()?
+        let p3d = doc3d.add_page()?
+        let u3d_hdr: [u8; 24] = [
+            0x55, 0x33, 0x44, 0x00, 0x18, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+            0x18, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ]
+        let u3d_file = dir.join("mesh.u3d")?
+        std.sys.Fs.write(u3d_file, u3d_hdr.to_vec())?
+        let js_file = dir.join("init.js")?
+        std.sys.write_text(js_file, "scene.meshes.getByIndex(0);")?
+        let u3d_idx = load_u3d_from_file(mut doc3d, u3d_file)?
+        let js_idx = load_js_from_file(mut doc3d, js_file)?
+        doc_u3d_add_on_instanciate(mut doc3d, u3d_idx, js_idx)?
+
+        let annot3d_idx = page_create_3d_annot(
+            mut doc3d,
+            p3d,
+            Rect.new(50.0, 400.0, 500.0, 750.0),
+            Annot3DOptions { show_toolbar: true, show_nav_panel: false },
+            u3d_idx,
+            .None,
+        )?
+        let view_idx = page_create_3d_view(mut doc3d, p3d, u3d_idx, annot3d_idx, "IsoView")?
+        let node = view_3d_create_node(doc3d.views_3d[view_idx], "PartA")?
+        view_3d_node_set_opacity(mut node, 0.75)?
+        view_3d_node_set_visibility(mut node, true)?
+        view_3d_node_set_matrix(mut node, Matrix3D.identity())?
+        view_3d_add_node(mut doc3d.views_3d[view_idx], node)?
+        view_3d_set_lighting(mut doc3d.views_3d[view_idx], "CAD")?
+        view_3d_set_background_color(mut doc3d.views_3d[view_idx], 0.9, 0.95, 1.0)?
+        view_3d_set_perspective_projection(mut doc3d.views_3d[view_idx], 30.0)?
+        view_3d_set_camera(
+            mut doc3d.views_3d[view_idx], 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 25.0, 0.0
+        )?
+        u3d_set_default_3d_view(mut doc3d.u3ds[u3d_idx], "IsoView")?
+
+        let m3d_idx = page_create_3dc_3d_measure(
+            mut doc3d, p3d, Point3D.new(0.0, 0.0, 0.0), Point3D.new(5.0, 5.0, 0.0)
+        )?
+        measure_3d_set_color(mut doc3d.measures_3d[m3d_idx], RgbColor.new(1.0, 0.0, 0.0))?
+        measure_3d_set_name(mut doc3d.measures_3d[m3d_idx], "Dim1")?
+        doc_view_3d_add_3dc_3d_measure(mut doc3d, view_idx, m3d_idx)?
+
+        let proj = page_create_projection_annot(
+            mut doc3d, p3d, Rect.new(120.0, 500.0, 200.0, 530.0), "3D Dim", .None
+        )?
+        let ex_idx = page_create_3d_annot_ex_data(mut doc3d, p3d)?
+        doc_exdata_set_3d_measurement(mut doc3d, ex_idx, m3d_idx)?
+        doc_projection_annot_set_ex_data(mut doc3d, proj, ex_idx)?
+        doc_annot_set_3d_view(mut doc3d, proj, annot3d_idx, view_idx)?
+
+        let u3d_pdf = dir.join("milestone5_u3d.pdf")?
+        doc3d.save_to_file(u3d_pdf)?
+        doc3d.free_doc()?
+
+        let u3d_raw = std.sys.Fs.read(u3d_pdf)?
+        let uv = u3d_raw.view_of()
+        let un = uv.len()
+        assert std.bytes.find(uv, 0, un, std.bytes.of_str("/Subtype /U3D").view_of()) < un
+        assert std.bytes.find(uv, 0, un, std.bytes.of_str("/Type /3DView").view_of()) < un
+        assert std.bytes.find(uv, 0, un, std.bytes.of_str("/Type /3DMeasure").view_of()) < un
+        assert std.bytes.find(uv, 0, un, std.bytes.of_str("/Type /ExData").view_of()) < un
+        assert std.bytes.find(uv, 0, un, std.bytes.of_str("/OnInstantiate").view_of()) < un
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            let cmd = std.sys.command("/usr/bin/pdfinfo")
+            std.sys.arg(mut cmd, u3d_pdf)
+            let out = std.sys.Process.run(cmd)?
+            assert out.stdout.contains("Pages:")
+        }
+    }
+}
+
+test "milestone 5 encrypted R2 and R3 PDF external validation" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf_m5_enc_")?
+        defer dir.close_quiet()
+
+        // R3 (128-bit RC4) encrypted document with owner + user passwords and restricted permissions
+        let doc_r3 = Document.new()?
+        doc_r3.set_info_attr(.Title, "Encrypted R3 Document")?
+        let f_r3 = doc_r3.get_font("Helvetica", .None)?
+        let p_r3 = doc_r3.add_page()?
+        doc_r3.pages_tree.pages[p_r3].set_font_and_size(f_r3, 14.0)?
+        doc_r3.pages_tree.pages[p_r3].begin_text()?
+        doc_r3.pages_tree.pages[p_r3].text_out(72.0, 720.0, "Secret R3 Payload Text")?
+        doc_r3.pages_tree.pages[p_r3].end_text()?
+        let _r3_bm = create_outline(mut doc_r3, .None, "Encrypted Bookmark", .None)?
+        set_password(mut doc_r3, "owner_r3", "user_r3")?
+        set_encryption_mode(mut doc_r3, .R3, 16)?
+        set_permission(mut doc_r3, ENABLE_READ | ENABLE_PRINT)?
+
+        let r3_path = dir.join("enc_r3.pdf")?
+        doc_r3.save_to_file(r3_path)?
+        doc_r3.free_doc()?
+
+        let r3_raw = std.sys.Fs.read(r3_path)?
+        let rv = r3_raw.view_of()
+        let rn = rv.len()
+        assert has_bytes(rv, "%PDF-1.4\n")
+        assert has_bytes(rv, "/Encrypt")
+        assert has_bytes(rv, "/Filter /Standard")
+        assert has_bytes(rv, "/V 2")
+        assert has_bytes(rv, "/R 3")
+        assert has_bytes(rv, "/Length 128")
+        assert has_bytes(rv, "/P 4")
+        assert has_bytes(rv, "/O <")
+        assert has_bytes(rv, "/U <")
+        assert has_bytes(rv, "/ID [<")
+        assert has_bytes(rv, "xref\n")
+        assert has_bytes(rv, "trailer\n")
+        let r3_xref_pos = std.bytes.find(rv, 0, rn, std.bytes.of_str("xref\n").view_of())
+        assert r3_xref_pos < rn
+        assert has_bytes(rv, "\nstartxref\n${r3_xref_pos}\n%%EOF\n")
+        // Plaintext secret string and title must be RC4-encrypted, not stored verbatim
+        assert std.bytes.find(rv, 0, rn, std.bytes.of_str("Secret R3 Payload Text").view_of()) == rn
+        assert std.bytes.find(rv, 0, rn, std.bytes.of_str("Encrypted R3 Document").view_of()) == rn
+
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            // Opening without password must fail
+            let no_pw = std.sys.command("/usr/bin/pdfinfo")
+            std.sys.arg(mut no_pw, r3_path)
+            let no_res: Option<std.sys.Output> = try std.sys.Process.run(no_pw)
+            assert no_res.is_none()
+
+            // Opening with user password must succeed and show Encrypted: yes
+            let with_pw = std.sys.command("/usr/bin/pdfinfo")
+            std.sys.arg(mut with_pw, "-upw")
+            std.sys.arg(mut with_pw, "user_r3")
+            std.sys.arg(mut with_pw, r3_path)
+            let info_out = std.sys.Process.run(with_pw)?
+            assert info_out.stdout.contains("Encrypted:")
+            assert info_out.stdout.contains("yes")
+            assert info_out.stdout.contains("Encrypted R3 Document")
+
+            // Owner password also unlocks the document
+            let with_opw = std.sys.command("/usr/bin/pdfinfo")
+            std.sys.arg(mut with_opw, "-opw")
+            std.sys.arg(mut with_opw, "owner_r3")
+            std.sys.arg(mut with_opw, r3_path)
+            let opw_out = std.sys.Process.run(with_opw)?
+            assert opw_out.stdout.contains("Encrypted R3 Document")
+        }
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let txt_cmd = std.sys.command("/usr/bin/pdftotext")
+            std.sys.arg(mut txt_cmd, "-upw")
+            std.sys.arg(mut txt_cmd, "user_r3")
+            std.sys.arg(mut txt_cmd, r3_path)
+            std.sys.arg(mut txt_cmd, "-")
+            let txt_out = std.sys.Process.run(txt_cmd)?
+            assert txt_out.stdout.contains("Secret R3 Payload Text")
+        }
+        if std.sys.Fs.exists("/usr/bin/gs")? {
+            let gs_cmd = std.sys.command("/usr/bin/gs")
+            std.sys.arg(mut gs_cmd, "-dNOPAUSE")
+            std.sys.arg(mut gs_cmd, "-dBATCH")
+            std.sys.arg(mut gs_cmd, "-sDEVICE=nullpage")
+            std.sys.arg(mut gs_cmd, "-sPDFPassword=user_r3")
+            std.sys.arg(mut gs_cmd, r3_path)
+            let gs_r3_out = std.sys.Process.run(gs_cmd)?
+            assert gs_r3_out.stderr.is_empty()
+        }
+
+        // R2 (40-bit RC4) encrypted document
+        let doc_r2 = Document.new()?
+        doc_r2.set_info_attr(.Title, "Encrypted R2 Document")?
+        let f_r2 = doc_r2.get_font("Helvetica", .None)?
+        let p_r2 = doc_r2.add_page()?
+        doc_r2.pages_tree.pages[p_r2].set_font_and_size(f_r2, 14.0)?
+        doc_r2.pages_tree.pages[p_r2].begin_text()?
+        doc_r2.pages_tree.pages[p_r2].text_out(72.0, 720.0, "Secret R2 Payload Text")?
+        doc_r2.pages_tree.pages[p_r2].end_text()?
+        set_password(mut doc_r2, "owner_r2", "user_r2")?
+        set_encryption_mode(mut doc_r2, .R2, 5)?
+        set_permission(mut doc_r2, ENABLE_READ)?
+
+        let r2_path = dir.join("enc_r2.pdf")?
+        doc_r2.save_to_file(r2_path)?
+        doc_r2.free_doc()?
+
+        let r2_raw = std.sys.Fs.read(r2_path)?
+        let r2v = r2_raw.view_of()
+        let r2n = r2v.len()
+        assert has_bytes(r2v, "%PDF-1.3\n")
+        assert has_bytes(r2v, "/Encrypt")
+        assert has_bytes(r2v, "/Filter /Standard")
+        assert has_bytes(r2v, "/V 1")
+        assert has_bytes(r2v, "/R 2")
+        assert has_bytes(r2v, "/P 0")
+        assert has_bytes(r2v, "/O <")
+        assert has_bytes(r2v, "/U <")
+        assert has_bytes(r2v, "/ID [<")
+        let r2_xref_pos = std.bytes.find(r2v, 0, r2n, std.bytes.of_str("xref\n").view_of())
+        assert r2_xref_pos < r2n
+        assert has_bytes(r2v, "\nstartxref\n${r2_xref_pos}\n%%EOF\n")
+        // Plaintext must not leak in the R2 (40-bit) file either
+        assert std.bytes.find(r2v, 0, r2n, std.bytes.of_str("Secret R2 Payload Text").view_of()) == r2n
+        assert std.bytes.find(r2v, 0, r2n, std.bytes.of_str("Encrypted R2 Document").view_of()) == r2n
+
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            // Opening without password must fail for R2 too
+            let no_pw_r2 = std.sys.command("/usr/bin/pdfinfo")
+            std.sys.arg(mut no_pw_r2, r2_path)
+            let no_res_r2: Option<std.sys.Output> = try std.sys.Process.run(no_pw_r2)
+            assert no_res_r2.is_none()
+
+            let with_pw_r2 = std.sys.command("/usr/bin/pdfinfo")
+            std.sys.arg(mut with_pw_r2, "-upw")
+            std.sys.arg(mut with_pw_r2, "user_r2")
+            std.sys.arg(mut with_pw_r2, r2_path)
+            let info_r2 = std.sys.Process.run(with_pw_r2)?
+            assert info_r2.stdout.contains("Encrypted:")
+            assert info_r2.stdout.contains("yes")
+            assert info_r2.stdout.contains("Encrypted R2 Document")
+        }
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let txt_r2 = std.sys.command("/usr/bin/pdftotext")
+            std.sys.arg(mut txt_r2, "-upw")
+            std.sys.arg(mut txt_r2, "user_r2")
+            std.sys.arg(mut txt_r2, r2_path)
+            std.sys.arg(mut txt_r2, "-")
+            let out_r2 = std.sys.Process.run(txt_r2)?
+            assert out_r2.stdout.contains("Secret R2 Payload Text")
+        }
+        if std.sys.Fs.exists("/usr/bin/gs")? {
+            let gs_r2 = std.sys.command("/usr/bin/gs")
+            std.sys.arg(mut gs_r2, "-dNOPAUSE")
+            std.sys.arg(mut gs_r2, "-dBATCH")
+            std.sys.arg(mut gs_r2, "-sDEVICE=nullpage")
+            std.sys.arg(mut gs_r2, "-sPDFPassword=owner_r2")
+            std.sys.arg(mut gs_r2, r2_path)
+            let gs_r2_out = std.sys.Process.run(gs_r2)?
+            assert gs_r2_out.stderr.is_empty()
         }
     }
 }

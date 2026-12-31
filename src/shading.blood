@@ -1,0 +1,179 @@
+namespace bpdf
+
+// Shading pattern objects ported from `src/hpdf_shading.c`.
+//
+// Scope note: libharu 2.4.6 implements only `ShadingType.FreeFormTriangleMesh`
+// (type 4) with `ColorSpace.DeviceRgb` (`DeviceRGB`), matching `hpdf_shading.c`.
+
+priv fn edge_flag_byte(flag: ShadingEdgeFlag) -> u8 {
+    match flag {
+        .NoConnection => 0,
+        .Bc => 1,
+        .Ac => 2,
+    }
+}
+
+priv fn encode_shading_coord(val: f32, lo: f32, hi: f32) -> u32 {
+    let span = hi.to_f64() - lo.to_f64()
+    let norm = if span == 0.0 {
+        0.0
+    } else {
+        (val.to_f64() - lo.to_f64()) / span
+    }
+    let clamped = if norm < 0.0 {
+        0.0
+    } else if norm > 1.0 {
+        1.0
+    } else {
+        norm
+    }
+    (clamped * 4294967295.0).to_u32()
+}
+
+/// PDF shading stream object (`HPDF_Shading`).
+pub struct Shading {
+    pub self_ref: ObjRef,
+    pub doc_id: u64,
+    pub dict: PdfDict,
+    pub x_min: f32,
+    pub x_max: f32,
+    pub y_min: f32,
+    pub y_max: f32,
+    pub valid: bool,
+}
+
+/// Creates a new Type-4 Free-Form Gouraud-Shaded Triangle Mesh shading (`HPDF_Shading_New`).
+pub fn Shading.new(
+    self_ref: ObjRef,
+    doc_id: u64,
+    shading_type: ShadingType,
+    color_space: ColorSpace,
+    x_min: f32,
+    x_max: f32,
+    y_min: f32,
+    y_max: f32
+) -> Shading fails { Error } {
+    if shading_type != .FreeFormTriangleMesh {
+        fail .InvalidShadingType
+    }
+    let col_name = match color_space {
+        .DeviceRgb => COL_RGB,
+        _ => fail .InvalidColorSpace,
+    }
+
+    let decode = PdfArray.new()
+    decode.add_real(x_min)?
+    decode.add_real(x_max)?
+    decode.add_real(y_min)?
+    decode.add_real(y_max)?
+    for _i in 0..3u64 {
+        decode.add_real(0.0)?
+        decode.add_real(1.0)?
+    }
+
+    let dict = PdfDict.new_stream()
+    dict.add_number("ShadingType", 4)?
+    dict.add_name("ColorSpace", col_name)?
+    dict.add_number("BitsPerCoordinate", 32)?
+    dict.add_number("BitsPerComponent", 8)?
+    dict.add_number("BitsPerFlag", 8)?
+    dict.add("Decode", .Array(move decode))?
+
+    Shading {
+        self_ref: self_ref,
+        doc_id: doc_id,
+        dict: move dict,
+        x_min: x_min,
+        x_max: x_max,
+        y_min: y_min,
+        y_max: y_max,
+        valid: true,
+    }
+}
+
+/// Validates that `s` is an active Type-4 shading object.
+pub fn Shading.validate(s: Shading) -> bool {
+    if !s.valid || s.self_ref.id == 0 {
+        return false
+    }
+    s.dict.get_view("ShadingType").is_some() && s.dict.get_view("Decode").is_some()
+}
+
+/// Appends a single RGB vertex to a Free-Form Triangle Mesh shading (`HPDF_Shading_AddVertexRGB`).
+pub fn Shading.add_vertex_rgb(
+    mut s: Shading,
+    edge_flag: ShadingEdgeFlag,
+    x: f32,
+    y: f32,
+    r: u8,
+    g: u8,
+    b: u8
+) fails { Error } {
+    if !s.validate() {
+        fail .InvalidObject
+    }
+    let ex = encode_shading_coord(x, s.x_min, s.x_max)
+    let ey = encode_shading_coord(y, s.y_min, s.y_max)
+
+    let taken = std.mem.replace(mut s.dict.stream, .None)
+    match move taken {
+        .Some(st) => {
+            st.write_byte(edge_flag_byte(edge_flag))
+            st.buf.push_u32_be(ex)
+            st.buf.push_u32_be(ey)
+            st.write_byte(r)
+            st.write_byte(g)
+            st.write_byte(b)
+            s.dict.stream = .Some(move st)
+        }
+        .None => fail .InvalidStream,
+    }
+}
+
+/// Writes `s` stream dictionary into `xref`.
+pub fn Shading.write_to_xref(s: Shading, mut xref: Xref) fails { Error } {
+    xref.set_obj(s.self_ref, .Dict(s.dict.clone()))?
+}
+
+test "shading creation, RGB vertex encoding, page operator and errors" {
+    let xref = Xref.new(0)
+    let sh_ref = xref.reserve()?
+    let sh = Shading.new(sh_ref, 1, .FreeFormTriangleMesh, .DeviceRgb, 0.0, 100.0, 0.0, 100.0)?
+    assert sh.validate()
+
+    sh.add_vertex_rgb(.NoConnection, 0.0, 0.0, 255, 0, 0)?
+    sh.add_vertex_rgb(.NoConnection, 100.0, 0.0, 0, 255, 0)?
+    sh.add_vertex_rgb(.NoConnection, 50.0, 100.0, 0, 0, 255)?
+
+    if sh.dict.stream is .Some(st) {
+        // 3 vertices * (1 flag + 4 X + 4 Y + 3 RGB) = 36 bytes
+        assert st.len() == 36
+        let v = st.view_of()
+        // Vertex 0 at (0,0) red=(255,0,0)
+        assert v[0] == 0
+        assert v[1] == 0 && v[4] == 0
+        assert v[9] == 255 && v[10] == 0 && v[11] == 0
+        // Vertex 1 X=100 -> 0xFFFFFFFF
+        assert v[13] == 0xFF && v[14] == 0xFF && v[15] == 0xFF && v[16] == 0xFF
+        assert v[22] == 255
+    } else {
+        assert false
+    }
+
+    sh.write_to_xref(mut xref)?
+    let ms = MemStream.new()
+    sh.dict.write(mut ms)?
+    let v = ms.view_of()
+    let n = v.len()
+    assert std.bytes.find(v, 0, n, std.bytes.of_str("/ShadingType 4").view_of()) < n
+    assert std.bytes.find(v, 0, n, std.bytes.of_str("/ColorSpace /DeviceRGB").view_of()) < n
+    assert std.bytes.find(v, 0, n, std.bytes.of_str("/BitsPerCoordinate 32").view_of()) < n
+    assert std.bytes.find(v, 0, n, std.bytes.of_str("/Decode [0 100 0 100 0 1 0 1 0 1]").view_of()) < n
+
+    let page = Page.new(xref.reserve()?, xref.reserve()?)?
+    page.set_shading(sh)?
+    assert page.active_stream.buf.to_str()?.contains("/Sh0 sh\n")
+
+    let bad_cs = try Shading.new(xref.reserve()?, 1, .FreeFormTriangleMesh, .DeviceGray, 0.0, 1.0, 0.0, 1.0)
+    assert bad_cs.err() == .Some(.InvalidColorSpace)
+}

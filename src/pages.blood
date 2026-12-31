@@ -2,9 +2,6 @@ namespace bpdf
 
 // Page tree (`/Pages`) and page (`/Page`) management ported from
 // `src/hpdf_pages.c` and `include/hpdf_pages.h`.
-//
-// Deferred items:
-// - `Page_CreateDestination`, `Page_Create*Annot`, `Page_Create3D*` depend on F5.
 
 /// Returns `(width, height)` in points for predefined `PageSize` and `PageDirection`.
 pub fn page_size_dimensions(size: PageSize, direction: PageDirection) -> (f32, f32) {
@@ -118,6 +115,7 @@ pub struct Page {
     pub active_stream_ref: ObjRef,
     pub active_filter: u32,
     pub sealed_streams: Vec<ContentStream>,
+    pub annots: Vec<ObjRef>,
     pub removed: bool,
     pub valid: bool,
 }
@@ -169,6 +167,7 @@ pub fn Page.new(self_ref: ObjRef, contents_ref: ObjRef) -> Page fails { Error } 
         active_stream_ref: contents_ref,
         active_filter: STREAM_FILTER_NONE,
         sealed_streams: Vec.new(),
+        annots: Vec.new(),
         removed: false,
         valid: true,
     }
@@ -824,7 +823,12 @@ pub fn Page.before_write(mut p: Page) fails { Error } {
     }
 }
 
-/// Builds a complete `/Page` `PdfDict` including assembled `/Resources` and `/Contents`.
+/// Appends an annotation indirect reference to `p.annots` (`AddAnnotation`).
+pub fn Page.add_annotation_ref(mut p: Page, annot_ref: ObjRef) {
+    p.annots.push(annot_ref)
+}
+
+/// Builds a complete `/Page` `PdfDict` including assembled `/Resources`, `/Contents`, and `/Annots`.
 pub fn Page.build_pdf_dict(p: Page) -> PdfDict fails { Error } {
     let out = p.dict.clone()
 
@@ -855,6 +859,15 @@ pub fn Page.build_pdf_dict(p: Page) -> PdfDict fails { Error } {
             arr.add_ref(cr.id, cr.gen)?
         }
         out.add("Contents", .Array(move arr))?
+    }
+
+    if p.annots.len() > 0 {
+        let annots_arr = PdfArray.new()
+        for i in 0..p.annots.len() {
+            let ar = p.annots[i]
+            annots_arr.add_ref(ar.id, ar.gen)?
+        }
+        out.add("Annots", .Array(move annots_arr))?
     }
 
     out

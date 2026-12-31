@@ -1,0 +1,202 @@
+namespace bpdf
+
+// Internal PDF link/outline destinations ported from `src/hpdf_destination.c`
+// and `include/hpdf_destination.h`.
+
+priv fn destination_type_name(t: DestinationType) -> str {
+    match t {
+        .Xyz => "XYZ",
+        .Fit => "Fit",
+        .FitH => "FitH",
+        .FitV => "FitV",
+        .FitR => "FitR",
+        .FitB => "FitB",
+        .FitBH => "FitBH",
+        .FitBV => "FitBV",
+    }
+}
+
+/// Indirect PDF destination array (`[page_ref /Type params...]`, `HPDF_Destination`).
+pub struct Destination {
+    pub self_ref: ObjRef,
+    pub page_ref: ObjRef,
+    pub doc_id: u64,
+    pub array: PdfArray,
+    pub valid: bool,
+}
+
+/// Creates a new `Destination` targeting `page_ref` with default `/Fit` mode (`HPDF_Destination_New`).
+pub fn Destination.new(self_ref: ObjRef, page_ref: ObjRef, doc_id: u64) -> Destination fails { Error } {
+    if page_ref.id == 0 {
+        fail .InvalidPage
+    }
+    let arr = PdfArray.new()
+    arr.add_ref(page_ref.id, page_ref.gen)?
+    arr.add_name(destination_type_name(.Fit))?
+    Destination {
+        self_ref: self_ref,
+        page_ref: page_ref,
+        doc_id: doc_id,
+        array: move arr,
+        valid: true,
+    }
+}
+
+/// Creates a deep copy of `dst`.
+pub fn Destination.duplicate(dst: Destination) -> Destination {
+    Destination {
+        self_ref: dst.self_ref,
+        page_ref: dst.page_ref,
+        doc_id: dst.doc_id,
+        array: dst.array.clone(),
+        valid: dst.valid,
+    }
+}
+
+/// Validates that `dst` is well-formed and targets a valid page (`HPDF_Destination_Validate`).
+pub fn Destination.validate(dst: Destination) -> bool {
+    if !dst.valid || dst.self_ref.id == 0 || dst.page_ref.id == 0 || dst.array.len() < 2 {
+        return false
+    }
+    if dst.array.get_view(0) is .Some(v) {
+        if v is .Ref(r) {
+            return r.id > 0
+        }
+    }
+    false
+}
+
+priv fn reset_destination_array(mut dst: Destination, dst_type: DestinationType) fails { Error } {
+    if !dst.validate() {
+        fail .InvalidDestination
+    }
+    dst.array.clear()
+    dst.array.add_ref(dst.page_ref.id, dst.page_ref.gen)?
+    dst.array.add_name(destination_type_name(dst_type))?
+}
+
+/// Sets destination to `/XYZ left top zoom` (`HPDF_Destination_SetXYZ`).
+pub fn Destination.set_xyz(mut dst: Destination, left: f32, top: f32, zoom: f32) fails { Error } {
+    if !dst.validate() {
+        fail .InvalidDestination
+    }
+    if left < 0.0 || top < 0.0 || zoom < 0.08 || zoom > 32.0 {
+        fail .InvalidParameter
+    }
+    reset_destination_array(mut dst, .Xyz)?
+    dst.array.add_real(left)?
+    dst.array.add_real(top)?
+    dst.array.add_real(zoom)?
+}
+
+/// Sets destination to `/Fit` (`HPDF_Destination_SetFit`).
+pub fn Destination.set_fit(mut dst: Destination) fails { Error } {
+    reset_destination_array(mut dst, .Fit)?
+}
+
+/// Sets destination to `/FitH top` (`HPDF_Destination_SetFitH`).
+pub fn Destination.set_fit_h(mut dst: Destination, top: f32) fails { Error } {
+    reset_destination_array(mut dst, .FitH)?
+    dst.array.add_real(top)?
+}
+
+/// Sets destination to `/FitV left` (`HPDF_Destination_SetFitV`).
+pub fn Destination.set_fit_v(mut dst: Destination, left: f32) fails { Error } {
+    reset_destination_array(mut dst, .FitV)?
+    dst.array.add_real(left)?
+}
+
+/// Sets destination to `/FitR left bottom right top` (`HPDF_Destination_SetFitR`).
+pub fn Destination.set_fit_r(
+    mut dst: Destination,
+    left: f32,
+    bottom: f32,
+    right: f32,
+    top: f32
+) fails { Error } {
+    reset_destination_array(mut dst, .FitR)?
+    dst.array.add_real(left)?
+    dst.array.add_real(bottom)?
+    dst.array.add_real(right)?
+    dst.array.add_real(top)?
+}
+
+/// Sets destination to `/FitB` (`HPDF_Destination_SetFitB`).
+pub fn Destination.set_fit_b(mut dst: Destination) fails { Error } {
+    reset_destination_array(mut dst, .FitB)?
+}
+
+/// Sets destination to `/FitBH top` (`HPDF_Destination_SetFitBH`).
+pub fn Destination.set_fit_bh(mut dst: Destination, top: f32) fails { Error } {
+    reset_destination_array(mut dst, .FitBH)?
+    dst.array.add_real(top)?
+}
+
+/// Sets destination to `/FitBV left` (`HPDF_Destination_SetFitBV`).
+pub fn Destination.set_fit_bv(mut dst: Destination, left: f32) fails { Error } {
+    reset_destination_array(mut dst, .FitBV)?
+    dst.array.add_real(left)?
+}
+
+/// Writes this destination array into `xref` at `dst.self_ref`.
+pub fn Destination.write_to_xref(dst: Destination, mut xref: Xref) fails { Error } {
+    xref.set_obj(dst.self_ref, .Array(dst.array.clone()))?
+}
+
+test "destination creation, modes, validation and xref write" {
+    let xref = Xref.new(0)
+    let page_ref = xref.reserve()?
+    let dst_ref = xref.reserve()?
+    let dst = Destination.new(dst_ref, page_ref, 1)?
+    assert dst.validate()
+
+    let s0 = MemStream.new()
+    dst.array.write(mut s0)?
+    assert s0.buf.to_str()? == "[1 0 R /Fit]"
+
+    dst.set_xyz(10.0, 792.0, 1.5)?
+    let s1 = MemStream.new()
+    dst.array.write(mut s1)?
+    assert s1.buf.to_str()? == "[1 0 R /XYZ 10 792 1.5]"
+
+    assert (try dst.set_xyz(-1.0, 100.0, 1.0)) == .Err(.InvalidParameter)
+    assert (try dst.set_xyz(0.0, 100.0, 0.01)) == .Err(.InvalidParameter)
+    assert (try dst.set_xyz(0.0, 100.0, 40.0)) == .Err(.InvalidParameter)
+
+    dst.set_fit_h(700.0)?
+    let s2 = MemStream.new()
+    dst.array.write(mut s2)?
+    assert s2.buf.to_str()? == "[1 0 R /FitH 700]"
+
+    dst.set_fit_v(50.0)?
+    let s3 = MemStream.new()
+    dst.array.write(mut s3)?
+    assert s3.buf.to_str()? == "[1 0 R /FitV 50]"
+
+    dst.set_fit_r(10.0, 20.0, 300.0, 400.0)?
+    let s4 = MemStream.new()
+    dst.array.write(mut s4)?
+    assert s4.buf.to_str()? == "[1 0 R /FitR 10 20 300 400]"
+
+    dst.set_fit_b()?
+    let s5 = MemStream.new()
+    dst.array.write(mut s5)?
+    assert s5.buf.to_str()? == "[1 0 R /FitB]"
+
+    dst.set_fit_bh(600.0)?
+    let s6 = MemStream.new()
+    dst.array.write(mut s6)?
+    assert s6.buf.to_str()? == "[1 0 R /FitBH 600]"
+
+    dst.set_fit_bv(25.0)?
+    let s7 = MemStream.new()
+    dst.array.write(mut s7)?
+    assert s7.buf.to_str()? == "[1 0 R /FitBV 25]"
+
+    dst.set_fit()?
+    dst.write_to_xref(mut xref)?
+    assert xref.get_entry_by_id(dst_ref.id).is_some()
+
+    let bad_dst = try Destination.new(dst_ref, ObjRef.new(0, 0), 1)
+    assert bad_dst.err() == .Some(.InvalidPage)
+}

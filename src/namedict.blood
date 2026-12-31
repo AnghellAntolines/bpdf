@@ -1,0 +1,385 @@
+namespace bpdf
+
+// PDF Name dictionaries, Name trees, and EmbeddedFile attachments ported from
+// `src/hpdf_namedict.c` and `include/hpdf_namedict.h`.
+
+priv fn name_dict_key_name(key: NameDictKey) -> str {
+    match key {
+        .EmbeddedFiles => "EmbeddedFiles",
+    }
+}
+
+priv fn af_relationship_name(rel: AFRelationship) -> str {
+    match rel {
+        .Source => "Source",
+        .Data => "Data",
+        .Alternative => "Alternative",
+        .Supplement => "Supplement",
+        .EncryptedPayload => "EncryptedPayload",
+        .FormData => "FormData",
+        .Schema => "Schema",
+        .Unspecified => "Unspecified",
+    }
+}
+
+// --- NameDict ---
+
+/// PDF `/Names` dictionary (`HPDF_NameDict`).
+pub struct NameDict {
+    pub self_ref: ObjRef,
+    pub doc_id: u64,
+    pub dict: PdfDict,
+    pub valid: bool,
+}
+
+/// Creates a new `NameDict` bound to `self_ref` (`HPDF_NameDict_New`).
+pub fn NameDict.new(self_ref: ObjRef, doc_id: u64) -> NameDict {
+    NameDict {
+        self_ref: self_ref,
+        doc_id: doc_id,
+        dict: PdfDict.new(),
+        valid: true,
+    }
+}
+
+/// Returns the indirect reference to the name tree under `key`, if present (`HPDF_NameDict_GetNameTree`).
+pub fn NameDict.get_name_tree_ref(nd: NameDict, key: NameDictKey) -> Option<ObjRef> {
+    if !nd.valid {
+        return .None
+    }
+    if nd.dict.get_view(name_dict_key_name(key)) is .Some(v) {
+        if v is .Ref(r) {
+            return .Some(r)
+        }
+    }
+    .None
+}
+
+/// Associates `tree_ref` with `key` in `nd` (`HPDF_NameDict_SetNameTree`).
+pub fn NameDict.set_name_tree_ref(
+    mut nd: NameDict,
+    key: NameDictKey,
+    tree_ref: ObjRef
+) fails { Error } {
+    if !nd.valid {
+        fail .InvalidObject
+    }
+    nd.dict.add_ref(name_dict_key_name(key), tree_ref.id, tree_ref.gen)?
+}
+
+/// Validates that `nd` is an initialized `NameDict` (`HPDF_NameDict_Validate`).
+pub fn NameDict.validate(nd: NameDict) -> bool {
+    nd.valid && nd.self_ref.id > 0
+}
+
+/// Writes `nd` into `xref`.
+pub fn NameDict.write_to_xref(nd: NameDict, mut xref: Xref) fails { Error } {
+    xref.set_obj(nd.self_ref, .Dict(nd.dict.clone()))?
+}
+
+// --- NameTree ---
+
+/// PDF Name Tree node (`/Names [k0 v0 k1 v1 ...]`, `HPDF_NameTree`).
+pub struct NameTree {
+    pub self_ref: ObjRef,
+    pub doc_id: u64,
+    pub dict: PdfDict,
+    pub valid: bool,
+}
+
+/// Creates a new `NameTree` with an empty `/Names` array (`HPDF_NameTree_New`).
+pub fn NameTree.new(self_ref: ObjRef, doc_id: u64) -> NameTree fails { Error } {
+    let dict = PdfDict.new()
+    dict.add("Names", .Array(PdfArray.new()))?
+    NameTree {
+        self_ref: self_ref,
+        doc_id: doc_id,
+        dict: move dict,
+        valid: true,
+    }
+}
+
+/// Validates that `tree` is an active `NameTree` with `/Names` array (`HPDF_NameTree_Validate`).
+pub fn NameTree.validate(tree: NameTree) -> bool {
+    if !tree.valid || tree.self_ref.id == 0 {
+        return false
+    }
+    if tree.dict.get_view("Names") is .Some(v) {
+        return v is .Array(_)
+    }
+    false
+}
+
+/// Inserts `(name, obj)` into the sorted `/Names` array (`HPDF_NameTree_Add`).
+pub fn NameTree.add(mut tree: NameTree, name: [u8], move obj: PdfObj) fails { Error } {
+    if !tree.valid || name.is_empty() {
+        fail .InvalidParameter
+    }
+    let idx = tree.dict.find_index("Names") ?? fail .InvalidObject
+    let taken = std.mem.replace(mut tree.dict.entries[idx].value, .Null)
+    match move taken {
+        .Array(arr) => {
+            errdefer {
+                tree.dict.entries[idx].value = .Array(move arr)
+            }
+            let key_obj = PdfObj.string_from_bytes(name)?
+            let insert_pos: Option<u64> = .None
+            let i: u64 = 0
+            while i < arr.items.len() {
+                if arr.items[i] is .String(existing) {
+                    if string_cmp(name, existing.view_of()) == .Less {
+                        insert_pos = .Some(i)
+                        break
+                    }
+                }
+                i += 2
+            }
+            if insert_pos is .Some(pos) {
+                arr.insert(pos, move obj)?
+                arr.insert(pos, move key_obj)?
+            } else {
+                arr.add(move key_obj)?
+                arr.add(move obj)?
+            }
+            tree.dict.entries[idx].value = .Array(move arr)
+        }
+        other => {
+            tree.dict.entries[idx].value = move other
+            fail .InvalidObject
+        }
+    }
+}
+
+/// Convenience wrapper of `NameTree.add` taking `str` key (`HPDF_NameTree_Add`).
+pub fn NameTree.add_str(mut tree: NameTree, name: str, move obj: PdfObj) fails { Error } {
+    let kb = std.bytes.of_str(name)
+    tree.add(kb.view_of(), move obj)?
+}
+
+/// Inserts a `(name, value)` string entry into `tree` (`HPDF_NameTree_Add_String`).
+pub fn NameTree.add_string(mut tree: NameTree, name: str, value: str) fails { Error } {
+    let v = PdfObj.string_from_str(value)?
+    tree.add_str(name, move v)?
+}
+
+/// Writes `tree` into `xref`.
+pub fn NameTree.write_to_xref(tree: NameTree, mut xref: Xref) fails { Error } {
+    xref.set_obj(tree.self_ref, .Dict(tree.dict.clone()))?
+}
+
+// --- EmbeddedFile ---
+
+/// Embedded file `/Filespec` + `/EmbeddedFile` stream pair (`HPDF_EmbeddedFile`).
+pub struct EmbeddedFile {
+    pub self_ref: ObjRef,
+    pub filestream_ref: ObjRef,
+    pub doc_id: u64,
+    pub dict: PdfDict,
+    pub filestream: PdfDict,
+    pub valid: bool,
+}
+
+/// Creates an `EmbeddedFile` from an in-memory payload `data`.
+pub fn EmbeddedFile.new_from_bytes(
+    self_ref: ObjRef,
+    filestream_ref: ObjRef,
+    doc_id: u64,
+    file_name: str,
+    data: [u8]
+) -> EmbeddedFile fails { Error } {
+    if file_name.is_empty() {
+        fail .InvalidParameter
+    }
+    let filestream = PdfDict.new_stream()
+    filestream.add_name("Type", "EmbeddedFile")?
+    filestream.filter = STREAM_FILTER_FLATE_DECODE
+    filestream.stream = .Some(MemStream.from_bytes(data))
+
+    let eff = PdfDict.new()
+    eff.add_ref("F", filestream_ref.id, filestream_ref.gen)?
+
+    let dict = PdfDict.new()
+    dict.add_name("Type", "Filespec")?
+    dict.add("F", PdfObj.string_from_str(file_name)?)?
+    dict.add("UF", PdfObj.string_from_str(file_name)?)?
+    dict.add("EF", .Dict(move eff))?
+
+    EmbeddedFile {
+        self_ref: self_ref,
+        filestream_ref: filestream_ref,
+        doc_id: doc_id,
+        dict: move dict,
+        filestream: move filestream,
+        valid: true,
+    }
+}
+
+/// Loads `file_path` from disk and creates an `EmbeddedFile` (`HPDF_EmbeddedFile_New`).
+pub fn EmbeddedFile.new_from_file(
+    self_ref: ObjRef,
+    filestream_ref: ObjRef,
+    doc_id: u64,
+    file_path: str
+) -> EmbeddedFile needs { std.sys.Fs } fails { Error } {
+    let ms = MemStream.load_from_file(file_path)?
+    EmbeddedFile.new_from_bytes(self_ref, filestream_ref, doc_id, file_path, ms.view_of())?
+}
+
+/// Validates an `EmbeddedFile` handle (`HPDF_EmbeddedFile_Validate`).
+pub fn EmbeddedFile.validate(ef: EmbeddedFile) -> bool {
+    ef.valid && ef.self_ref.id > 0 && ef.filestream_ref.id > 0
+}
+
+/// Updates `/F` and `/UF` display file name (`HPDF_EmbeddedFile_SetName`).
+pub fn EmbeddedFile.set_name(mut ef: EmbeddedFile, new_name: str) fails { Error } {
+    if !ef.validate() {
+        fail .InvalidObject
+    }
+    ef.dict.add("F", PdfObj.string_from_str(new_name)?)?
+    ef.dict.add("UF", PdfObj.string_from_str(new_name)?)?
+}
+
+/// Sets `/Desc` description string (`HPDF_EmbeddedFile_SetDescription`).
+pub fn EmbeddedFile.set_description(mut ef: EmbeddedFile, new_description: str) fails { Error } {
+    if !ef.validate() {
+        fail .InvalidObject
+    }
+    ef.dict.add("Desc", PdfObj.string_from_str(new_description)?)?
+}
+
+/// Sets the MIME `/Subtype` name on the embedded file stream (`HPDF_EmbeddedFile_SetSubtype`).
+pub fn EmbeddedFile.set_subtype(mut ef: EmbeddedFile, subtype: str) fails { Error } {
+    if !ef.validate() {
+        fail .InvalidObject
+    }
+    ef.filestream.add_name("Subtype", subtype)?
+}
+
+/// Sets `/AFRelationship` on the filespec dictionary (`HPDF_EmbeddedFile_SetAFRelationship`).
+pub fn EmbeddedFile.set_af_relationship(mut ef: EmbeddedFile, rel: AFRelationship) fails { Error } {
+    if !ef.validate() {
+        fail .InvalidObject
+    }
+    ef.dict.add_name("AFRelationship", af_relationship_name(rel))?
+}
+
+priv fn add_embedded_param(
+    mut ef: EmbeddedFile,
+    key: str,
+    move val: PdfObj
+) fails { Error } {
+    if ef.filestream.find_index("Params") is .Some(pidx) {
+        let taken = std.mem.replace(mut ef.filestream.entries[pidx].value, .Null)
+        match move taken {
+            .Dict(params) => {
+                errdefer {
+                    ef.filestream.entries[pidx].value = .Dict(move params)
+                }
+                params.add(key, move val)?
+                ef.filestream.entries[pidx].value = .Dict(move params)
+                return
+            }
+            other => {
+                ef.filestream.entries[pidx].value = move other
+                fail .InvalidObject
+            }
+        }
+    }
+    let params = PdfDict.new()
+    params.add(key, move val)?
+    ef.filestream.add("Params", .Dict(move params))?
+}
+
+/// Sets `/Params /Size` on the embedded file stream (`HPDF_EmbeddedFile_SetSize`).
+pub fn EmbeddedFile.set_size(mut ef: EmbeddedFile, size: u64) fails { Error } {
+    if !ef.validate() {
+        fail .InvalidObject
+    }
+    add_embedded_param(mut ef, "Size", .Number(size.to_i32()))?
+}
+
+/// Sets `/Params /CreationDate` (`HPDF_EmbeddedFile_SetCreationDate`).
+pub fn EmbeddedFile.set_creation_date(mut ef: EmbeddedFile, creation_date: Date) fails { Error } {
+    if !ef.validate() {
+        fail .InvalidObject
+    }
+    let formatted = format_pdf_date(creation_date)?
+    let obj = PdfObj.string_from_bytes(formatted.view_of())?
+    add_embedded_param(mut ef, "CreationDate", move obj)?
+}
+
+/// Sets `/Params /ModDate` (`HPDF_EmbeddedFile_SetLastModificationDate`).
+pub fn EmbeddedFile.set_last_modification_date(
+    mut ef: EmbeddedFile,
+    last_modification_date: Date
+) fails { Error } {
+    if !ef.validate() {
+        fail .InvalidObject
+    }
+    let formatted = format_pdf_date(last_modification_date)?
+    let obj = PdfObj.string_from_bytes(formatted.view_of())?
+    add_embedded_param(mut ef, "ModDate", move obj)?
+}
+
+/// Writes both the embedded file stream and its filespec dictionary into `xref`.
+pub fn EmbeddedFile.write_to_xref(ef: EmbeddedFile, mut xref: Xref) fails { Error } {
+    xref.set_obj(ef.filestream_ref, .Dict(ef.filestream.clone()))?
+    xref.set_obj(ef.self_ref, .Dict(ef.dict.clone()))?
+}
+
+test "namedict, nametree lexical sorting and embedded file attributes" {
+    provide { std.sys.MemFs } {
+        let xref = Xref.new(0)
+        let nd = NameDict.new(xref.reserve()?, 1)
+        assert nd.validate()
+        let nt = NameTree.new(xref.reserve()?, 1)?
+        assert nt.validate()
+        nd.set_name_tree_ref(.EmbeddedFiles, nt.self_ref)?
+        assert nd.get_name_tree_ref(.EmbeddedFiles) == .Some(nt.self_ref)
+
+        nt.add_string("zeta", "3")?
+        nt.add_string("alpha", "1")?
+        nt.add_string("middle", "2")?
+        let ms_nt = MemStream.new()
+        nt.dict.write(mut ms_nt)?
+        let nt_str = ms_nt.buf.to_str()?
+        assert nt_str.contains("/Names [(alpha) (1) (middle) (2) (zeta) (3)]")
+
+        std.sys.Fs.write("/hello.txt", std.bytes.of_str("Attachment payload!"))?
+        let ef = EmbeddedFile.new_from_file(xref.reserve()?, xref.reserve()?, 1, "/hello.txt")?
+        assert ef.validate()
+        ef.set_name("renamed.txt")?
+        ef.set_description("Sample attachment")?
+        ef.set_subtype("text/plain")?
+        ef.set_af_relationship(.Data)?
+        ef.set_size(19)?
+        let d = Date {
+            year: 2026, month: 12, day: 31,
+            hour: 10, minutes: 20, seconds: 30,
+            ind: 0x5A, off_hour: 0, off_minutes: 0,
+        }
+        ef.set_creation_date(d)?
+        ef.set_last_modification_date(d)?
+        ef.write_to_xref(mut xref)?
+
+        let ms_ef = MemStream.new()
+        ef.dict.write(mut ms_ef)?
+        let ef_str = ms_ef.buf.to_str()?
+        assert ef_str.contains("/Type /Filespec")
+        assert ef_str.contains("/F (renamed.txt)")
+        assert ef_str.contains("/UF (renamed.txt)")
+        assert ef_str.contains("/Desc (Sample attachment)")
+        assert ef_str.contains("/AFRelationship /Data")
+
+        let ms_fs = MemStream.new()
+        ef.filestream.write(mut ms_fs)?
+        let fs_view = ms_fs.view_of()
+        let fl = fs_view.len()
+        assert std.bytes.find(fs_view, 0, fl, std.bytes.of_str("/Type /EmbeddedFile").view_of()) < fl
+        assert std.bytes.find(fs_view, 0, fl, std.bytes.of_str("/Subtype /text#2Fplain").view_of()) < fl
+        assert std.bytes.find(fs_view, 0, fl, std.bytes.of_str("/Filter [/FlateDecode]").view_of()) < fl
+        assert std.bytes.find(fs_view, 0, fl, std.bytes.of_str("/Size 19").view_of()) < fl
+        assert std.bytes.find(fs_view, 0, fl, std.bytes.of_str("/CreationDate (D:20261231102030Z00'00')").view_of()) < fl
+        assert std.bytes.find(fs_view, 0, fl, std.bytes.of_str("/ModDate (D:20261231102030Z00'00')").view_of()) < fl
+    }
+}

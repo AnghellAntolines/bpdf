@@ -33,6 +33,10 @@ pub struct Point3D {
     pub z: f32,
 }
 
+pub fn Point3D.new(x: f32, y: f32, z: f32) -> Point3D {
+    Point3D { x: x, y: y, z: z }
+}
+
 @derive(Copy, Eq, Show)
 pub struct Date {
     pub year: i32,
@@ -148,6 +152,15 @@ pub struct Matrix3D {
     pub tx: f32,
     pub ty: f32,
     pub tz: f32,
+}
+
+pub fn Matrix3D.identity() -> Matrix3D {
+    Matrix3D {
+        a: 1.0, b: 0.0, c: 0.0,
+        d: 0.0, e: 1.0, f: 0.0,
+        g: 0.0, h: 0.0, i: 1.0,
+        tx: 0.0, ty: 0.0, tz: 0.0,
+    }
 }
 
 @derive(Copy, Eq, Show)
