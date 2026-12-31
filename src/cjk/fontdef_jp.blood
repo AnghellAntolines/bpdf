@@ -1,36 +1,25 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Japanese CID font definitions and width tables ported from
 // `src/hpdf_fontdef_jp.c` (`MS-Gothic`, `MS-PGothic`, `MS-Mincho`, `MS-PMincho`;
 // `MS-Gothic` and `MS-Mincho` share the identical fixed-width table).
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_MS_GOTHIC: str = "MS-Gothic"
-pub const FONT_MS_GOTHIC_BOLD: str = "MS-Gothic,Bold"
-pub const FONT_MS_GOTHIC_ITALIC: str = "MS-Gothic,Italic"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_MS_GOTHIC_BOLD_ITALIC: str = "MS-Gothic,BoldItalic"
-pub const FONT_MS_PGOTHIC: str = "MS-PGothic"
-pub const FONT_MS_PGOTHIC_BOLD: str = "MS-PGothic,Bold"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_MS_PGOTHIC_ITALIC: str = "MS-PGothic,Italic"
-pub const FONT_MS_PGOTHIC_BOLD_ITALIC: str = "MS-PGothic,BoldItalic"
-pub const FONT_MS_MINCHO: str = "MS-Mincho"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_MS_MINCHO_BOLD: str = "MS-Mincho,Bold"
-pub const FONT_MS_MINCHO_ITALIC: str = "MS-Mincho,Italic"
-pub const FONT_MS_MINCHO_BOLD_ITALIC: str = "MS-Mincho,BoldItalic"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_MS_PMINCHO: str = "MS-PMincho"
-pub const FONT_MS_PMINCHO_BOLD: str = "MS-PMincho,Bold"
-pub const FONT_MS_PMINCHO_ITALIC: str = "MS-PMincho,Italic"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_MS_PMINCHO_BOLD_ITALIC: str = "MS-PMincho,BoldItalic"
+priv const FONT_MS_GOTHIC: str = "MS-Gothic"
+priv const FONT_MS_GOTHIC_BOLD: str = "MS-Gothic,Bold"
+priv const FONT_MS_GOTHIC_ITALIC: str = "MS-Gothic,Italic"
+priv const FONT_MS_GOTHIC_BOLD_ITALIC: str = "MS-Gothic,BoldItalic"
+priv const FONT_MS_PGOTHIC: str = "MS-PGothic"
+priv const FONT_MS_PGOTHIC_BOLD: str = "MS-PGothic,Bold"
+priv const FONT_MS_PGOTHIC_ITALIC: str = "MS-PGothic,Italic"
+priv const FONT_MS_PGOTHIC_BOLD_ITALIC: str = "MS-PGothic,BoldItalic"
+priv const FONT_MS_MINCHO: str = "MS-Mincho"
+priv const FONT_MS_MINCHO_BOLD: str = "MS-Mincho,Bold"
+priv const FONT_MS_MINCHO_ITALIC: str = "MS-Mincho,Italic"
+priv const FONT_MS_MINCHO_BOLD_ITALIC: str = "MS-Mincho,BoldItalic"
+priv const FONT_MS_PMINCHO: str = "MS-PMincho"
+priv const FONT_MS_PMINCHO_BOLD: str = "MS-PMincho,Bold"
+priv const FONT_MS_PMINCHO_ITALIC: str = "MS-PMincho,Italic"
+priv const FONT_MS_PMINCHO_BOLD_ITALIC: str = "MS-PMincho,BoldItalic"
 
 priv const MS_GOTHIC_W_ARRAY: [CidWidth; 254] = [
     CidWidth { cid: 1, width: 500 },
@@ -1293,8 +1282,7 @@ priv const MS_PMINCHO_W_ARRAY: [CidWidth; 501] = [
     CidWidth { cid: 0xFFFF, width: 0 },
 ]
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn jp_cid_get_width(builtin: CidBuiltinWidths, cid: u16, dw: i16) -> i16 {
+priv fn jp_cid_get_width(builtin: CidBuiltinWidths, cid: u16, dw: i16) -> i16 {
     match builtin {
         .MsGothic => bsearch_cid_width(MS_GOTHIC_W_ARRAY, cid, dw),
         .MsPGothic => bsearch_cid_width(MS_PGOTHIC_W_ARRAY, cid, dw),
@@ -1303,8 +1291,7 @@ pub fn jp_cid_get_width(builtin: CidBuiltinWidths, cid: u16, dw: i16) -> i16 {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn jp_cid_write_w(builtin: CidBuiltinWidths, mut w_arr: PdfArray) fails { Error } {
+priv fn jp_cid_write_w(builtin: CidBuiltinWidths, mut w_arr: PdfArray) fails { Error } {
     match builtin {
         .MsGothic => cid_write_w_from_slice(MS_GOTHIC_W_ARRAY, mut w_arr)?,
         .MsPGothic => cid_write_w_from_slice(MS_PGOTHIC_W_ARRAY, mut w_arr)?,
@@ -1314,7 +1301,7 @@ pub fn jp_cid_write_w(builtin: CidBuiltinWidths, mut w_arr: PdfArray) fails { Er
 }
 
 priv fn init_ms_gothic(mut fd: FontDef, style: CidFontStyle) fails { Error } {
-    fd.init_cid_builtin(
+    core_font_def_init_cid_builtin(mut fd,
         .MsGothic,
         859,
         -140,
@@ -1327,7 +1314,7 @@ priv fn init_ms_gothic(mut fd: FontDef, style: CidFontStyle) fails { Error } {
 }
 
 priv fn init_ms_pgothic(mut fd: FontDef, style: CidFontStyle) fails { Error } {
-    fd.init_cid_builtin(
+    core_font_def_init_cid_builtin(mut fd,
         .MsPGothic,
         859,
         -140,
@@ -1340,7 +1327,7 @@ priv fn init_ms_pgothic(mut fd: FontDef, style: CidFontStyle) fails { Error } {
 }
 
 priv fn init_ms_mincho(mut fd: FontDef, style: CidFontStyle) fails { Error } {
-    fd.init_cid_builtin(
+    core_font_def_init_cid_builtin(mut fd,
         .MsGothic,
         859,
         -140,
@@ -1353,7 +1340,7 @@ priv fn init_ms_mincho(mut fd: FontDef, style: CidFontStyle) fails { Error } {
 }
 
 priv fn init_ms_pmincho(mut fd: FontDef, style: CidFontStyle) fails { Error } {
-    fd.init_cid_builtin(
+    core_font_def_init_cid_builtin(mut fd,
         .MsPMincho,
         859,
         -140,
@@ -1366,8 +1353,7 @@ priv fn init_ms_pmincho(mut fd: FontDef, style: CidFontStyle) fails { Error } {
 }
 
 /// Initializes a Japanese CID `FontDef` if `fd.base_font` matches one.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn init_cjk_fontdef_jp(mut fd: FontDef) -> bool fails { Error } {
+priv fn init_cjk_fontdef_jp(mut fd: FontDef) -> bool fails { Error } {
     match fd.base_font {
         "MS-Gothic" => { init_ms_gothic(mut fd, CidFontStyle { bold: false, italic: false })?; true }
         "MS-Gothic,Bold" => { init_ms_gothic(mut fd, CidFontStyle { bold: true, italic: false })?; true }
@@ -1391,8 +1377,7 @@ pub fn init_cjk_fontdef_jp(mut fd: FontDef) -> bool fails { Error } {
 
 /// Registers the 16 Japanese CID fonts (`MS-Gothic`, `MS-PGothic`, `MS-Mincho`,
 /// `MS-PMincho` and Bold/Italic variants) in `doc` (`HPDF_UseJPFonts`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.use_jp_fonts(mut doc: Document) fails { Error } {
+priv fn core_document_use_jp_fonts(mut doc: Document) fails { Error } {
     let names: [str; 16] = [
         FONT_MS_GOTHIC, FONT_MS_GOTHIC_BOLD, FONT_MS_GOTHIC_ITALIC, FONT_MS_GOTHIC_BOLD_ITALIC,
         FONT_MS_PGOTHIC, FONT_MS_PGOTHIC_BOLD, FONT_MS_PGOTHIC_ITALIC, FONT_MS_PGOTHIC_BOLD_ITALIC,
@@ -1403,28 +1388,28 @@ pub fn Document.use_jp_fonts(mut doc: Document) fails { Error } {
 }
 
 test "fontdef_jp all 16 JP fonts initialization, widths, bboxes and styles" {
-    let doc = Document.new()?
-    doc.use_jp_fonts()?
+    let doc = core_document_new()?
+    core_document_use_jp_fonts(mut doc)?
     assert doc.fontdefs.len() == 16
-    assert (try doc.use_jp_fonts()).err() == .Some(.DuplicateRegistration)
+    assert (try core_document_use_jp_fonts(mut doc)).err() == .Some(.DuplicateRegistration)
 
-    let g = doc.get_font_def(FONT_MS_GOTHIC)?
-    assert g.validate() && g.valid && g.def_type == .Cid
-    assert g.cap_height == 769 && g.cid_get_width(1) == 500 && g.cid_get_width(631) == 500
-    assert g.cid_get_width(700) == 1000
+    let g = core_document_get_font_def(mut doc, FONT_MS_GOTHIC)?
+    assert core_font_def_validate(g) && g.valid && g.def_type == .Cid
+    assert g.cap_height == 769 && core_font_def_cid_get_width(g, 1) == 500 && core_font_def_cid_get_width(g, 631) == 500
+    assert core_font_def_cid_get_width(g, 700) == 1000
 
-    let pg = doc.get_font_def(FONT_MS_PGOTHIC)?
+    let pg = core_document_get_font_def(mut doc, FONT_MS_PGOTHIC)?
     assert pg.font_bbox.left == -121.0 && pg.cap_height == 679
-    assert pg.cid_get_width(1) == 304 && pg.cid_get_width(2) == 218
+    assert core_font_def_cid_get_width(pg, 1) == 304 && core_font_def_cid_get_width(pg, 2) == 218
 
-    let m = doc.get_font_def(FONT_MS_MINCHO)?
-    assert (m.flags & FONT_SERIF) != 0 && m.cid_get_width(1) == 500
+    let m = core_document_get_font_def(mut doc, FONT_MS_MINCHO)?
+    assert (m.flags & FONT_SERIF) != 0 && core_font_def_cid_get_width(m, 1) == 500
 
-    let pm_bi = doc.get_font_def(FONT_MS_PMINCHO_BOLD_ITALIC)?
+    let pm_bi = core_document_get_font_def(mut doc, FONT_MS_PMINCHO_BOLD_ITALIC)?
     assert pm_bi.font_bbox.left == -82.0
     assert pm_bi.stemv == 156 && pm_bi.italic_angle == -11
-    assert pm_bi.cid_get_width(1010) == 765
+    assert core_font_def_cid_get_width(pm_bi, 1010) == 765
 
-    let pm = doc.get_font_def(FONT_MS_PMINCHO)?
+    let pm = core_document_get_font_def(mut doc, FONT_MS_PMINCHO)?
     assert pm.stemv == 78 && pm.italic_angle == 0
 }

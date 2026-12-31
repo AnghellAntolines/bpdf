@@ -1,36 +1,25 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Korean CID font definitions and width tables ported from
 // `src/hpdf_fontdef_kr.c` (`DotumChe`, `Dotum`, `BatangChe`, `Batang`;
 // `DotumChe` and `BatangChe` share the identical fixed-width table).
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_DOTUMCHE: str = "DotumChe"
-pub const FONT_DOTUMCHE_BOLD: str = "DotumChe,Bold"
-pub const FONT_DOTUMCHE_ITALIC: str = "DotumChe,Italic"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_DOTUMCHE_BOLD_ITALIC: str = "DotumChe,BoldItalic"
-pub const FONT_DOTUM: str = "Dotum"
-pub const FONT_DOTUM_BOLD: str = "Dotum,Bold"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_DOTUM_ITALIC: str = "Dotum,Italic"
-pub const FONT_DOTUM_BOLD_ITALIC: str = "Dotum,BoldItalic"
-pub const FONT_BATANGCHE: str = "BatangChe"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_BATANGCHE_BOLD: str = "BatangChe,Bold"
-pub const FONT_BATANGCHE_ITALIC: str = "BatangChe,Italic"
-pub const FONT_BATANGCHE_BOLD_ITALIC: str = "BatangChe,BoldItalic"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_BATANG: str = "Batang"
-pub const FONT_BATANG_BOLD: str = "Batang,Bold"
-pub const FONT_BATANG_ITALIC: str = "Batang,Italic"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_BATANG_BOLD_ITALIC: str = "Batang,BoldItalic"
+priv const FONT_DOTUMCHE: str = "DotumChe"
+priv const FONT_DOTUMCHE_BOLD: str = "DotumChe,Bold"
+priv const FONT_DOTUMCHE_ITALIC: str = "DotumChe,Italic"
+priv const FONT_DOTUMCHE_BOLD_ITALIC: str = "DotumChe,BoldItalic"
+priv const FONT_DOTUM: str = "Dotum"
+priv const FONT_DOTUM_BOLD: str = "Dotum,Bold"
+priv const FONT_DOTUM_ITALIC: str = "Dotum,Italic"
+priv const FONT_DOTUM_BOLD_ITALIC: str = "Dotum,BoldItalic"
+priv const FONT_BATANGCHE: str = "BatangChe"
+priv const FONT_BATANGCHE_BOLD: str = "BatangChe,Bold"
+priv const FONT_BATANGCHE_ITALIC: str = "BatangChe,Italic"
+priv const FONT_BATANGCHE_BOLD_ITALIC: str = "BatangChe,BoldItalic"
+priv const FONT_BATANG: str = "Batang"
+priv const FONT_BATANG_BOLD: str = "Batang,Bold"
+priv const FONT_BATANG_ITALIC: str = "Batang,Italic"
+priv const FONT_BATANG_BOLD_ITALIC: str = "Batang,BoldItalic"
 
 priv const DOTUMCHE_W_ARRAY: [CidWidth; 191] = [
     CidWidth { cid: 1, width: 500 },
@@ -1024,8 +1013,7 @@ priv const BATANG_W_ARRAY: [CidWidth; 393] = [
     CidWidth { cid: 0xFFFF, width: 0 },
 ]
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn kr_cid_get_width(builtin: CidBuiltinWidths, cid: u16, dw: i16) -> i16 {
+priv fn kr_cid_get_width(builtin: CidBuiltinWidths, cid: u16, dw: i16) -> i16 {
     match builtin {
         .DotumChe => bsearch_cid_width(DOTUMCHE_W_ARRAY, cid, dw),
         .Dotum => bsearch_cid_width(DOTUM_W_ARRAY, cid, dw),
@@ -1034,8 +1022,7 @@ pub fn kr_cid_get_width(builtin: CidBuiltinWidths, cid: u16, dw: i16) -> i16 {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn kr_cid_write_w(builtin: CidBuiltinWidths, mut w_arr: PdfArray) fails { Error } {
+priv fn kr_cid_write_w(builtin: CidBuiltinWidths, mut w_arr: PdfArray) fails { Error } {
     match builtin {
         .DotumChe => cid_write_w_from_slice(DOTUMCHE_W_ARRAY, mut w_arr)?,
         .Dotum => cid_write_w_from_slice(DOTUM_W_ARRAY, mut w_arr)?,
@@ -1045,7 +1032,7 @@ pub fn kr_cid_write_w(builtin: CidBuiltinWidths, mut w_arr: PdfArray) fails { Er
 }
 
 priv fn init_dotumche(mut fd: FontDef, style: CidFontStyle) fails { Error } {
-    fd.init_cid_builtin(
+    core_font_def_init_cid_builtin(mut fd,
         .DotumChe,
         858,
         -141,
@@ -1058,7 +1045,7 @@ priv fn init_dotumche(mut fd: FontDef, style: CidFontStyle) fails { Error } {
 }
 
 priv fn init_dotum(mut fd: FontDef, style: CidFontStyle) fails { Error } {
-    fd.init_cid_builtin(
+    core_font_def_init_cid_builtin(mut fd,
         .Dotum,
         858,
         -141,
@@ -1071,7 +1058,7 @@ priv fn init_dotum(mut fd: FontDef, style: CidFontStyle) fails { Error } {
 }
 
 priv fn init_batangche(mut fd: FontDef, style: CidFontStyle) fails { Error } {
-    fd.init_cid_builtin(
+    core_font_def_init_cid_builtin(mut fd,
         .DotumChe,
         858,
         -141,
@@ -1084,7 +1071,7 @@ priv fn init_batangche(mut fd: FontDef, style: CidFontStyle) fails { Error } {
 }
 
 priv fn init_batang(mut fd: FontDef, style: CidFontStyle) fails { Error } {
-    fd.init_cid_builtin(
+    core_font_def_init_cid_builtin(mut fd,
         .Batang,
         858,
         -141,
@@ -1097,8 +1084,7 @@ priv fn init_batang(mut fd: FontDef, style: CidFontStyle) fails { Error } {
 }
 
 /// Initializes a Korean CID `FontDef` if `fd.base_font` matches one.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn init_cjk_fontdef_kr(mut fd: FontDef) -> bool fails { Error } {
+priv fn init_cjk_fontdef_kr(mut fd: FontDef) -> bool fails { Error } {
     match fd.base_font {
         "DotumChe" => { init_dotumche(mut fd, CidFontStyle { bold: false, italic: false })?; true }
         "DotumChe,Bold" => { init_dotumche(mut fd, CidFontStyle { bold: true, italic: false })?; true }
@@ -1122,8 +1108,7 @@ pub fn init_cjk_fontdef_kr(mut fd: FontDef) -> bool fails { Error } {
 
 /// Registers the 16 Korean CID fonts (`DotumChe`, `Dotum`, `BatangChe`, `Batang`
 /// and Bold/Italic variants) in `doc` (`HPDF_UseKRFonts`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.use_kr_fonts(mut doc: Document) fails { Error } {
+priv fn core_document_use_kr_fonts(mut doc: Document) fails { Error } {
     let names: [str; 16] = [
         FONT_DOTUMCHE, FONT_DOTUMCHE_BOLD, FONT_DOTUMCHE_ITALIC, FONT_DOTUMCHE_BOLD_ITALIC,
         FONT_DOTUM, FONT_DOTUM_BOLD, FONT_DOTUM_ITALIC, FONT_DOTUM_BOLD_ITALIC,
@@ -1134,24 +1119,24 @@ pub fn Document.use_kr_fonts(mut doc: Document) fails { Error } {
 }
 
 test "fontdef_kr all 16 KR fonts initialization, widths, bboxes and styles" {
-    let doc = Document.new()?
-    doc.use_kr_fonts()?
+    let doc = core_document_new()?
+    core_document_use_kr_fonts(mut doc)?
     assert doc.fontdefs.len() == 16
-    assert (try doc.use_kr_fonts()).err() == .Some(.DuplicateRegistration)
+    assert (try core_document_use_kr_fonts(mut doc)).err() == .Some(.DuplicateRegistration)
 
-    let dc = doc.get_font_def(FONT_DOTUMCHE)?
-    assert dc.validate() && dc.valid && dc.def_type == .Cid
+    let dc = core_document_get_font_def(mut doc, FONT_DOTUMCHE)?
+    assert core_font_def_validate(dc) && dc.valid && dc.def_type == .Cid
     assert dc.ascent == 858 && dc.descent == -141 && dc.cap_height == 679
-    assert dc.cid_get_width(1) == 500 && dc.cid_get_width(8188) == 500
+    assert core_font_def_cid_get_width(dc, 1) == 500 && core_font_def_cid_get_width(dc, 8188) == 500
 
-    let d = doc.get_font_def(FONT_DOTUM)?
-    assert d.cid_get_width(1) == 333 && d.cid_get_width(4) == 625
+    let d = core_document_get_font_def(mut doc, FONT_DOTUM)?
+    assert core_font_def_cid_get_width(d, 1) == 333 && core_font_def_cid_get_width(d, 4) == 625
 
-    let bc = doc.get_font_def(FONT_BATANGCHE)?
+    let bc = core_document_get_font_def(mut doc, FONT_BATANGCHE)?
     assert bc.font_bbox.bottom == -154.0 && bc.font_bbox.top == 861.0
     assert bc.cap_height == 769 && (bc.flags & FONT_SERIF) != 0
 
-    let b_bi = doc.get_font_def(FONT_BATANG_BOLD_ITALIC)?
+    let b_bi = core_document_get_font_def(mut doc, FONT_BATANG_BOLD_ITALIC)?
     assert b_bi.stemv == 156 && b_bi.italic_angle == -11
-    assert b_bi.cid_get_width(8188) == 791
+    assert core_font_def_cid_get_width(b_bi, 8188) == 791
 }

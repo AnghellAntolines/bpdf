@@ -1,6 +1,235 @@
 namespace bpdf
 
-pub fn main() fails { Error, std.sys.IoError, std.Malformed, std.Overflow } {
+// Benchmark using only the public friendly facade (`Pdf`, `PdfPage`,
+// `TextStyle`, `FontSpec`, ...). It mirrors `bench/libharu_bench.c` so both
+// implementations perform the same high-level work.
+
+priv fn bench_page_size() -> PaperSize {
+    .Custom { width: 595.0, height: 842.0 }
+}
+
+priv fn bench_latin(
+    mut p: PdfPage,
+    pages: u64,
+    title_prefix: str
+) needs { std.sys.Fs } fails { PdfError } {
+    let helv = TextStyle.default().font(FontSpec.helvetica()).size(11.0)
+    let times = TextStyle.default().font(FontSpec.times_roman()).size(11.0)
+    let cour = TextStyle.default().font(FontSpec.courier()).size(11.0)
+    let hdr = TextStyle.default().font(FontSpec.helvetica_bold()).size(14.0)
+    for page_i in 0..pages {
+        if page_i > 0 {
+            p.next_page()?
+        }
+        p.text(40.0, 800.0, "${title_prefix} ${page_i + 1} - bpdf benchmark", hdr)?
+        for line in 0..40u64 {
+            let y = 770.0 - line.to_f32() * 18.0
+            let style = if (line % 3) == 0 {
+                helv
+            } else if (line % 3) == 1 {
+                times
+            } else {
+                cour
+            }
+            p.text(40.0, y, "Line ${line + 1}: The quick brown fox jumps over the lazy dog 0123456789.", style)?
+        }
+    }
+}
+
+priv fn bench_generate(
+    out_path: str,
+    pages: u64,
+    reps: u64,
+    compress: u64,
+    mode: str
+) needs { std.sys.Host } fails { PdfError } {
+    if pages == 0 || reps == 0 {
+        fail PdfError.InvalidArgument { detail: "pages y reps deben ser mayores que cero" }
+    }
+    if !(mode == "cjk" || mode == "latin" || mode == "images" ||
+         mode == "fonts" || mode == "extras" || mode == "encrypt") {
+        fail PdfError.InvalidArgument { detail: "modo desconocido: ${mode}" }
+    }
+    let is_cjk = mode == "cjk"
+    let is_latin = mode == "latin"
+    let is_images = mode == "images"
+    let is_fonts = mode == "fonts"
+    let is_extras = mode == "extras"
+    let is_encrypt = mode == "encrypt"
+    let compression = if compress != 0 { Compression.All } else { Compression.None }
+
+    let jp_text = "日本語テスト：こんにちは世界。"
+    let kr_text = "한국어 테스트 안녕하세요"
+    let cns_text = "简体中文测试：你好世界！"
+    let cnt_text = "繁體中文測試：你好世界！"
+
+    for _r in 0..reps {
+        let pdf = Pdf.new()
+            .compression(compression)
+            .metadata(Metadata {
+                title: "bpdf ${mode} benchmark",
+                ..Metadata.default()
+            })?
+        if is_cjk {
+            let hdr = TextStyle.default().font(FontSpec.helvetica_bold()).size(14.0)
+            let jp_h = TextStyle.default()
+                .font(FontSpec.cjk(.Jp, "MS-Mincho", "90ms-RKSJ-H")).size(16.0)
+            let jp_v = TextStyle.default()
+                .font(FontSpec.cjk(.Jp, "MS-Mincho", "90ms-RKSJ-V")).size(12.0)
+            let kr = TextStyle.default()
+                .font(FontSpec.cjk(.Kr, "Batang", "KSCms-UHC-H")).size(15.0)
+            let cns = TextStyle.default()
+                .font(FontSpec.cjk(.Cns, "SimSun", "GBK-EUC-H")).size(15.0)
+            let cnt = TextStyle.default()
+                .font(FontSpec.cjk(.Cnt, "MingLiU", "ETen-B5-H")).size(15.0)
+            let p = pdf.begin_page(bench_page_size())?
+            for page_i in 0..pages {
+                if page_i > 0 {
+                    p.next_page()?
+                }
+                p.text(40.0, 800.0, "Page ${page_i + 1} - bpdf benchmark", hdr)?
+                for line in 0..4u64 {
+                    let y = 760.0 - line.to_f32() * 95.0
+                    p.text(40.0, y, jp_text, jp_h)?
+                    p.text(40.0, y - 22.0, kr_text, kr)?
+                    p.text(40.0, y - 44.0, cns_text, cns)?
+                    p.text(40.0, y - 66.0, cnt_text, cnt)?
+                    p.text(520.0, y, jp_text, jp_v)?
+                }
+            }
+            pdf = p.finish()
+        } else if is_latin || is_encrypt {
+            if is_encrypt {
+                let spec = EncryptionSpec {
+                    owner: "owner_bench",
+                    user: "user_bench",
+                    mode: .Rc4_128,
+                    permissions: Permissions {
+                        print: true,
+                        copy: false,
+                        edit: false,
+                        edit_all: false,
+                    },
+                }
+                pdf.encrypt(spec)?
+            }
+            let prefix = if is_encrypt { "Encrypted Page" } else { "Page" }
+            let p = pdf.begin_page(bench_page_size())?
+            bench_latin(mut p, pages, prefix)?
+            pdf = p.finish()
+        } else if is_images {
+            let p = pdf.begin_page(bench_page_size())?
+            let img_paths: [str; 9] = [
+                "upstream/libharu/demo/pngsuite/basn2c08.png",
+                "upstream/libharu/demo/pngsuite/basn6a08.png",
+                "upstream/libharu/demo/pngsuite/basn3p04.png",
+                "upstream/libharu/demo/pngsuite/basn2c16.png",
+                "upstream/libharu/demo/pngsuite/basn0g08.png",
+                "upstream/libharu/demo/images/rgb.jpg",
+                "upstream/libharu/demo/images/gray.jpg",
+                "upstream/libharu/demo/rawimage/32_32_rgb.dat",
+                "upstream/libharu/demo/rawimage/32_32_gray.dat",
+            ]
+            let imgs: Vec<ImageId> = Vec.with_capacity(9)
+            for i in 0..7u64 {
+                imgs.push(p.load_image_file(img_paths[i])?)
+            }
+            imgs.push(p.load_raw_file(img_paths[7], 32, 32, .Rgb)?)
+            imgs.push(p.load_raw_file(img_paths[8], 32, 32, .Gray)?)
+            for page_i in 0..pages {
+                if page_i > 0 {
+                    p.next_page()?
+                }
+                for i in 0..9u64 {
+                    let x = 40.0 + (i % 3).to_f32() * 170.0
+                    let y = 650.0 - (i / 3).to_f32() * 170.0
+                    p.image(imgs[i], x, y, 148.0, 148.0, .Stretch)?
+                }
+            }
+            pdf = p.finish()
+        } else if is_fonts {
+            let ttf_style = TextStyle.default()
+                .font(FontSpec.from_file_encoded(
+                    "upstream/libharu/demo/ttfont/PenguinAttack.ttf", true, "WinAnsiEncoding"
+                ))
+                .size(14.0)
+            let t1_style = TextStyle.default()
+                .font(FontSpec.type1(
+                    "upstream/libharu/demo/type1/a010013l.afm",
+                    .Some("upstream/libharu/demo/type1/a010013l.pfb"),
+                ))
+                .size(14.0)
+            let p = pdf.begin_page(bench_page_size())?
+            for page_i in 0..pages {
+                if page_i > 0 {
+                    p.next_page()?
+                }
+                for line in 0..30u64 {
+                    let y = 790.0 - line.to_f32() * 25.0
+                    if (line % 2) == 0 {
+                        p.text(
+                            40.0,
+                            y,
+                            "TTF Line ${line + 1}: PenguinAttack 0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                            ttf_style,
+                        )?
+                    } else {
+                        p.text(
+                            40.0,
+                            y,
+                            "Type1 Line ${line + 1}: a010013l 0123456789 abcdefghijklmnopqrstuvwxyz",
+                            t1_style,
+                        )?
+                    }
+                }
+            }
+            pdf = p.finish()
+        } else if is_extras {
+            let shading = pdf.add_shading(40.0, 200.0, 500.0, 700.0)?
+            pdf.shading_add_vertex_rgb(shading, .NoConnection, 40.0, 500.0, 255, 0, 0)?
+            pdf.shading_add_vertex_rgb(shading, .NoConnection, 200.0, 500.0, 0, 255, 0)?
+            pdf.shading_add_vertex_rgb(shading, .NoConnection, 120.0, 700.0, 0, 0, 255)?
+            let root_title = std.bytes.of_str("Benchmark")
+            let root = pdf.add_bookmark_bytes(.None, root_title.view_of(), .None, true)?
+            let hdr = TextStyle.default().font(FontSpec.helvetica()).size(14.0)
+            let p = pdf.begin_page(bench_page_size())?
+            let open_dest: Option<DestinationId> = .None
+            for page_i in 0..pages {
+                if page_i > 0 {
+                    p.next_page()?
+                }
+                p.set_fill(Color.rgb(0.2, 0.4, 0.8))?
+                p.fill_rect(Rect.new(40.0, 280.0, 200.0, 360.0), Color.rgb(0.2, 0.4, 0.8))?
+                p.text(40.0, 800.0, "Extras Page ${page_i + 1} - bpdf benchmark", hdr)?
+                let dst = p.add_destination()?
+                p.set_shading(shading)?
+                let _uri = p.add_uri_link(
+                    Rect.new(70.0, 400.0, 220.0, 420.0), "https://example.com/bench"
+                )?
+                let _note = p.add_text_note(
+                    Rect.new(70.0, 430.0, 90.0, 450.0), "Note ${page_i + 1}"
+                )?
+                if page_i == 0 {
+                    open_dest = .Some(dst)
+                }
+            }
+            pdf = p.finish()
+            for page_i in 0..pages {
+                let title = std.bytes.of_str("Page ${page_i + 1}")
+                let pid = pdf.page_id_at(page_i)?
+                let dst = pdf.add_destination(pid)?
+                pdf.destination_set_xyz(dst, 0.0, 842.0, 1.0)?
+                let _child = pdf.add_bookmark_bytes(.Some(root), title.view_of(), .Some(dst), true)?
+            }
+            pdf.set_page_label_range(0, .Decimal, 1, .Some("P"))?
+            pdf.set_open_action(open_dest)?
+        }
+        pdf.save_to_file(out_path)?
+        pdf.close()
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow } {
     provide { std.sys.Host } {
         let args = std.os.args()
         let out_path: str = if args.len() > 0 { args[0].clone() } else { "/tmp/opencode/bench_blood.pdf" }
@@ -8,195 +237,14 @@ pub fn main() fails { Error, std.sys.IoError, std.Malformed, std.Overflow } {
         let reps: u64 = if args.len() > 2 { std.text.parse_u64(args[2])? } else { 1 }
         let compress: u64 = if args.len() > 3 { std.text.parse_u64(args[3])? } else { 1 }
         let mode: str = if args.len() > 4 { args[4].clone() } else { "cjk" }
-        if pages == 0 || reps == 0 {
-            fail .InvalidParameter
-        }
-        if !(mode == "cjk" || mode == "latin" || mode == "images" ||
-             mode == "fonts" || mode == "extras" || mode == "encrypt") {
-            fail .InvalidParameter
-        }
-        let is_cjk = mode == "cjk"
-        let is_latin = mode == "latin"
-        let is_images = mode == "images"
-        let is_fonts = mode == "fonts"
-        let is_extras = mode == "extras"
-        let is_encrypt = mode == "encrypt"
-
-        let jp_sjis: [u8; 30] = [
-            0x93, 0xFA, 0x96, 0x7B, 0x8C, 0xEA, 0x83, 0x65, 0x83, 0x58, 0x83, 0x67,
-            0x81, 0x46, 0x82, 0xB1, 0x82, 0xF1, 0x82, 0xC9, 0x82, 0xBF, 0x82, 0xCD,
-            0x90, 0xA2, 0x8A, 0x45, 0x81, 0x42,
-        ]
-        let kr_uhc: [u8; 24] = [
-            0xC7, 0xD1, 0xB1, 0xB9, 0xBE, 0xEE, 0x20, 0xC5, 0xD7, 0xBD, 0xBA, 0xC6,
-            0xAE, 0x20, 0xBE, 0xC8, 0xB3, 0xE7, 0xC7, 0xCF, 0xBC, 0xBC, 0xBF, 0xE4,
-        ]
-        let cns_gbk: [u8; 24] = [
-            0xBC, 0xF2, 0xCC, 0xE5, 0xD6, 0xD0, 0xCE, 0xC4, 0xB2, 0xE2, 0xCA, 0xD4,
-            0xA3, 0xBA, 0xC4, 0xE3, 0xBA, 0xC3, 0xCA, 0xC0, 0xBD, 0xE7, 0xA3, 0xA1,
-        ]
-        let cnt_b5: [u8; 24] = [
-            0xC1, 0x63, 0xC5, 0xE9, 0xA4, 0xA4, 0xA4, 0xE5, 0xB4, 0xFA, 0xB8, 0xD5,
-            0xA1, 0x47, 0xA7, 0x41, 0xA6, 0x6E, 0xA5, 0x40, 0xAC, 0xC9, 0xA1, 0x49,
-        ]
         let t0 = std.perf.now_ns()
-        for _r in 0..reps {
-            let doc = new_document_with_compression(if compress != 0 { COMP_ALL } else { COMP_NONE })?
-            set_info_attr(mut doc, .Title, "bpdf ${mode} benchmark")?
-            if is_cjk {
-                use_jp_fonts(mut doc)?
-                use_jp_encodings(mut doc)?
-                use_kr_fonts(mut doc)?
-                use_kr_encodings(mut doc)?
-                use_cns_fonts(mut doc)?
-                use_cns_encodings(mut doc)?
-                use_cnt_fonts(mut doc)?
-                use_cnt_encodings(mut doc)?
-                let f_hdr = get_font(mut doc, FONT_HELVETICA_BOLD, .Some(ENCODING_WIN_ANSI))?
-                let f_jp = get_font(mut doc, FONT_MS_MINCHO, .Some(ENCODING_90MS_RKSJ_H))?
-                let f_jp_v = get_font(mut doc, FONT_MS_MINCHO, .Some(ENCODING_90MS_RKSJ_V))?
-                let f_kr = get_font(mut doc, FONT_BATANG, .Some(ENCODING_KSCMS_UHC_H))?
-                let f_cns = get_font(mut doc, FONT_SIMSUN, .Some(ENCODING_GBK_EUC_H))?
-                let f_cnt = get_font(mut doc, FONT_MINGLIU, .Some(ENCODING_ETEN_B5_H))?
-                for p in 0..pages {
-                    let pg = add_page(mut doc)?
-                    page_set_width(mut doc.pages_tree.pages[pg], 595.0)?
-                    page_set_height(mut doc.pages_tree.pages[pg], 842.0)?
-                    page_begin_text(mut doc.pages_tree.pages[pg])?
-                    page_set_font_and_size(mut doc.pages_tree.pages[pg], f_hdr, 14.0)?
-                    page_text_out(mut doc.pages_tree.pages[pg], 40.0, 800.0, "Page ${p + 1} - bpdf benchmark")?
-                    for line in 0..4u64 {
-                        let y = 760.0 - line.to_f32() * 95.0
-                        page_set_font_and_size(mut doc.pages_tree.pages[pg], f_jp, 16.0)?
-                        page_text_out_bytes(mut doc.pages_tree.pages[pg], 40.0, y, jp_sjis)?
-                        page_set_font_and_size(mut doc.pages_tree.pages[pg], f_kr, 15.0)?
-                        page_text_out_bytes(mut doc.pages_tree.pages[pg], 40.0, y - 22.0, kr_uhc)?
-                        page_set_font_and_size(mut doc.pages_tree.pages[pg], f_cns, 15.0)?
-                        page_text_out_bytes(mut doc.pages_tree.pages[pg], 40.0, y - 44.0, cns_gbk)?
-                        page_set_font_and_size(mut doc.pages_tree.pages[pg], f_cnt, 15.0)?
-                        page_text_out_bytes(mut doc.pages_tree.pages[pg], 40.0, y - 66.0, cnt_b5)?
-                        page_set_font_and_size(mut doc.pages_tree.pages[pg], f_jp_v, 12.0)?
-                        page_text_out_bytes(mut doc.pages_tree.pages[pg], 520.0, y, jp_sjis)?
-                    }
-                    page_end_text(mut doc.pages_tree.pages[pg])?
-                }
-            } else if is_latin || is_encrypt {
-                let f_helv = get_font(mut doc, FONT_HELVETICA, .Some(ENCODING_WIN_ANSI))?
-                let f_times = get_font(mut doc, FONT_TIMES_ROMAN, .Some(ENCODING_WIN_ANSI))?
-                let f_cour = get_font(mut doc, FONT_COURIER, .Some(ENCODING_WIN_ANSI))?
-                if is_encrypt {
-                    set_password(mut doc, "owner_bench", "user_bench")?
-                    set_encryption_mode(mut doc, .R3, 16)?
-                    set_permission(mut doc, ENABLE_READ | ENABLE_PRINT)?
-                }
-                for p in 0..pages {
-                    let pg = add_page(mut doc)?
-                    page_set_width(mut doc.pages_tree.pages[pg], 595.0)?
-                    page_set_height(mut doc.pages_tree.pages[pg], 842.0)?
-                    page_begin_text(mut doc.pages_tree.pages[pg])?
-                    let prefix = if is_encrypt { "Encrypted Page" } else { "Page" }
-                    page_set_font_and_size(mut doc.pages_tree.pages[pg], f_helv, 14.0)?
-                    page_text_out(mut doc.pages_tree.pages[pg], 40.0, 800.0, "${prefix} ${p + 1} - bpdf benchmark")?
-                    for line in 0..40u64 {
-                        let buf = "Line ${line + 1}: The quick brown fox jumps over the lazy dog 0123456789."
-                        let y = 770.0 - line.to_f32() * 18.0
-                        if (line % 3) == 0 {
-                            page_set_font_and_size(mut doc.pages_tree.pages[pg], f_helv, 11.0)?
-                        } else if (line % 3) == 1 {
-                            page_set_font_and_size(mut doc.pages_tree.pages[pg], f_times, 11.0)?
-                        } else {
-                            page_set_font_and_size(mut doc.pages_tree.pages[pg], f_cour, 11.0)?
-                        }
-                        page_text_out(mut doc.pages_tree.pages[pg], 40.0, y, buf)?
-                    }
-                    page_end_text(mut doc.pages_tree.pages[pg])?
-                }
-            } else if is_images {
-                let imgs: [u64; 9] = [0; 9]
-                imgs[0] = load_png_image_from_file(mut doc, "upstream/libharu/demo/pngsuite/basn2c08.png")?
-                imgs[1] = load_png_image_from_file(mut doc, "upstream/libharu/demo/pngsuite/basn6a08.png")?
-                imgs[2] = load_png_image_from_file(mut doc, "upstream/libharu/demo/pngsuite/basn3p04.png")?
-                imgs[3] = load_png_image_from_file(mut doc, "upstream/libharu/demo/pngsuite/basn2c16.png")?
-                imgs[4] = load_png_image_from_file(mut doc, "upstream/libharu/demo/pngsuite/basn0g08.png")?
-                imgs[5] = load_jpeg_image_from_file(mut doc, "upstream/libharu/demo/images/rgb.jpg")?
-                imgs[6] = load_jpeg_image_from_file(mut doc, "upstream/libharu/demo/images/gray.jpg")?
-                imgs[7] = load_raw_image_from_file(mut doc, "upstream/libharu/demo/rawimage/32_32_rgb.dat", 32, 32, .DeviceRgb)?
-                imgs[8] = load_raw_image_from_file(mut doc, "upstream/libharu/demo/rawimage/32_32_gray.dat", 32, 32, .DeviceGray)?
-                for p in 0..pages {
-                    let pg = add_page(mut doc)?
-                    page_set_width(mut doc.pages_tree.pages[pg], 595.0)?
-                    page_set_height(mut doc.pages_tree.pages[pg], 842.0)?
-                    for i in 0..9u64 {
-                        let x = 40.0 + (i % 3).to_f32() * 170.0
-                        let y = 650.0 - (i / 3).to_f32() * 170.0
-                        doc_page_draw_image(mut doc, pg, imgs[i], x, y, 148.0, 148.0)?
-                    }
-                }
-            } else if is_fonts {
-                let ttf_name = load_ttfont_from_file(mut doc, "upstream/libharu/demo/ttfont/PenguinAttack.ttf", true)?
-                let t1_name = load_type1_font_from_file(
-                    mut doc,
-                    "upstream/libharu/demo/type1/a010013l.afm",
-                    .Some("upstream/libharu/demo/type1/a010013l.pfb"),
-                )?
-                let f_ttf = get_font(mut doc, ttf_name, .Some(ENCODING_WIN_ANSI))?
-                let f_t1 = get_font(mut doc, t1_name, .Some(ENCODING_WIN_ANSI))?
-                for p in 0..pages {
-                    let pg = add_page(mut doc)?
-                    page_set_width(mut doc.pages_tree.pages[pg], 595.0)?
-                    page_set_height(mut doc.pages_tree.pages[pg], 842.0)?
-                    page_begin_text(mut doc.pages_tree.pages[pg])?
-                    for line in 0..30u64 {
-                        let y = 790.0 - line.to_f32() * 25.0
-                        if (line % 2) == 0 {
-                            let buf = "TTF Line ${line + 1}: PenguinAttack 0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-                            page_set_font_and_size(mut doc.pages_tree.pages[pg], f_ttf, 14.0)?
-                            page_text_out(mut doc.pages_tree.pages[pg], 40.0, y, buf)?
-                        } else {
-                            let buf = "Type1 Line ${line + 1}: a010013l 0123456789 abcdefghijklmnopqrstuvwxyz"
-                            page_set_font_and_size(mut doc.pages_tree.pages[pg], f_t1, 14.0)?
-                            page_text_out(mut doc.pages_tree.pages[pg], 40.0, y, buf)?
-                        }
-                    }
-                    page_end_text(mut doc.pages_tree.pages[pg])?
-                }
-            } else if is_extras {
-                let sh = shading_new(mut doc, .FreeFormTriangleMesh, .DeviceRgb, 40.0, 200.0, 500.0, 700.0)?
-                shading_add_vertex_rgb(mut doc.shadings[sh], .NoConnection, 40.0, 500.0, 255, 0, 0)?
-                shading_add_vertex_rgb(mut doc.shadings[sh], .NoConnection, 200.0, 500.0, 0, 255, 0)?
-                shading_add_vertex_rgb(mut doc.shadings[sh], .NoConnection, 120.0, 700.0, 0, 0, 255)?
-                let f_hdr = get_font(mut doc, FONT_HELVETICA, .Some(ENCODING_WIN_ANSI))?
-                let root = create_outline(mut doc, .None, "Benchmark", .None)?
-                outline_set_opened(mut doc, root, true)?
-                let open_dst: u64 = 0
-                for p in 0..pages {
-                    let pg = add_page(mut doc)?
-                    page_set_width(mut doc.pages_tree.pages[pg], 595.0)?
-                    page_set_height(mut doc.pages_tree.pages[pg], 842.0)?
-                    page_set_rgb_fill(mut doc.pages_tree.pages[pg], 0.2, 0.4, 0.8)?
-                    page_rectangle(mut doc.pages_tree.pages[pg], 40.0, 280.0, 160.0, 80.0)?
-                    page_fill(mut doc.pages_tree.pages[pg])?
-                    page_begin_text(mut doc.pages_tree.pages[pg])?
-                    page_set_font_and_size(mut doc.pages_tree.pages[pg], f_hdr, 14.0)?
-                    page_text_out(mut doc.pages_tree.pages[pg], 40.0, 800.0, "Extras Page ${p + 1} - bpdf benchmark")?
-                    page_end_text(mut doc.pages_tree.pages[pg])?
-                    let dst = page_create_destination(mut doc, pg)?
-                    destination_set_xyz(mut doc.destinations[dst], 0.0, 842.0, 1.0)?
-                    if p == 0 { open_dst = dst }
-                    let item = create_outline(mut doc, .Some(root), "Page ${p + 1}", .None)?
-                    outline_set_destination(mut doc, item, .Some(dst))?
-                    let _uri = page_create_uri_link_annot(
-                        mut doc, pg, Rect.new(70.0, 400.0, 220.0, 420.0), "https://example.com/bench"
-                    )?
-                    let _note = page_create_text_annot(
-                        mut doc, pg, Rect.new(70.0, 430.0, 90.0, 450.0), "Note ${p + 1}", .None
-                    )?
-                    doc_page_set_shading(mut doc, pg, sh)?
-                }
-                add_page_label_styled(mut doc, 0, .Decimal, 1, .Some("P"))?
-                set_open_action_dest(mut doc, .Some(open_dst))?
+        let gen_res: Result<(), PdfError> = try bench_generate(out_path, pages, reps, compress, mode)
+        match gen_res {
+            .Ok(()) => (),
+            .Err(e) => {
+                std.sys.Stdio.eprintln("bench error: ${e}")
+                return 1
             }
-            save_to_file(mut doc, out_path)?
         }
         let elapsed = std.perf.now_ns() - t0
         let total_us = elapsed / 1000
@@ -204,5 +252,6 @@ pub fn main() fails { Error, std.sys.IoError, std.Malformed, std.Overflow } {
         let out_bytes = std.sys.Fs.read_regular_bounded(out_path, 4_000_000_000)?
         let out_len = out_bytes.len()
         std.sys.Stdio.write_out("impl=blood mode=${mode} pages=${pages} reps=${reps} compress=${compress} total_us=${total_us} avg_us=${avg_us} bytes=${out_len}\n")?
+        0
     }
 }

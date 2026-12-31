@@ -1,24 +1,16 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Simplified Chinese (CNS) CID font definitions and width tables ported from
 // `src/hpdf_fontdef_cns.c` (`SimSun` and `SimHei` sharing identical width table).
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_SIMSUN: str = "SimSun"
-pub const FONT_SIMSUN_BOLD: str = "SimSun,Bold"
-pub const FONT_SIMSUN_ITALIC: str = "SimSun,Italic"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_SIMSUN_BOLD_ITALIC: str = "SimSun,BoldItalic"
-pub const FONT_SIMHEI: str = "SimHei"
-pub const FONT_SIMHEI_BOLD: str = "SimHei,Bold"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_SIMHEI_ITALIC: str = "SimHei,Italic"
-pub const FONT_SIMHEI_BOLD_ITALIC: str = "SimHei,BoldItalic"
+priv const FONT_SIMSUN: str = "SimSun"
+priv const FONT_SIMSUN_BOLD: str = "SimSun,Bold"
+priv const FONT_SIMSUN_ITALIC: str = "SimSun,Italic"
+priv const FONT_SIMSUN_BOLD_ITALIC: str = "SimSun,BoldItalic"
+priv const FONT_SIMHEI: str = "SimHei"
+priv const FONT_SIMHEI_BOLD: str = "SimHei,Bold"
+priv const FONT_SIMHEI_ITALIC: str = "SimHei,Italic"
+priv const FONT_SIMHEI_BOLD_ITALIC: str = "SimHei,BoldItalic"
 
 priv const SIMSUN_W_ARRAY: [CidWidth; 127] = [
     CidWidth { cid: 668, width: 500 },
@@ -150,18 +142,16 @@ priv const SIMSUN_W_ARRAY: [CidWidth; 127] = [
     CidWidth { cid: 0xFFFF, width: 0 },
 ]
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cns_cid_get_width(cid: u16, dw: i16) -> i16 {
+priv fn cns_cid_get_width(cid: u16, dw: i16) -> i16 {
     bsearch_cid_width(SIMSUN_W_ARRAY, cid, dw)
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cns_cid_write_w(mut w_arr: PdfArray) fails { Error } {
+priv fn cns_cid_write_w(mut w_arr: PdfArray) fails { Error } {
     cid_write_w_from_slice(SIMSUN_W_ARRAY, mut w_arr)?
 }
 
 priv fn init_simsun(mut fd: FontDef, style: CidFontStyle) fails { Error } {
-    fd.init_cid_builtin(
+    core_font_def_init_cid_builtin(mut fd,
         .SimSun,
         859,
         -140,
@@ -174,7 +164,7 @@ priv fn init_simsun(mut fd: FontDef, style: CidFontStyle) fails { Error } {
 }
 
 priv fn init_simhei(mut fd: FontDef, style: CidFontStyle) fails { Error } {
-    fd.init_cid_builtin(
+    core_font_def_init_cid_builtin(mut fd,
         .SimSun,
         859,
         -140,
@@ -187,8 +177,7 @@ priv fn init_simhei(mut fd: FontDef, style: CidFontStyle) fails { Error } {
 }
 
 /// Initializes a Simplified Chinese CID `FontDef` if `fd.base_font` matches one.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn init_cjk_fontdef_cns(mut fd: FontDef) -> bool fails { Error } {
+priv fn init_cjk_fontdef_cns(mut fd: FontDef) -> bool fails { Error } {
     match fd.base_font {
         "SimSun" => { init_simsun(mut fd, CidFontStyle { bold: false, italic: false })?; true }
         "SimSun,Bold" => { init_simsun(mut fd, CidFontStyle { bold: true, italic: false })?; true }
@@ -204,8 +193,7 @@ pub fn init_cjk_fontdef_cns(mut fd: FontDef) -> bool fails { Error } {
 
 /// Registers the 8 Simplified Chinese CID fonts (`SimSun`, `SimHei` and Bold/Italic
 /// variants) in `doc` (`HPDF_UseCNSFonts`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.use_cns_fonts(mut doc: Document) fails { Error } {
+priv fn core_document_use_cns_fonts(mut doc: Document) fails { Error } {
     let names: [str; 8] = [
         FONT_SIMSUN, FONT_SIMSUN_BOLD, FONT_SIMSUN_ITALIC, FONT_SIMSUN_BOLD_ITALIC,
         FONT_SIMHEI, FONT_SIMHEI_BOLD, FONT_SIMHEI_ITALIC, FONT_SIMHEI_BOLD_ITALIC,
@@ -214,28 +202,28 @@ pub fn Document.use_cns_fonts(mut doc: Document) fails { Error } {
 }
 
 test "fontdef_cns SimSun and SimHei initialization, widths and styles" {
-    let doc = Document.new()?
-    doc.use_cns_fonts()?
+    let doc = core_document_new()?
+    core_document_use_cns_fonts(mut doc)?
     assert doc.fontdefs.len() == 8
-    assert (try doc.use_cns_fonts()).err() == .Some(.DuplicateRegistration)
+    assert (try core_document_use_cns_fonts(mut doc)).err() == .Some(.DuplicateRegistration)
 
-    let sun = doc.get_font_def(FONT_SIMSUN)?
-    assert sun.validate() && sun.valid && sun.def_type == .Cid
+    let sun = core_document_get_font_def(mut doc, FONT_SIMSUN)?
+    assert core_font_def_validate(sun) && sun.valid && sun.def_type == .Cid
     assert sun.ascent == 859 && sun.descent == -140 && sun.cap_height == 683
     assert sun.stemv == 78 && sun.flags == (FONT_SYMBOLIC | FONT_FIXED_WIDTH | FONT_SERIF)
-    assert sun.cid_get_width(668) == 500
-    assert sun.cid_get_width(7716) == 500
-    assert sun.cid_get_width(9999) == 1000
+    assert core_font_def_cid_get_width(sun, 668) == 500
+    assert core_font_def_cid_get_width(sun, 7716) == 500
+    assert core_font_def_cid_get_width(sun, 9999) == 1000
 
-    let sun_b = doc.get_font_def(FONT_SIMSUN_BOLD)?
+    let sun_b = core_document_get_font_def(mut doc, FONT_SIMSUN_BOLD)?
     assert sun_b.stemv == 156 && (sun_b.flags & FONT_FOURCE_BOLD) != 0
     assert (sun_b.flags & FONT_ITALIC) == 0
 
-    let hei_bi = doc.get_font_def(FONT_SIMHEI_BOLD_ITALIC)?
+    let hei_bi = core_document_get_font_def(mut doc, FONT_SIMHEI_BOLD_ITALIC)?
     assert hei_bi.cap_height == 769 && hei_bi.stemv == 156 && hei_bi.italic_angle == -11
     assert (hei_bi.flags & (FONT_FOURCE_BOLD | FONT_ITALIC)) == (FONT_FOURCE_BOLD | FONT_ITALIC)
 
     // Base font remains unmodified after styled variant initialization
-    let hei = doc.get_font_def(FONT_SIMHEI)?
+    let hei = core_document_get_font_def(mut doc, FONT_SIMHEI)?
     assert hei.stemv == 78 && hei.italic_angle == 0 && (hei.flags & FONT_SERIF) == 0
 }

@@ -1,16 +1,10 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Traditional Chinese (CNT) CMap encoders (`ETen-B5-H`, `ETen-B5-V`) and
 // CP950 Big5 Unicode table ported from `src/hpdf_encoder_cnt.c`.
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENCODING_ETEN_B5_H: str = "ETen-B5-H"
-pub const ENCODING_ETEN_B5_V: str = "ETen-B5-V"
+priv const ENCODING_ETEN_B5_H: str = "ETen-B5-H"
+priv const ENCODING_ETEN_B5_V: str = "ETen-B5-V"
 
 priv const CP950_UNICODE_ARRAY: [UnicodeMapEntry; 14826] = [
     UnicodeMapEntry { code: 0x0000, unicode: 0x0000 },
@@ -15121,21 +15115,18 @@ priv const ETEN_B5_CSR: [CidRange; 2] = [
 ]
 
 /// ETen-B5 (CP950 Big5) lead-byte predicate (`ETen_B5_IsLeadByte`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn eten_b5_is_lead_byte(b: u8) -> bool {
+priv fn eten_b5_is_lead_byte(b: u8) -> bool {
     b >= 0x81 && b <= 0xFE
 }
 
 /// ETen-B5 (CP950 Big5) trail-byte predicate (`ETen_B5_IsTrialByte`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn eten_b5_is_trail_byte(b: u8) -> bool {
+priv fn eten_b5_is_trail_byte(b: u8) -> bool {
     b >= 0x40 && b <= 0xFE
 }
 
 priv const CNT_NOTDEF_13648: [CidRange; 1] = [CidRange { from: 0x00, to: 0x1F, cid: 13648 }]
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cnt_cjk_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
+priv fn cnt_cjk_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     match builtin {
         .EtenB5H => bsearch_cmap_ranges_opt(CMAP_ARRAY_ETen_B5_H, code) ?? 0,
         .EtenB5V => {
@@ -15148,18 +15139,15 @@ pub fn cnt_cjk_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cnt_cjk_to_unicode(_builtin: CjkBuiltinCmap, code: u16) -> u16 {
+priv fn cnt_cjk_to_unicode(_builtin: CjkBuiltinCmap, code: u16) -> u16 {
     bsearch_unicode_entries(CP950_UNICODE_ARRAY, code)
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cnt_cjk_find_code_by_unicode(_builtin: CjkBuiltinCmap, unicode: u16) -> Option<u16> {
+priv fn cnt_cjk_find_code_by_unicode(_builtin: CjkBuiltinCmap, unicode: u16) -> Option<u16> {
     find_code_by_unicode(CP950_UNICODE_ARRAY, unicode)
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cnt_cjk_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
+priv fn cnt_cjk_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
     match builtin {
         .EtenB5H => write_cmap_sections_from_slices(ETEN_B5_CSR, CNT_NOTDEF_13648, CMAP_ARRAY_ETen_B5_H, [], mut s),
         .EtenB5V => write_cmap_sections_from_slices(ETEN_B5_CSR, CNT_NOTDEF_13648, CMAP_ARRAY_ETen_B5_H, CMAP_ARRAY_ETen_B5_V, mut s),
@@ -15167,8 +15155,7 @@ pub fn cnt_cjk_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cnt_cjk_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp_map: Vec<u16>) -> u32 {
+priv fn cnt_cjk_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp_map: Vec<u16>) -> u32 {
     match builtin {
         .EtenB5H => fill_cid_to_gid_from_slices(CMAP_ARRAY_ETen_B5_H, [], CP950_UNICODE_ARRAY, fontdef, mut tmp_map),
         .EtenB5V => fill_cid_to_gid_from_slices(CMAP_ARRAY_ETen_B5_H, CMAP_ARRAY_ETen_B5_V, CP950_UNICODE_ARRAY, fontdef, mut tmp_map),
@@ -15176,8 +15163,7 @@ pub fn cnt_cjk_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tm
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cnt_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
+priv fn cnt_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
     match builtin {
         .EtenB5H => materialize_builtin_cmap(mut cm, ETEN_B5_CSR, CNT_NOTDEF_13648, CMAP_ARRAY_ETen_B5_H, [], CP950_UNICODE_ARRAY, []),
         .EtenB5V => materialize_builtin_cmap(mut cm, ETEN_B5_CSR, CNT_NOTDEF_13648, CMAP_ARRAY_ETen_B5_H, CMAP_ARRAY_ETen_B5_V, CP950_UNICODE_ARRAY, []),
@@ -15186,15 +15172,14 @@ pub fn cnt_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
 }
 
 /// Initializes a Traditional Chinese CMap `Encoder` if `e.name` matches one.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn init_cjk_encoder_cnt(mut e: Encoder) -> bool fails { Error } {
+priv fn init_cjk_encoder_cnt(mut e: Encoder) -> bool fails { Error } {
     match e.name {
         "ETen-B5-H" => {
-            e.init_cjk_builtin(.EtenB5H, .EtenB5, .Horizontal, "Adobe", "CNS1", 0, 200, [1, 10, 25390])?
+            core_encoder_init_cjk_builtin(mut e, .EtenB5H, .EtenB5, .Horizontal, "Adobe", "CNS1", 0, 200, [1, 10, 25390])?
             true
         }
         "ETen-B5-V" => {
-            e.init_cjk_builtin(.EtenB5V, .EtenB5, .Vertical, "Adobe", "CNS1", 0, 920, [1, 10, 25391])?
+            core_encoder_init_cjk_builtin(mut e, .EtenB5V, .EtenB5, .Vertical, "Adobe", "CNS1", 0, 920, [1, 10, 25391])?
             true
         }
         _ => false,
@@ -15203,28 +15188,27 @@ pub fn init_cjk_encoder_cnt(mut e: Encoder) -> bool fails { Error } {
 
 /// Registers the 2 Traditional Chinese CMap encoders (`ETen-B5-H`, `ETen-B5-V`)
 /// in `doc` (`HPDF_UseCNTEncodings`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.use_cnt_encodings(mut doc: Document) fails { Error } {
+priv fn core_document_use_cnt_encodings(mut doc: Document) fails { Error } {
     let names: [str; 2] = [ENCODING_ETEN_B5_H, ENCODING_ETEN_B5_V]
     register_cmap_encoder_names(mut doc, names)?
 }
 
 test "encoder_cnt ETen-B5-H and ETen-B5-V, to_cid, to_unicode, byte_type and vertical" {
-    let doc = Document.new()?
-    doc.use_cnt_encodings()?
+    let doc = core_document_new()?
+    core_document_use_cnt_encodings(mut doc)?
     assert doc.encoders.len() == 2
-    assert (try doc.use_cnt_encodings()).err() == .Some(.DuplicateRegistration)
+    assert (try core_document_use_cnt_encodings(mut doc)).err() == .Some(.DuplicateRegistration)
 
-    let b5_h = doc.get_encoder(ENCODING_ETEN_B5_H)?
-    assert b5_h.get_type() == .DoubleByte && b5_h.get_writing_mode() == .Horizontal
-    assert b5_h.to_cid(0x0041) == 13681 // 13648 + (0x41 - 0x20)
-    assert b5_h.to_cid(0xA440) == 595
-    assert b5_h.to_unicode(0xA440) == 0x4E00 // CJK 'yi'
+    let b5_h = core_document_get_encoder(mut doc, ENCODING_ETEN_B5_H)?
+    assert core_encoder_get_type(b5_h) == .DoubleByte && core_encoder_get_writing_mode(b5_h) == .Horizontal
+    assert core_encoder_to_cid(b5_h, 0x0041) == 13681 // 13648 + (0x41 - 0x20)
+    assert core_encoder_to_cid(b5_h, 0xA440) == 595
+    assert core_encoder_to_unicode(b5_h, 0xA440) == 0x4E00 // CJK 'yi'
     let b5_sample: [u8; 3] = [0x81, 0x40, 0x41]
-    assert b5_h.get_byte_type(b5_sample, 0) == .Lead
-    assert b5_h.get_byte_type(b5_sample, 1) == .Trail
-    assert b5_h.get_byte_type(b5_sample, 2) == .Single
+    assert core_encoder_get_byte_type(b5_h, b5_sample, 0) == .Lead
+    assert core_encoder_get_byte_type(b5_h, b5_sample, 1) == .Trail
+    assert core_encoder_get_byte_type(b5_h, b5_sample, 2) == .Single
 
-    let b5_v = doc.get_encoder(ENCODING_ETEN_B5_V)?
-    assert b5_v.get_writing_mode() == .Vertical && b5_v.to_cid(0xA14B) == 13646
+    let b5_v = core_document_get_encoder(mut doc, ENCODING_ETEN_B5_V)?
+    assert core_encoder_get_writing_mode(b5_v) == .Vertical && core_encoder_to_cid(b5_v, 0xA14B) == 13646
 }

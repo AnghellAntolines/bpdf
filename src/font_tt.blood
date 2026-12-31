@@ -1,16 +1,10 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // TrueType single-byte font object, metrics, and PDF serialization ported from
 // `src/hpdf_font_tt.c`.
 
 /// Creates a single-byte TrueType `Font` instance (`HPDF_TTFont_New`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Font.new_tt(
+priv fn core_font_new_tt(
     self_ref: ObjRef,
     move fontdef: FontDef,
     move encoder: Encoder
@@ -25,8 +19,8 @@ pub fn Font.new_tt(
     let widths: Vec<i16> = Vec.filled(256, 0)
     let used: Vec<u8> = Vec.filled(256, 0)
     for i in 0..256u64 {
-        let u = encoder.to_unicode(i.to_u16())
-        widths[i] = fontdef.tt_get_char_width_pure(u)
+        let u = core_encoder_to_unicode(encoder, i.to_u16())
+        widths[i] = core_font_def_tt_get_char_width_pure(fontdef, u)
     }
 
     let base_font = if fontdef.tt is .Some(tt) {
@@ -35,17 +29,17 @@ pub fn Font.new_tt(
         fontdef.base_font.clone()
     }
 
-    let dict = PdfDict.new()
-    dict.add_name("Type", "Font")?
-    dict.add_name("BaseFont", base_font)?
-    dict.add_name("Subtype", "TrueType")?
+    let dict = core_pdf_dict_new()
+    core_pdf_dict_add_name(mut dict, "Type", "Font")?
+    core_pdf_dict_add_name(mut dict, "BaseFont", base_font)?
+    core_pdf_dict_add_name(mut dict, "Subtype", "TrueType")?
 
     if encoder.basic is .Some(be) {
-        dict.add_number("FirstChar", be.first_char.to_i32())?
-        dict.add_number("LastChar", be.last_char.to_i32())?
+        core_pdf_dict_add_number(mut dict, "FirstChar", be.first_char.to_i32())?
+        core_pdf_dict_add_number(mut dict, "LastChar", be.last_char.to_i32())?
     }
     if fontdef.missing_width != 0 {
-        dict.add_number("MissingWidth", fontdef.missing_width.to_i32())?
+        core_pdf_dict_add_number(mut dict, "MissingWidth", fontdef.missing_width.to_i32())?
     }
 
     Font {
@@ -74,19 +68,17 @@ priv fn tt_char_width_pure(f: Font, code: u8) -> i16 {
 }
 
 /// Marks single-byte `code` used in both `f` and `fontdef`, caching its width.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Font.tt_mark_code_used(mut f: Font, mut fontdef: FontDef, code: u8) {
+priv fn core_font_tt_mark_code_used(mut f: Font, mut fontdef: FontDef, code: u8) {
     let idx = code.to_u64()
     if idx < f.used.len() && f.used[idx] == 0 {
-        let u = f.encoder.to_unicode(code.to_u16())
-        fontdef.tt_mark_unicode_used(u)
+        let u = core_encoder_to_unicode(f.encoder, code.to_u16())
+        core_font_def_tt_mark_unicode_used(mut fontdef, u)
         f.used[idx] = 1
     }
 }
 
 /// Computes `TextWidth` for a single-byte TrueType font (`TextWidth` in `hpdf_font_tt.c`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn tt_font_text_width(f: Font, text: [u8]) -> TextWidth fails { Error } {
+priv fn tt_font_text_width(f: Font, text: [u8]) -> TextWidth fails { Error } {
     if f.widths.len() < 256 {
         fail .FontInvalidWidthsTable
     }
@@ -111,8 +103,7 @@ pub fn tt_font_text_width(f: Font, text: [u8]) -> TextWidth fails { Error } {
 }
 
 /// Measures text fitting inside `width` (`MeasureText` in `hpdf_font_tt.c`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn tt_font_measure_text(
+priv fn tt_font_measure_text(
     f: Font,
     text: [u8],
     width: f32,
@@ -152,8 +143,7 @@ pub fn tt_font_measure_text(
 
 /// Materializes the TrueType `/Font` dictionary, `/Widths`, `/Encoding`, and `/FontDescriptor`
 /// (with embedded `FontFile2` if `embedding == true`) into `xref`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Font.tt_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xref) fails { Error } {
+priv fn core_font_tt_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xref) fails { Error } {
     // Sync BaseFont if tag name was assigned after Font creation
     let base_font = if fontdef.tt is .Some(tt) {
         if !tt.base_font.is_empty() { tt.base_font.clone() } else { fontdef.base_font.clone() }
@@ -161,53 +151,53 @@ pub fn Font.tt_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xref) 
         fontdef.base_font.clone()
     }
     let out = f.dict.clone()
-    out.add_name("BaseFont", base_font)?
+    core_pdf_dict_add_name(mut out, "BaseFont", base_font)?
 
     let dref = ensure_font_descriptor(mut fontdef, f.filter, mut xref)?
-    out.add_ref("FontDescriptor", dref.id, dref.gen)?
+    core_pdf_dict_add_ref(mut out, "FontDescriptor", dref.id, dref.gen)?
 
     if f.encoder.basic is .Some(be) {
         let first = be.first_char.to_u64()
         let last = be.last_char.to_u64()
-        let warr = PdfArray.new()
+        let warr = core_pdf_array_new()
         for i in first..=last {
             let w: i32 = if i < f.widths.len() {
                 f.widths[i].to_i32()
             } else {
-                let u = f.encoder.to_unicode(i.to_u16())
-                fontdef.tt_get_char_width_pure(u).to_i32()
+                let u = core_encoder_to_unicode(f.encoder, i.to_u16())
+                core_font_def_tt_get_char_width_pure(fontdef, u).to_i32()
             }
-            warr.add_number(w)?
+            core_pdf_array_add_number(mut warr, w)?
         }
-        out.add("Widths", .Array(move warr))?
+        core_pdf_dict_add(mut out, "Widths", .Array(move warr))?
     }
 
-    f.encoder.write_to_dict(mut out)?
-    xref.set_obj(f.self_ref, .Dict(move out))?
+    core_encoder_write_to_dict(f.encoder, mut out)?
+    core_xref_set_obj(mut xref, f.self_ref, .Dict(move out))?
 }
 
 test "font_tt single-byte metrics, subsetting and PDF serialization" {
     let s = make_test_ttf(0)
-    let fd = FontDef.load_tt(move s, true)?
-    fd.tt_set_tag_name("HPDFAA")
-    let fd_light = fd.clone_lightweight()
-    let enc = Encoder.new_basic(ENCODING_WIN_ANSI)?
+    let fd = core_font_def_load_tt(move s, true)?
+    core_font_def_tt_set_tag_name(mut fd, "HPDFAA")
+    let fd_light = core_font_def_clone_lightweight(fd)
+    let enc = core_encoder_new_basic(ENCODING_WIN_ANSI)?
 
-    let xref = Xref.new(0)
-    let fref = xref.reserve()?
-    let f = Font.new_tt(fref, move fd_light, move enc)?
+    let xref = core_xref_new(0)
+    let fref = core_xref_reserve(mut xref)?
+    let f = core_font_new_tt(fref, move fd_light, move enc)?
 
-    let tw = f.text_width(std.bytes.of_str("HA").view_of())?
+    let tw = core_font_text_width(f, std.bytes.of_str("HA").view_of())?
     assert tw.numchars == 2
     assert tw.width == 722 + 667
 
-    f.tt_mark_code_used(mut fd, 0x48) // 'H'
-    f.tt_mark_code_used(mut fd, 0x41) // 'A'
-    f.tt_write_to_xref(mut fd, mut xref)?
+    core_font_tt_mark_code_used(mut f, mut fd, 0x48) // 'H'
+    core_font_tt_mark_code_used(mut f, mut fd, 0x41) // 'A'
+    core_font_tt_write_to_xref(mut f, mut fd, mut xref)?
 
-    if xref.get_entry_by_id(fref.id) is .Some(entry) {
-        let ms = MemStream.new()
-        entry.obj.write(mut ms)?
+    if core_xref_get_entry_by_id(xref, fref.id) is .Some(entry) {
+        let ms = core_mem_stream_new()
+        core_pdf_obj_write(entry.obj, mut ms)?
         let out = ms.buf.to_str()?
         assert out.contains("/Type /Font")
         assert out.contains("/Subtype /TrueType")

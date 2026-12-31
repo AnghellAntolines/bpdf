@@ -1,8 +1,3 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // PDF object model ported from `include/hpdf_objects.h` and:
@@ -12,21 +7,18 @@ namespace bpdf
 
 /// Indirect object reference (`id gen R`).
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct ObjRef {
+priv struct ObjRef {
     pub id: u32,
     pub gen: u16,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn ObjRef.new(id: u32, gen: u16) -> ObjRef {
+priv fn ObjRef.new(id: u32, gen: u16) -> ObjRef {
     ObjRef { id: id, gen: gen }
 }
 
 /// Object class tags matching `HPDF_OCLASS_*`.
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum ObjClass {
+priv enum ObjClass {
     Null,
     Boolean,
     Number,
@@ -41,16 +33,14 @@ pub enum ObjClass {
 }
 
 /// Key-value entry in a `PdfDict`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct DictEntry {
+priv struct DictEntry {
     pub key: str,
     pub value: PdfObj,
     pub hidden: bool,
 }
 
 /// PDF dictionary object, optionally carrying a content stream.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct PdfDict {
+priv struct PdfDict {
     pub entries: Vec<DictEntry>,
     pub stream: Option<MemStream>,
     pub filter: u32,
@@ -60,14 +50,12 @@ pub struct PdfDict {
 }
 
 /// PDF array object.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct PdfArray {
+priv struct PdfArray {
     pub items: Vec<PdfObj>,
 }
 
 /// Unified PDF object value.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum PdfObj {
+priv enum PdfObj {
     Null,
     Boolean(bool),
     Number(i32),
@@ -84,31 +72,26 @@ pub enum PdfObj {
 
 // --- Constructors & validation ---
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfObj.null() -> PdfObj {
+priv fn PdfObj.null() -> PdfObj {
     .Null
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfObj.boolean(v: bool) -> PdfObj {
+priv fn PdfObj.boolean(v: bool) -> PdfObj {
     .Boolean(v)
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfObj.number(v: i32) -> PdfObj {
+priv fn PdfObj.number(v: i32) -> PdfObj {
     .Number(v)
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfObj.real(v: f32) -> PdfObj fails { Error } {
+priv fn PdfObj.real(v: f32) -> PdfObj fails { Error } {
     if v > LIMIT_MAX_REAL || v < LIMIT_MIN_REAL {
         fail .RealOutOfRange
     }
     .Real(v)
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfObj.name(s: str) -> PdfObj fails { Error } {
+priv fn PdfObj.name(s: str) -> PdfObj fails { Error } {
     if s.len() == 0 {
         fail .NameInvalidValue
     }
@@ -118,16 +101,14 @@ pub fn PdfObj.name(s: str) -> PdfObj fails { Error } {
     .Name(s.clone())
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfObj.string_from_str(s: str) -> PdfObj fails { Error } {
+priv fn PdfObj.string_from_str(s: str) -> PdfObj fails { Error } {
     if s.len() > LIMIT_MAX_STRING_LEN {
         fail .StringOutOfRange
     }
     .String(std.bytes.of_str(s))
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfObj.string_from_bytes(b: [u8]) -> PdfObj fails { Error } {
+priv fn PdfObj.string_from_bytes(b: [u8]) -> PdfObj fails { Error } {
     if b.len() > LIMIT_MAX_STRING_LEN {
         fail .StringOutOfRange
     }
@@ -137,61 +118,55 @@ pub fn PdfObj.string_from_bytes(b: [u8]) -> PdfObj fails { Error } {
 /// Creates a PDF string object whose serialized bytes are UTF-16BE (`<FEFF...>`)
 /// produced by `e` from a Blood UTF-8 `str`, while retaining the UTF-8 bytes for
 /// `get_attr`. For single-byte encoders the scalars are mapped through the code page.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfObj.string_with_encoder(s: str, e: Encoder) -> PdfObj fails { Error } {
+priv fn PdfObj.string_with_encoder(s: str, e: Encoder) -> PdfObj fails { Error } {
     if s.len() > LIMIT_MAX_STRING_LEN {
         fail .StringOutOfRange
     }
-    if !e.validate() {
+    if !core_encoder_validate(e) {
         fail .InvalidEncoder
     }
     let enc = e.clone()
     if enc.encoder_type == .Uninitialized {
-        enc.ensure_initialized()?
+        core_encoder_ensure_initialized(mut enc)?
     }
     let raw = std.bytes.of_str(s)
-    let encoded = enc.encode_pdf_string_text(s)
+    let encoded = core_encoder_encode_pdf_string_text(enc, s)
     .StringEncoded(move raw, move encoded)
 }
 
 /// Byte-slice variant of `PdfObj.string_with_encoder` for non-UTF-8 single/double-byte encodings.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfObj.string_from_bytes_with_encoder(b: [u8], e: Encoder) -> PdfObj fails { Error } {
+priv fn PdfObj.string_from_bytes_with_encoder(b: [u8], e: Encoder) -> PdfObj fails { Error } {
     if b.len() > LIMIT_MAX_STRING_LEN {
         fail .StringOutOfRange
     }
-    if !e.validate() {
+    if !core_encoder_validate(e) {
         fail .InvalidEncoder
     }
     let enc = e.clone()
     if enc.encoder_type == .Uninitialized {
-        enc.ensure_initialized()?
+        core_encoder_ensure_initialized(mut enc)?
     }
     let raw = b.to_vec()
-    let encoded = enc.encode_pdf_string(raw.view_of())
+    let encoded = core_encoder_encode_pdf_string(enc, raw.view_of())
     .StringEncoded(move raw, move encoded)
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfObj.binary(b: [u8]) -> PdfObj fails { Error } {
+priv fn PdfObj.binary(b: [u8]) -> PdfObj fails { Error } {
     if b.len() > LIMIT_MAX_STRING_LEN {
         fail .BinaryLengthErr
     }
     .Binary(b.to_vec())
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfObj.direct(b: [u8]) -> PdfObj {
+priv fn PdfObj.direct(b: [u8]) -> PdfObj {
     .Direct(b.to_vec())
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfObj.indirect_ref(id: u32, gen: u16) -> PdfObj {
+priv fn PdfObj.indirect_ref(id: u32, gen: u16) -> PdfObj {
     .Ref(ObjRef.new(id, gen))
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfObj.obj_class(obj: view PdfObj) -> ObjClass {
+priv fn PdfObj.obj_class(obj: view PdfObj) -> ObjClass {
     match obj {
         .Null => .Null,
         .Boolean(_) => .Boolean,
@@ -208,20 +183,17 @@ pub fn PdfObj.obj_class(obj: view PdfObj) -> ObjClass {
 }
 
 /// Compares two byte slices lexicographically (matching `HPDF_String_Cmp`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn string_cmp(a: [u8], b: [u8]) -> Ordering {
+priv fn string_cmp(a: [u8], b: [u8]) -> Ordering {
     std.bytes.cmp(a, b)
 }
 
 // --- PdfArray ---
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfArray.new() -> PdfArray {
+priv fn PdfArray.new() -> PdfArray {
     PdfArray { items: Vec.new() }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfArray.from_box(r: Rect) -> PdfArray fails { Error } {
+priv fn PdfArray.from_box(r: Rect) -> PdfArray fails { Error } {
     let arr = PdfArray.new()
     arr.add_real(r.left)?
     arr.add_real(r.bottom)?
@@ -230,18 +202,15 @@ pub fn PdfArray.from_box(r: Rect) -> PdfArray fails { Error } {
     arr
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfArray.len(arr: PdfArray) -> u64 {
+priv fn PdfArray.len(arr: PdfArray) -> u64 {
     arr.items.len()
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfArray.clear(mut arr: PdfArray) {
+priv fn PdfArray.clear(mut arr: PdfArray) {
     arr.items.clear()
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfArray.add(mut arr: PdfArray, move item: PdfObj) fails { Error } {
+priv fn PdfArray.add(mut arr: PdfArray, move item: PdfObj) fails { Error } {
     if arr.items.len() >= LIMIT_MAX_ARRAY {
         fail .ArrayCountErr
     }
@@ -250,8 +219,7 @@ pub fn PdfArray.add(mut arr: PdfArray, move item: PdfObj) fails { Error } {
 
 /// Inserts `item` before `index` (`HPDF_Array_Insert`). In Blood the target is
 /// identified by position instead of by object pointer identity.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfArray.insert(mut arr: PdfArray, index: u64, move item: PdfObj) fails { Error } {
+priv fn PdfArray.insert(mut arr: PdfArray, index: u64, move item: PdfObj) fails { Error } {
     if index >= arr.items.len() {
         fail .ArrayItemNotFound
     }
@@ -270,42 +238,35 @@ pub fn PdfArray.insert(mut arr: PdfArray, index: u64, move item: PdfObj) fails {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfArray.add_number(mut arr: PdfArray, v: i32) fails { Error } {
+priv fn PdfArray.add_number(mut arr: PdfArray, v: i32) fails { Error } {
     arr.add(.Number(v))?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfArray.add_real(mut arr: PdfArray, v: f32) fails { Error } {
+priv fn PdfArray.add_real(mut arr: PdfArray, v: f32) fails { Error } {
     let r = PdfObj.real(v)?
     arr.add(move r)?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfArray.add_null(mut arr: PdfArray) fails { Error } {
+priv fn PdfArray.add_null(mut arr: PdfArray) fails { Error } {
     arr.add(.Null)?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfArray.add_name(mut arr: PdfArray, s: str) fails { Error } {
+priv fn PdfArray.add_name(mut arr: PdfArray, s: str) fails { Error } {
     let n = PdfObj.name(s)?
     arr.add(move n)?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfArray.add_ref(mut arr: PdfArray, id: u32, gen: u16) fails { Error } {
+priv fn PdfArray.add_ref(mut arr: PdfArray, id: u32, gen: u16) fails { Error } {
     arr.add(.Ref(ObjRef.new(id, gen)))?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfArray.get_view(arr: PdfArray, index: u64) -> Option<view PdfObj> {
+priv fn PdfArray.get_view(arr: PdfArray, index: u64) -> Option<view PdfObj> {
     arr.items.get_view(index)
 }
 
 // --- PdfDict ---
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfDict.new() -> PdfDict {
+priv fn PdfDict.new() -> PdfDict {
     PdfDict {
         entries: Vec.new(),
         stream: .None,
@@ -316,11 +277,10 @@ pub fn PdfDict.new() -> PdfDict {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfDict.new_stream() -> PdfDict {
+priv fn PdfDict.new_stream() -> PdfDict {
     PdfDict {
         entries: Vec.new(),
-        stream: .Some(MemStream.new()),
+        stream: .Some(core_mem_stream_new()),
         filter: STREAM_FILTER_NONE,
         filter_params: Vec.new(),
         hidden: false,
@@ -328,13 +288,11 @@ pub fn PdfDict.new_stream() -> PdfDict {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfDict.len(d: PdfDict) -> u64 {
+priv fn PdfDict.len(d: PdfDict) -> u64 {
     d.entries.len()
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfDict.find_index(d: PdfDict, key: str) -> Option<u64> {
+priv fn PdfDict.find_index(d: PdfDict, key: str) -> Option<u64> {
     for i in 0..d.entries.len() {
         if d.entries[i].key == key {
             return .Some(i)
@@ -344,8 +302,7 @@ pub fn PdfDict.find_index(d: PdfDict, key: str) -> Option<u64> {
 }
 
 /// Inserts or replaces `key` in `d` (matching `HPDF_Dict_Add`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfDict.add(mut d: PdfDict, key: str, move value: PdfObj) fails { Error } {
+priv fn PdfDict.add(mut d: PdfDict, key: str, move value: PdfObj) fails { Error } {
     if key.len() == 0 || key.len() > LIMIT_MAX_NAME_LEN {
         fail .NameOutOfRange
     }
@@ -361,8 +318,7 @@ pub fn PdfDict.add(mut d: PdfDict, key: str, move value: PdfObj) fails { Error }
 }
 
 /// Inserts or replaces a hidden entry (skipped during serialization, matching `HPDF_OTYPE_HIDDEN`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfDict.add_hidden(mut d: PdfDict, key: str, move value: PdfObj) fails { Error } {
+priv fn PdfDict.add_hidden(mut d: PdfDict, key: str, move value: PdfObj) fails { Error } {
     if key.len() == 0 || key.len() > LIMIT_MAX_NAME_LEN {
         fail .NameOutOfRange
     }
@@ -378,43 +334,36 @@ pub fn PdfDict.add_hidden(mut d: PdfDict, key: str, move value: PdfObj) fails { 
 }
 
 /// Attaches a `/DecodeParms` parameter dictionary for stream filters (matching `HPDF_Dict_Add_FilterParams`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfDict.add_filter_params(mut d: PdfDict, move params: PdfDict) fails { Error } {
+priv fn PdfDict.add_filter_params(mut d: PdfDict, move params: PdfDict) fails { Error } {
     if d.filter_params.len() >= LIMIT_MAX_ARRAY {
         fail .ArrayCountErr
     }
     d.filter_params.push(move params)
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfDict.add_name(mut d: PdfDict, key: str, value: str) fails { Error } {
+priv fn PdfDict.add_name(mut d: PdfDict, key: str, value: str) fails { Error } {
     let n = PdfObj.name(value)?
     d.add(key, move n)?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfDict.add_number(mut d: PdfDict, key: str, value: i32) fails { Error } {
+priv fn PdfDict.add_number(mut d: PdfDict, key: str, value: i32) fails { Error } {
     d.add(key, .Number(value))?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfDict.add_real(mut d: PdfDict, key: str, value: f32) fails { Error } {
+priv fn PdfDict.add_real(mut d: PdfDict, key: str, value: f32) fails { Error } {
     let r = PdfObj.real(value)?
     d.add(key, move r)?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfDict.add_boolean(mut d: PdfDict, key: str, value: bool) fails { Error } {
+priv fn PdfDict.add_boolean(mut d: PdfDict, key: str, value: bool) fails { Error } {
     d.add(key, .Boolean(value))?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfDict.add_ref(mut d: PdfDict, key: str, id: u32, gen: u16) fails { Error } {
+priv fn PdfDict.add_ref(mut d: PdfDict, key: str, id: u32, gen: u16) fails { Error } {
     d.add(key, .Ref(ObjRef.new(id, gen)))?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfDict.get_view(d: PdfDict, key: str) -> Option<view PdfObj> {
+priv fn PdfDict.get_view(d: PdfDict, key: str) -> Option<view PdfObj> {
     if d.find_index(key) is .Some(idx) {
         return .Some(d.entries[idx].value)
     }
@@ -422,8 +371,7 @@ pub fn PdfDict.get_view(d: PdfDict, key: str) -> Option<view PdfObj> {
 }
 
 /// Finds the first key in `d` whose value is `PdfObj.Ref(target)`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfDict.find_key_by_ref(d: PdfDict, target: ObjRef) -> Option<str> {
+priv fn PdfDict.find_key_by_ref(d: PdfDict, target: ObjRef) -> Option<str> {
     for i in 0..d.entries.len() {
         if d.entries[i].value is .Ref(r) {
             if r == target {
@@ -434,8 +382,7 @@ pub fn PdfDict.find_key_by_ref(d: PdfDict, target: ObjRef) -> Option<str> {
     .None
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfDict.remove(mut d: PdfDict, key: str) -> bool {
+priv fn PdfDict.remove(mut d: PdfDict, key: str) -> bool {
     if d.find_index(key) is .Some(idx) {
         let last = d.entries.len() - 1
         if idx != last {
@@ -451,39 +398,35 @@ pub fn PdfDict.remove(mut d: PdfDict, key: str) -> bool {
 
 // --- Serialization to MemStream ---
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfArray.write(arr: PdfArray, mut out: MemStream) fails { Error } {
+priv fn PdfArray.write(arr: PdfArray, mut out: MemStream) fails { Error } {
     let no_enc: Option<Encrypt> = .None
     arr.write_encrypted(mut out, mut no_enc)?
 }
 
 /// Serializes `arr` into `out`, encrypting string/binary elements when `enc` is `.Some`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfArray.write_encrypted(
+priv fn PdfArray.write_encrypted(
     arr: PdfArray,
     mut out: MemStream,
     mut enc: Option<Encrypt>
 ) fails { Error } {
-    out.write_byte(0x5B) // '['
+    core_mem_stream_write_byte(mut out, 0x5B) // '['
     for i in 0..arr.items.len() {
         arr.items[i].write_encrypted(mut out, mut enc)?
         if i + 1 < arr.items.len() {
-            out.write_byte(0x20) // ' '
+            core_mem_stream_write_byte(mut out, 0x20) // ' '
         }
     }
-    out.write_byte(0x5D) // ']'
+    core_mem_stream_write_byte(mut out, 0x5D) // ']'
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfDict.write(d: PdfDict, mut out: MemStream) fails { Error } {
+priv fn PdfDict.write(d: PdfDict, mut out: MemStream) fails { Error } {
     let no_enc: Option<Encrypt> = .None
     d.write_encrypted(mut out, mut no_enc)?
 }
 
 /// Serializes `d` (and any attached stream) into `out`, encrypting when `enc` is `.Some`
 /// unless `d.is_encrypt_dict` is true.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfDict.write_encrypted(
+priv fn PdfDict.write_encrypted(
     d: PdfDict,
     mut out: MemStream,
     mut enc: Option<Encrypt>
@@ -499,39 +442,39 @@ pub fn PdfDict.write_encrypted(
     let stream_len: u64 = 0
     if d.stream is .Some(st) {
         if has_flate {
-            flate_buf = std.compress.deflate.deflate_zlib(st.view_of())
+            flate_buf = std.compress.deflate.deflate_zlib(core_mem_stream_view_of(st))
             stream_len = flate_buf.len()
         } else {
-            stream_len = st.len()
+            stream_len = core_mem_stream_len(st)
         }
     }
 
-    out.write_str("<<\n")
+    core_mem_stream_write_str(mut out, "<<\n")
 
     // Mirrors HPDF_Dict_Write: when a stream is present, `/Filter` is derived
     // from `filter` as an array of names (Flate, DCT, CCITT in that order).
     // Note: `Length` is written as a direct integer here (valid PDF) rather
     // than requiring an indirect `Length` object as libharu does.
     if has_stream && d.filter != STREAM_FILTER_NONE {
-        out.write_str("/Filter [")
+        core_mem_stream_write_str(mut out, "/Filter [")
         let first = true
         if (d.filter & STREAM_FILTER_FLATE_DECODE) != 0 {
-            out.write_str("/FlateDecode")
+            core_mem_stream_write_str(mut out, "/FlateDecode")
             first = false
         }
         if (d.filter & STREAM_FILTER_DCT_DECODE) != 0 {
-            if !first { out.write_byte(0x20) }
-            out.write_str("/DCTDecode")
+            if !first { core_mem_stream_write_byte(mut out, 0x20) }
+            core_mem_stream_write_str(mut out, "/DCTDecode")
             first = false
         }
         if (d.filter & STREAM_FILTER_CCITT_DECODE) != 0 {
-            if !first { out.write_byte(0x20) }
-            out.write_str("/CCITTFaxDecode")
+            if !first { core_mem_stream_write_byte(mut out, 0x20) }
+            core_mem_stream_write_str(mut out, "/CCITTFaxDecode")
             first = false
         }
-        out.write_str("]\n")
+        core_mem_stream_write_str(mut out, "]\n")
         if !d.filter_params.is_empty() {
-            out.write_str("/DecodeParms [")
+            core_mem_stream_write_str(mut out, "/DecodeParms [")
             for pi in 0..d.filter_params.len() {
                 if d.is_encrypt_dict {
                     d.filter_params[pi].write(mut out)?
@@ -539,10 +482,10 @@ pub fn PdfDict.write_encrypted(
                     d.filter_params[pi].write_encrypted(mut out, mut enc)?
                 }
                 if pi + 1 < d.filter_params.len() {
-                    out.write_byte(0x20)
+                    core_mem_stream_write_byte(mut out, 0x20)
                 }
             }
-            out.write_str("]\n")
+            core_mem_stream_write_str(mut out, "]\n")
         }
     }
 
@@ -556,138 +499,336 @@ pub fn PdfDict.write_encrypted(
             continue
         }
         if entry.key == "Length" && has_stream {
-            out.write_escape_name("Length")
-            out.write_byte(0x20)
-            out.write_uint(stream_len.to_u32())
-            out.write_byte(0x0A)
+            core_mem_stream_write_escape_name(mut out, "Length")
+            core_mem_stream_write_byte(mut out, 0x20)
+            core_mem_stream_write_uint(mut out, stream_len.to_u32())
+            core_mem_stream_write_byte(mut out, 0x0A)
             wrote_length = true
             continue
         }
-        out.write_escape_name(entry.key)
-        out.write_byte(0x20)
+        core_mem_stream_write_escape_name(mut out, entry.key)
+        core_mem_stream_write_byte(mut out, 0x20)
         if d.is_encrypt_dict {
             entry.value.write(mut out)?
         } else {
             entry.value.write_encrypted(mut out, mut enc)?
         }
-        out.write_byte(0x0A)
+        core_mem_stream_write_byte(mut out, 0x0A)
     }
 
     if has_stream && !wrote_length {
-        out.write_escape_name("Length")
-        out.write_byte(0x20)
-        out.write_uint(stream_len.to_u32())
-        out.write_byte(0x0A)
+        core_mem_stream_write_escape_name(mut out, "Length")
+        core_mem_stream_write_byte(mut out, 0x20)
+        core_mem_stream_write_uint(mut out, stream_len.to_u32())
+        core_mem_stream_write_byte(mut out, 0x0A)
     }
 
-    out.write_str(">>")
+    core_mem_stream_write_str(mut out, ">>")
 
     if has_stream {
-        out.write_str("\nstream\n")
+        core_mem_stream_write_str(mut out, "\nstream\n")
         if has_flate {
             if d.is_encrypt_dict || !encrypt_reset_and_crypt_into(mut enc, mut out.buf, flate_buf.view_of()) {
-                out.write(flate_buf.view_of())
+                core_mem_stream_write(mut out, flate_buf.view_of())
             }
         } else if d.stream is .Some(st) {
-            if d.is_encrypt_dict || !encrypt_reset_and_crypt_into(mut enc, mut out.buf, st.view_of()) {
-                out.write(st.view_of())
+            if d.is_encrypt_dict || !encrypt_reset_and_crypt_into(mut enc, mut out.buf, core_mem_stream_view_of(st)) {
+                core_mem_stream_write(mut out, core_mem_stream_view_of(st))
             }
         }
-        out.write_str("\nendstream")
+        core_mem_stream_write_str(mut out, "\nendstream")
     }
 }
 
 /// Serializes any `PdfObj` into `out` in PDF syntax.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfObj.write(obj: PdfObj, mut out: MemStream) fails { Error } {
+priv fn PdfObj.write(obj: PdfObj, mut out: MemStream) fails { Error } {
     let no_enc: Option<Encrypt> = .None
     obj.write_encrypted(mut out, mut no_enc)?
 }
 
 /// Serializes any `PdfObj` into `out`, encrypting string/binary/stream payloads when `enc` is `.Some`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfObj.write_encrypted(
+priv fn PdfObj.write_encrypted(
     obj: PdfObj,
     mut out: MemStream,
     mut enc: Option<Encrypt>
 ) fails { Error } {
     match obj {
-        .Null => out.write_str("null"),
+        .Null => core_mem_stream_write_str(mut out, "null"),
         .Boolean(v) => {
             if v {
-                out.write_str("true")
+                core_mem_stream_write_str(mut out, "true")
             } else {
-                out.write_str("false")
+                core_mem_stream_write_str(mut out, "false")
             }
         }
-        .Number(v) => out.write_int(v),
-        .Real(v) => out.write_real(v),
-        .Name(s) => out.write_escape_name(s),
+        .Number(v) => core_mem_stream_write_int(mut out, v),
+        .Real(v) => core_mem_stream_write_real(mut out, v),
+        .Name(s) => core_mem_stream_write_escape_name(mut out, s),
         .String(b) => {
             if enc.is_some() {
-                out.write_byte(0x3C) // '<'
+                core_mem_stream_write_byte(mut out, 0x3C) // '<'
                 let _ = encrypt_reset_and_write_hex_into(mut enc, mut out.buf, b.view_of())
-                out.write_byte(0x3E) // '>'
+                core_mem_stream_write_byte(mut out, 0x3E) // '>'
             } else {
-                out.write_escape_text(b.view_of())
+                core_mem_stream_write_escape_text(mut out, b.view_of())
             }
         }
         .StringEncoded(_, encoded) => {
-            out.write_byte(0x3C) // '<'
+            core_mem_stream_write_byte(mut out, 0x3C) // '<'
             if !encrypt_reset_and_write_hex_into(mut enc, mut out.buf, encoded.view_of()) {
-                out.write_binary(encoded.view_of())
+                core_mem_stream_write_binary(mut out, encoded.view_of())
             }
-            out.write_byte(0x3E) // '>'
+            core_mem_stream_write_byte(mut out, 0x3E) // '>'
         }
         .Binary(b) => {
             if b.is_empty() {
-                out.write_str("<>")
+                core_mem_stream_write_str(mut out, "<>")
             } else {
-                out.write_byte(0x3C) // '<'
+                core_mem_stream_write_byte(mut out, 0x3C) // '<'
                 if !encrypt_reset_and_write_hex_into(mut enc, mut out.buf, b.view_of()) {
-                    out.write_binary(b.view_of())
+                    core_mem_stream_write_binary(mut out, b.view_of())
                 }
-                out.write_byte(0x3E) // '>'
+                core_mem_stream_write_byte(mut out, 0x3E) // '>'
             }
         }
-        .Direct(b) => out.write(b.view_of()),
+        .Direct(b) => core_mem_stream_write(mut out, b.view_of()),
         .Ref(r) => {
-            out.write_uint(r.id)
-            out.write_byte(0x20)
-            out.write_uint(r.gen.to_u32())
-            out.write_str(" R")
+            core_mem_stream_write_uint(mut out, r.id)
+            core_mem_stream_write_byte(mut out, 0x20)
+            core_mem_stream_write_uint(mut out, r.gen.to_u32())
+            core_mem_stream_write_str(mut out, " R")
         }
         .Array(arr) => arr.write_encrypted(mut out, mut enc)?,
         .Dict(d) => d.write_encrypted(mut out, mut enc)?,
     }
 }
 
+
+priv fn core_obj_ref_new(id: u32, gen: u16) -> ObjRef {
+    ObjRef.new(id, gen)
+}
+
+
+priv fn core_pdf_array_add_name(mut arr: PdfArray, s: str) fails { Error } {
+    PdfArray.add_name(mut arr, s)?
+}
+
+
+priv fn core_pdf_array_add_real(mut arr: PdfArray, v: f32) fails { Error } {
+    PdfArray.add_real(mut arr, v)?
+}
+
+
+priv fn core_pdf_array_add_ref(mut arr: PdfArray, id: u32, gen: u16) fails { Error } {
+    PdfArray.add_ref(mut arr, id, gen)?
+}
+
+
+priv fn core_pdf_array_clear(mut arr: PdfArray) {
+    PdfArray.clear(mut arr)
+}
+
+
+priv fn core_pdf_array_from_box(r: Rect) -> PdfArray fails { Error } {
+    PdfArray.from_box(r)?
+}
+
+
+priv fn core_pdf_array_get_view(arr: PdfArray, index: u64) -> Option<view PdfObj> {
+    PdfArray.get_view(arr, index)
+}
+
+
+priv fn core_pdf_array_len(arr: PdfArray) -> u64 {
+    PdfArray.len(arr)
+}
+
+
+priv fn core_pdf_array_new() -> PdfArray {
+    PdfArray.new()
+}
+
+
+priv fn core_pdf_dict_add(mut d: PdfDict, key: str, move value: PdfObj) fails { Error } {
+    PdfDict.add(mut d, key, move value)?
+}
+
+
+priv fn core_pdf_dict_add_boolean(mut d: PdfDict, key: str, value: bool) fails { Error } {
+    PdfDict.add_boolean(mut d, key, value)?
+}
+
+
+priv fn core_pdf_dict_add_name(mut d: PdfDict, key: str, value: str) fails { Error } {
+    PdfDict.add_name(mut d, key, value)?
+}
+
+
+priv fn core_pdf_dict_add_number(mut d: PdfDict, key: str, value: i32) fails { Error } {
+    PdfDict.add_number(mut d, key, value)?
+}
+
+
+priv fn core_pdf_dict_add_real(mut d: PdfDict, key: str, value: f32) fails { Error } {
+    PdfDict.add_real(mut d, key, value)?
+}
+
+
+priv fn core_pdf_dict_add_ref(mut d: PdfDict, key: str, id: u32, gen: u16) fails { Error } {
+    PdfDict.add_ref(mut d, key, id, gen)?
+}
+
+
+priv fn core_pdf_dict_find_index(d: PdfDict, key: str) -> Option<u64> {
+    PdfDict.find_index(d, key)
+}
+
+
+priv fn core_pdf_dict_find_key_by_ref(d: PdfDict, target: ObjRef) -> Option<str> {
+    PdfDict.find_key_by_ref(d, target)
+}
+
+
+priv fn core_pdf_dict_get_view(d: PdfDict, key: str) -> Option<view PdfObj> {
+    PdfDict.get_view(d, key)
+}
+
+
+priv fn core_pdf_dict_len(d: PdfDict) -> u64 {
+    PdfDict.len(d)
+}
+
+
+priv fn core_pdf_dict_new() -> PdfDict {
+    PdfDict.new()
+}
+
+
+priv fn core_pdf_dict_new_stream() -> PdfDict {
+    PdfDict.new_stream()
+}
+
+
+priv fn core_pdf_dict_remove(mut d: PdfDict, key: str) -> bool {
+    PdfDict.remove(mut d, key)
+}
+
+
+priv fn core_pdf_dict_write(d: PdfDict, mut out: MemStream) fails { Error } {
+    PdfDict.write(d, mut out)?
+}
+
+
+priv fn core_pdf_obj_number(v: i32) -> PdfObj {
+    PdfObj.number(v)
+}
+
+
+priv fn core_pdf_obj_string_from_bytes(b: [u8]) -> PdfObj fails { Error } {
+    PdfObj.string_from_bytes(b)?
+}
+
+
+priv fn core_pdf_obj_string_from_bytes_with_encoder(b: [u8], e: Encoder) -> PdfObj fails { Error } {
+    PdfObj.string_from_bytes_with_encoder(b, e)?
+}
+
+
+priv fn core_pdf_obj_string_from_str(s: str) -> PdfObj fails { Error } {
+    PdfObj.string_from_str(s)?
+}
+
+
+priv fn core_pdf_obj_string_with_encoder(s: str, e: Encoder) -> PdfObj fails { Error } {
+    PdfObj.string_with_encoder(s, e)?
+}
+
+
+priv fn core_pdf_obj_write_encrypted(obj: PdfObj, mut out: MemStream, mut enc: Option<Encrypt>) fails { Error } {
+    PdfObj.write_encrypted(obj, mut out, mut enc)?
+}
+
+
+priv fn core_pdf_array_add(mut arr: PdfArray, move item: PdfObj) fails { Error } {
+    PdfArray.add(mut arr, move item)?
+}
+
+
+priv fn core_pdf_array_add_number(mut arr: PdfArray, v: i32) fails { Error } {
+    PdfArray.add_number(mut arr, v)?
+}
+
+
+priv fn core_pdf_obj_binary(b: [u8]) -> PdfObj fails { Error } {
+    PdfObj.binary(b)?
+}
+
+
+priv fn core_pdf_obj_boolean(v: bool) -> PdfObj {
+    PdfObj.boolean(v)
+}
+
+
+priv fn core_pdf_obj_real(v: f32) -> PdfObj fails { Error } {
+    PdfObj.real(v)?
+}
+
+
+priv fn core_pdf_array_insert(mut arr: PdfArray, index: u64, move item: PdfObj) fails { Error } {
+    PdfArray.insert(mut arr, index, move item)?
+}
+
+
+priv fn core_pdf_dict_add_hidden(mut d: PdfDict, key: str, move value: PdfObj) fails { Error } {
+    PdfDict.add_hidden(mut d, key, move value)?
+}
+
+
+priv fn core_pdf_array_add_null(mut arr: PdfArray) fails { Error } {
+    PdfArray.add_null(mut arr)?
+}
+
+
+priv fn core_pdf_dict_add_filter_params(mut d: PdfDict, move params: PdfDict) fails { Error } {
+    PdfDict.add_filter_params(mut d, move params)?
+}
+
+
+priv fn core_pdf_array_write(arr: PdfArray, mut out: MemStream) fails { Error } {
+    PdfArray.write(arr, mut out)?
+}
+
+
+priv fn core_pdf_obj_write(obj: PdfObj, mut out: MemStream) fails { Error } {
+    PdfObj.write(obj, mut out)?
+}
+
 test "objects primitive serialization" {
-    let s = MemStream.new()
+    let s = core_mem_stream_new()
     PdfObj.null().write(mut s)?
-    s.write_byte(0x20)
+    core_mem_stream_write_byte(mut s, 0x20)
     PdfObj.boolean(true).write(mut s)?
-    s.write_byte(0x20)
+    core_mem_stream_write_byte(mut s, 0x20)
     PdfObj.boolean(false).write(mut s)?
-    s.write_byte(0x20)
+    core_mem_stream_write_byte(mut s, 0x20)
     PdfObj.number(-42).write(mut s)?
-    s.write_byte(0x20)
+    core_mem_stream_write_byte(mut s, 0x20)
     let r = PdfObj.real(3.5)?
     r.write(mut s)?
-    s.write_byte(0x20)
+    core_mem_stream_write_byte(mut s, 0x20)
     let n = PdfObj.name("Type")?
     n.write(mut s)?
-    s.write_byte(0x20)
+    core_mem_stream_write_byte(mut s, 0x20)
     let st = PdfObj.string_from_str("hello")?
     st.write(mut s)?
-    s.write_byte(0x20)
+    core_mem_stream_write_byte(mut s, 0x20)
     let bin_empty = PdfObj.binary([])?
     bin_empty.write(mut s)?
-    s.write_byte(0x20)
+    core_mem_stream_write_byte(mut s, 0x20)
     let bin_data: [u8; 2] = [0xDE, 0xAD]
     let bin = PdfObj.binary(bin_data)?
     bin.write(mut s)?
-    s.write_byte(0x20)
+    core_mem_stream_write_byte(mut s, 0x20)
     PdfObj.indirect_ref(5, 0).write(mut s)?
 
     let text = s.buf.to_str()?
@@ -701,7 +842,7 @@ test "objects array and dict serialization" {
     dict.add_ref("Parent", 2, 0)?
     dict.add("MediaBox", .Array(move box_arr))?
 
-    let s = MemStream.new()
+    let s = core_mem_stream_new()
     dict.write(mut s)?
     let out = s.buf.to_str()?
     assert out == "<<\n/Type /Page\n/Parent 2 0 R\n/MediaBox [0 0 612 792]\n>>"
@@ -710,12 +851,12 @@ test "objects array and dict serialization" {
 test "objects dict stream with flate" {
     let dict = PdfDict.new_stream()
     dict.filter = STREAM_FILTER_FLATE_DECODE
-    let st = MemStream.new()
-    st.write_str("q 0 0 100 100 re f Q\n")
+    let st = core_mem_stream_new()
+    core_mem_stream_write_str(mut st, "q 0 0 100 100 re f Q\n")
     dict.stream = .Some(move st)
-    let s = MemStream.new()
+    let s = core_mem_stream_new()
     dict.write(mut s)?
-    let v = s.view_of()
+    let v = core_mem_stream_view_of(s)
     let n = v.len()
     assert std.bytes.find(v, 0, n, std.bytes.of_str("/Filter [/FlateDecode]").view_of()) < n
     assert std.bytes.find(v, 0, n, std.bytes.of_str("/Length ").view_of()) < n
@@ -726,10 +867,10 @@ test "objects dict stream with flate" {
 test "objects dict stream with DCT and CCITT filters" {
     let dict = PdfDict.new_stream()
     dict.filter = STREAM_FILTER_DCT_DECODE | STREAM_FILTER_CCITT_DECODE
-    let st = MemStream.new()
-    st.write_str("encoded-image-bytes")
+    let st = core_mem_stream_new()
+    core_mem_stream_write_str(mut st, "encoded-image-bytes")
     dict.stream = .Some(move st)
-    let s = MemStream.new()
+    let s = core_mem_stream_new()
     dict.write(mut s)?
     let text = s.buf.to_str()?
     assert text.contains("/Filter [/DCTDecode /CCITTFaxDecode]")
@@ -749,11 +890,11 @@ test "objects dict hidden entry and DecodeParms" {
     dict.add_hidden("_FILE_NAME", move fname)?
     assert dict.get_view("_FILE_NAME").is_some()
 
-    let st = MemStream.new()
-    st.write_str("fax")
+    let st = core_mem_stream_new()
+    core_mem_stream_write_str(mut st, "fax")
     dict.stream = .Some(move st)
 
-    let s = MemStream.new()
+    let s = core_mem_stream_new()
     dict.write(mut s)?
     let text = s.buf.to_str()?
     assert text.contains("/Filter [/CCITTFaxDecode]")
@@ -761,7 +902,7 @@ test "objects dict hidden entry and DecodeParms" {
     assert !text.contains("_FILE_NAME")
 
     // Repeated write must stay identical (idempotent DecodeParms)
-    let s2 = MemStream.new()
+    let s2 = core_mem_stream_new()
     dict.write(mut s2)?
     assert s2.buf.to_str()? == text
 }
@@ -774,7 +915,7 @@ test "objects array insert, dict remove and validation errors" {
     arr.insert(2, .Number(4))?
     assert arr.len() == 4
     if arr.get_view(0) is .Some(v0) { assert v0.obj_class() == .Number }
-    let arr_text = MemStream.new()
+    let arr_text = core_mem_stream_new()
     arr.write(mut arr_text)?
     assert arr_text.buf.to_str()? == "[1 2 4 3]"
     let bad = try arr.insert(9, .Number(5))
@@ -786,7 +927,7 @@ test "objects array insert, dict remove and validation errors" {
     dict.add_number("A", 3)?
     assert dict.len() == 2
     if dict.get_view("A") is .Some(va) {
-        let ta = MemStream.new()
+        let ta = core_mem_stream_new()
         va.write(mut ta)?
         assert ta.buf.to_str()? == "3"
     } else {
@@ -813,36 +954,36 @@ test "objects array insert, dict remove and validation errors" {
 }
 
 test "objects encoded string serialization" {
-    let win = Encoder.new_basic(ENCODING_WIN_ANSI)?
+    let win = core_encoder_new_basic(ENCODING_WIN_ANSI)?
     // Euro sign (0x80 -> U+20AC) and 'A' (0x41 -> U+0041) in WinAnsiEncoding
     let win_bytes: [u8; 2] = [0x80, 0x41]
     let obj_win = PdfObj.string_from_bytes_with_encoder(win_bytes, win)?
     assert obj_win.obj_class() == .String
-    let ms1 = MemStream.new()
+    let ms1 = core_mem_stream_new()
     obj_win.write(mut ms1)?
     assert ms1.buf.to_str()? == "<FEFF20AC0041>"
 
-    let iso2 = Encoder.new_basic(ENCODING_ISO8859_2)?
+    let iso2 = core_encoder_new_basic(ENCODING_ISO8859_2)?
     let iso_bytes: [u8; 1] = [0xA1] // Aogonek U+0104
     let obj_iso = PdfObj.string_from_bytes_with_encoder(iso_bytes, iso2)?
-    let ms2 = MemStream.new()
+    let ms2 = core_mem_stream_new()
     obj_iso.write(mut ms2)?
     assert ms2.buf.to_str()? == "<FEFF0104>"
 
     let utf8 = new_utf8_encoder()
     let obj_utf = PdfObj.string_with_encoder("Caf\u{00E9}", utf8)?
-    let ms3 = MemStream.new()
+    let ms3 = core_mem_stream_new()
     obj_utf.write(mut ms3)?
     assert ms3.buf.to_str()? == "<FEFF00430061006600E9>"
 
     // Blood str input is UTF-8: a single-byte encoder maps the scalars to its code page.
     let obj_win_text = PdfObj.string_with_encoder("Caf\u{00E9} \u{20AC}", win)?
-    let ms4 = MemStream.new()
+    let ms4 = core_mem_stream_new()
     obj_win_text.write(mut ms4)?
     assert ms4.buf.to_str()? == "<FEFF00430061006600E9002020AC>"
 
     let obj_iso_text = PdfObj.string_with_encoder("\u{0104}\u{0141}", iso2)?
-    let ms5 = MemStream.new()
+    let ms5 = core_mem_stream_new()
     obj_iso_text.write(mut ms5)?
     assert ms5.buf.to_str()? == "<FEFF01040141>"
 }

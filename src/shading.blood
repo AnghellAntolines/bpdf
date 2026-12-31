@@ -1,8 +1,3 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Shading pattern objects ported from `src/hpdf_shading.c`.
@@ -36,8 +31,7 @@ priv fn encode_shading_coord(val: f32, lo: f32, hi: f32) -> u32 {
 }
 
 /// PDF shading stream object (`HPDF_Shading`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct Shading {
+priv struct Shading {
     pub self_ref: ObjRef,
     pub doc_id: u64,
     pub dict: PdfDict,
@@ -49,8 +43,7 @@ pub struct Shading {
 }
 
 /// Creates a new Type-4 Free-Form Gouraud-Shaded Triangle Mesh shading (`HPDF_Shading_New`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Shading.new(
+priv fn Shading.new(
     self_ref: ObjRef,
     doc_id: u64,
     shading_type: ShadingType,
@@ -68,23 +61,23 @@ pub fn Shading.new(
         _ => fail .InvalidColorSpace,
     }
 
-    let decode = PdfArray.new()
-    decode.add_real(x_min)?
-    decode.add_real(x_max)?
-    decode.add_real(y_min)?
-    decode.add_real(y_max)?
+    let decode = core_pdf_array_new()
+    core_pdf_array_add_real(mut decode, x_min)?
+    core_pdf_array_add_real(mut decode, x_max)?
+    core_pdf_array_add_real(mut decode, y_min)?
+    core_pdf_array_add_real(mut decode, y_max)?
     for _i in 0..3u64 {
-        decode.add_real(0.0)?
-        decode.add_real(1.0)?
+        core_pdf_array_add_real(mut decode, 0.0)?
+        core_pdf_array_add_real(mut decode, 1.0)?
     }
 
-    let dict = PdfDict.new_stream()
-    dict.add_number("ShadingType", 4)?
-    dict.add_name("ColorSpace", col_name)?
-    dict.add_number("BitsPerCoordinate", 32)?
-    dict.add_number("BitsPerComponent", 8)?
-    dict.add_number("BitsPerFlag", 8)?
-    dict.add("Decode", .Array(move decode))?
+    let dict = core_pdf_dict_new_stream()
+    core_pdf_dict_add_number(mut dict, "ShadingType", 4)?
+    core_pdf_dict_add_name(mut dict, "ColorSpace", col_name)?
+    core_pdf_dict_add_number(mut dict, "BitsPerCoordinate", 32)?
+    core_pdf_dict_add_number(mut dict, "BitsPerComponent", 8)?
+    core_pdf_dict_add_number(mut dict, "BitsPerFlag", 8)?
+    core_pdf_dict_add(mut dict, "Decode", .Array(move decode))?
 
     Shading {
         self_ref: self_ref,
@@ -99,17 +92,15 @@ pub fn Shading.new(
 }
 
 /// Validates that `s` is an active Type-4 shading object.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Shading.validate(s: Shading) -> bool {
+priv fn Shading.validate(s: Shading) -> bool {
     if !s.valid || s.self_ref.id == 0 {
         return false
     }
-    s.dict.get_view("ShadingType").is_some() && s.dict.get_view("Decode").is_some()
+    core_pdf_dict_get_view(s.dict, "ShadingType").is_some() && core_pdf_dict_get_view(s.dict, "Decode").is_some()
 }
 
 /// Appends a single RGB vertex to a Free-Form Triangle Mesh shading (`HPDF_Shading_AddVertexRGB`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Shading.add_vertex_rgb(
+priv fn Shading.add_vertex_rgb(
     mut s: Shading,
     edge_flag: ShadingEdgeFlag,
     x: f32,
@@ -127,12 +118,12 @@ pub fn Shading.add_vertex_rgb(
     let taken = std.mem.replace(mut s.dict.stream, .None)
     match move taken {
         .Some(st) => {
-            st.write_byte(edge_flag_byte(edge_flag))
+            core_mem_stream_write_byte(mut st, edge_flag_byte(edge_flag))
             st.buf.push_u32_be(ex)
             st.buf.push_u32_be(ey)
-            st.write_byte(r)
-            st.write_byte(g)
-            st.write_byte(b)
+            core_mem_stream_write_byte(mut st, r)
+            core_mem_stream_write_byte(mut st, g)
+            core_mem_stream_write_byte(mut st, b)
             s.dict.stream = .Some(move st)
         }
         .None => fail .InvalidStream,
@@ -140,14 +131,33 @@ pub fn Shading.add_vertex_rgb(
 }
 
 /// Writes `s` stream dictionary into `xref`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Shading.write_to_xref(s: Shading, mut xref: Xref) fails { Error } {
-    xref.set_obj(s.self_ref, .Dict(s.dict.clone()))?
+priv fn Shading.write_to_xref(s: Shading, mut xref: Xref) fails { Error } {
+    core_xref_set_obj(mut xref, s.self_ref, .Dict(s.dict.clone()))?
+}
+
+
+priv fn core_shading_add_vertex_rgb(mut s: Shading, edge_flag: ShadingEdgeFlag, x: f32, y: f32, r: u8, g: u8, b: u8) fails { Error } {
+    Shading.add_vertex_rgb(mut s, edge_flag, x, y, r, g, b)?
+}
+
+
+priv fn core_shading_validate(s: Shading) -> bool {
+    Shading.validate(s)
+}
+
+
+priv fn core_shading_write_to_xref(s: Shading, mut xref: Xref) fails { Error } {
+    Shading.write_to_xref(s, mut xref)?
+}
+
+
+priv fn core_shading_new(self_ref: ObjRef, doc_id: u64, shading_type: ShadingType, color_space: ColorSpace, x_min: f32, x_max: f32, y_min: f32, y_max: f32) -> Shading fails { Error } {
+    Shading.new(self_ref, doc_id, shading_type, color_space, x_min, x_max, y_min, y_max)?
 }
 
 test "shading creation, RGB vertex encoding, page operator and errors" {
-    let xref = Xref.new(0)
-    let sh_ref = xref.reserve()?
+    let xref = core_xref_new(0)
+    let sh_ref = core_xref_reserve(mut xref)?
     let sh = Shading.new(sh_ref, 1, .FreeFormTriangleMesh, .DeviceRgb, 0.0, 100.0, 0.0, 100.0)?
     assert sh.validate()
 
@@ -157,8 +167,8 @@ test "shading creation, RGB vertex encoding, page operator and errors" {
 
     if sh.dict.stream is .Some(st) {
         // 3 vertices * (1 flag + 4 X + 4 Y + 3 RGB) = 36 bytes
-        assert st.len() == 36
-        let v = st.view_of()
+        assert core_mem_stream_len(st) == 36
+        let v = core_mem_stream_view_of(st)
         // Vertex 0 at (0,0) red=(255,0,0)
         assert v[0] == 0
         assert v[1] == 0 && v[4] == 0
@@ -171,19 +181,19 @@ test "shading creation, RGB vertex encoding, page operator and errors" {
     }
 
     sh.write_to_xref(mut xref)?
-    let ms = MemStream.new()
-    sh.dict.write(mut ms)?
-    let v = ms.view_of()
+    let ms = core_mem_stream_new()
+    core_pdf_dict_write(sh.dict, mut ms)?
+    let v = core_mem_stream_view_of(ms)
     let n = v.len()
     assert std.bytes.find(v, 0, n, std.bytes.of_str("/ShadingType 4").view_of()) < n
     assert std.bytes.find(v, 0, n, std.bytes.of_str("/ColorSpace /DeviceRGB").view_of()) < n
     assert std.bytes.find(v, 0, n, std.bytes.of_str("/BitsPerCoordinate 32").view_of()) < n
     assert std.bytes.find(v, 0, n, std.bytes.of_str("/Decode [0 100 0 100 0 1 0 1 0 1]").view_of()) < n
 
-    let page = Page.new(xref.reserve()?, xref.reserve()?)?
-    page.set_shading(sh)?
+    let page = core_page_new(core_xref_reserve(mut xref)?, core_xref_reserve(mut xref)?)?
+    core_page_set_shading(mut page, sh)?
     assert page.active_stream.buf.to_str()?.contains("/Sh0 sh\n")
 
-    let bad_cs = try Shading.new(xref.reserve()?, 1, .FreeFormTriangleMesh, .DeviceGray, 0.0, 1.0, 0.0, 1.0)
+    let bad_cs = try Shading.new(core_xref_reserve(mut xref)?, 1, .FreeFormTriangleMesh, .DeviceGray, 0.0, 1.0, 0.0, 1.0)
     assert bad_cs.err() == .Some(.InvalidColorSpace)
 }

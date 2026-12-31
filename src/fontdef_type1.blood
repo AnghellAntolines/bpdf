@@ -1,15 +1,9 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Type1 font definition (`.afm` + `.pfb`) ported from `src/hpdf_fontdef_type1.c`.
 
 /// Creates a blank Type1 `FontDef` (`HPDF_Type1FontDef_New`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.new_type1() -> FontDef {
+priv fn core_font_def_new_type1() -> FontDef {
     FontDef {
         sig_bytes: FONTDEF_SIG_BYTES,
         base_font: "",
@@ -86,7 +80,7 @@ priv fn slice_trimmed_str(src: [u8], pos: u64) -> str fails { Error } {
 }
 
 priv fn load_afm(mut fd: FontDef, mut stream: MemStream) fails { Error } {
-    let line0 = stream.read_ln() ?? fail .InvalidAfmHeader
+    let line0 = core_mem_stream_read_ln(mut stream) ?? fail .InvalidAfmHeader
     let (kw0, _) = get_keyword_token(line0.view_of(), 0)? ?? fail .InvalidAfmHeader
     if kw0 != "StartFontMetrics" {
         fail .InvalidAfmHeader
@@ -103,7 +97,7 @@ priv fn load_afm(mut fd: FontDef, mut stream: MemStream) fails { Error } {
 
     let widths_count: u64 = 0
     loop {
-        let line = stream.read_ln() ?? fail .StreamEof
+        let line = core_mem_stream_read_ln(mut stream) ?? fail .StreamEof
         let line_v = line.view_of()
         let kw_res = get_keyword_token(line_v, 0)?
         if kw_res is .None {
@@ -177,7 +171,7 @@ priv fn load_afm(mut fd: FontDef, mut stream: MemStream) fails { Error } {
 
     let widths: Vec<CharData> = Vec.with_capacity(widths_count)
     for _i in 0..widths_count {
-        let line = stream.read_ln() ?? fail .StreamEof
+        let line = core_mem_stream_read_ln(mut stream) ?? fail .StreamEof
         let lv = line.view_of()
 
         let (ckw, p_after_c) = get_keyword_token(lv, 0)? ?? fail .InvalidCharMetricsData
@@ -216,7 +210,7 @@ priv fn load_afm(mut fd: FontDef, mut stream: MemStream) fails { Error } {
 }
 
 priv fn load_type1_font_data(mut fd: FontDef, font_stream: MemStream) fails { Error } {
-    let raw = font_stream.view_of()
+    let raw = core_mem_stream_view_of(font_stream)
     let eexec_needle = std.bytes.of_str("eexec")
     let clear_needle = std.bytes.of_str("cleartomark")
 
@@ -242,7 +236,7 @@ priv fn load_type1_font_data(mut fd: FontDef, font_stream: MemStream) fails { Er
             t1.length1 = len1.to_u32()
             t1.length2 = len2.to_u32()
             t1.length3 = len3.to_u32()
-            t1.font_data = .Some(MemStream.from_bytes(raw))
+            t1.font_data = .Some(core_mem_stream_from_bytes(raw))
             fd.type1 = .Some(move t1)
         }
         .None => fail .InvalidFontdefData,
@@ -250,10 +244,9 @@ priv fn load_type1_font_data(mut fd: FontDef, font_stream: MemStream) fails { Er
 }
 
 /// Loads a Type1 font definition from an AFM stream and optional PFB/PFA stream (`HPDF_Type1FontDef_Load`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.load_type1(mut afm: MemStream, font_data: Option<MemStream>) -> FontDef fails { Error } {
-    let fd = FontDef.new_type1()
-    afm.seek(0, .SeekSet)?
+priv fn core_font_def_load_type1(mut afm: MemStream, font_data: Option<MemStream>) -> FontDef fails { Error } {
+    let fd = core_font_def_new_type1()
+    core_mem_stream_seek(mut afm, 0, .SeekSet)?
     load_afm(mut fd, mut afm)?
     if font_data is .Some(fdata) {
         load_type1_font_data(mut fd, fdata)?
@@ -263,8 +256,7 @@ pub fn FontDef.load_type1(mut afm: MemStream, font_data: Option<MemStream>) -> F
 
 /// Populates the width table of a Type1 `FontDef` (`HPDF_Type1FontDef_SetWidths`),
 /// stopping at sentinel `unicode == 0xFFFF`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.type1_set_widths(mut fd: FontDef, widths: [CharData]) fails { Error } {
+priv fn core_font_def_type1_set_widths(mut fd: FontDef, widths: [CharData]) fails { Error } {
     let taken_t1 = std.mem.replace(mut fd.type1, .None)
     match move taken_t1 {
         .Some(t1) => {
@@ -288,8 +280,7 @@ pub fn FontDef.type1_set_widths(mut fd: FontDef, widths: [CharData]) fails { Err
 }
 
 /// Looks up the width of a Unicode character in a Type1 `FontDef` (`HPDF_Type1FontDef_GetWidth`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.type1_get_width(fd: FontDef, unicode: u16) -> i16 {
+priv fn core_font_def_type1_get_width(fd: FontDef, unicode: u16) -> i16 {
     if fd.type1 is .Some(t1) {
         if t1.base14_id != .None {
             return base14_get_width(t1.base14_id, unicode, fd.missing_width)
@@ -304,27 +295,26 @@ pub fn FontDef.type1_get_width(fd: FontDef, unicode: u16) -> i16 {
 }
 
 /// Looks up the width of a glyph by PostScript name (`HPDF_Type1FontDef_GetWidthByName`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.type1_get_width_by_name(fd: FontDef, glyph_name: str) -> i16 {
-    fd.type1_get_width(glyph_name_to_unicode(glyph_name))
+priv fn core_font_def_type1_get_width_by_name(fd: FontDef, glyph_name: str) -> i16 {
+    core_font_def_type1_get_width(fd, glyph_name_to_unicode(glyph_name))
 }
 
 test "fontdef_type1 AFM parsing, PFB lengths and error handling" {
     let afm_txt = "StartFontMetrics 2.0\nFontName TestCustomType1\nWeight Bold\nIsFixedPitch true\nItalicAngle -12\nCharacterSet ExtendedRoman\nFontBBox -50 -200 900 850\nEncodingScheme AdobeStandardEncoding\nCapHeight 700\nAscender 720\nDescender -180\nSTDHW 60\nSTDHV 85\nStartCharMetrics 3\nC 32 ; WX 250 ; N space ; B 0 0 0 0 ;\nC 65 ; WX 667 ; N A ; B 10 0 650 700 ;\nC 66 ; WX 611 ; N B ; B 20 0 580 700 ;\nEndCharMetrics\n"
-    let afm = MemStream.from_bytes(std.bytes.of_str(afm_txt).view_of())
+    let afm = core_mem_stream_from_bytes(std.bytes.of_str(afm_txt).view_of())
 
-    let pfb = MemStream.new()
-    pfb.write_str("%!PS-AdobeFont-1.0\ncurrentfile eexec\n")
+    let pfb = core_mem_stream_new()
+    core_mem_stream_write_str(mut pfb, "%!PS-AdobeFont-1.0\ncurrentfile eexec\n")
     for _i in 0..20 {
-        pfb.write_byte(0xAA)
+        core_mem_stream_write_byte(mut pfb, 0xAA)
     }
     for _i in 0..520 {
-        pfb.write_byte(0x30)
+        core_mem_stream_write_byte(mut pfb, 0x30)
     }
-    pfb.write_str("cleartomark\n")
+    core_mem_stream_write_str(mut pfb, "cleartomark\n")
 
-    let fd = FontDef.load_type1(mut afm, .Some(pfb))?
-    assert fd.validate()
+    let fd = core_font_def_load_type1(mut afm, .Some(pfb))?
+    assert core_font_def_validate(fd)
     assert fd.base_font == "TestCustomType1"
     assert (fd.flags & FONT_FOURCE_BOLD) != 0
     assert (fd.flags & FONT_FIXED_WIDTH) != 0
@@ -333,8 +323,8 @@ test "fontdef_type1 AFM parsing, PFB lengths and error handling" {
     assert fd.descent == -180
     assert fd.cap_height == 700
     assert fd.stemv == 85
-    assert fd.type1_get_width(0x0041) == 667
-    assert fd.type1_get_width_by_name("B") == 611
+    assert core_font_def_type1_get_width(fd, 0x0041) == 667
+    assert core_font_def_type1_get_width_by_name(fd, "B") == 611
     if fd.type1 is .Some(t1) {
         assert t1.length1 > 0 && t1.length2 == 20 && t1.length3 == 532
         assert t1.font_data.is_some()
@@ -343,15 +333,15 @@ test "fontdef_type1 AFM parsing, PFB lengths and error handling" {
     }
 
     // Error cases
-    let bad_hdr = MemStream.from_bytes(std.bytes.of_str("NotAFM\n").view_of())
-    assert (try FontDef.load_type1(mut bad_hdr, .None)).err() == .Some(.InvalidAfmHeader)
+    let bad_hdr = core_mem_stream_from_bytes(std.bytes.of_str("NotAFM\n").view_of())
+    assert (try core_font_def_load_type1(mut bad_hdr, .None)).err() == .Some(.InvalidAfmHeader)
 
-    let bad_cx = MemStream.from_bytes(std.bytes.of_str("StartFontMetrics 2.0\nStartCharMetrics 1\nCX 0 ; WX 500 ; N A ;\n").view_of())
-    assert (try FontDef.load_type1(mut bad_cx, .None)).err() == .Some(.InvalidCharMetricsData)
+    let bad_cx = core_mem_stream_from_bytes(std.bytes.of_str("StartFontMetrics 2.0\nStartCharMetrics 1\nCX 0 ; WX 500 ; N A ;\n").view_of())
+    assert (try core_font_def_load_type1(mut bad_cx, .None)).err() == .Some(.InvalidCharMetricsData)
 
-    let bad_wx = MemStream.from_bytes(std.bytes.of_str("StartFontMetrics 2.0\nStartCharMetrics 1\nC 65 ; N A ;\n").view_of())
-    assert (try FontDef.load_type1(mut bad_wx, .None)).err() == .Some(.InvalidWxData)
+    let bad_wx = core_mem_stream_from_bytes(std.bytes.of_str("StartFontMetrics 2.0\nStartCharMetrics 1\nC 65 ; N A ;\n").view_of())
+    assert (try core_font_def_load_type1(mut bad_wx, .None)).err() == .Some(.InvalidWxData)
 
-    let bad_n = MemStream.from_bytes(std.bytes.of_str("StartFontMetrics 2.0\nStartCharMetrics 1\nC 65 ; WX 500 ;\n").view_of())
-    assert (try FontDef.load_type1(mut bad_n, .None)).err() == .Some(.InvalidNData)
+    let bad_n = core_mem_stream_from_bytes(std.bytes.of_str("StartFontMetrics 2.0\nStartCharMetrics 1\nC 65 ; WX 500 ;\n").view_of())
+    assert (try core_font_def_load_type1(mut bad_n, .None)).err() == .Some(.InvalidNData)
 }

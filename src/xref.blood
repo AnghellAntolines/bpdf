@@ -1,29 +1,21 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Cross-reference table and trailer ported from `src/hpdf_xref.c` and `include/hpdf_objects.h`.
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum XrefEntryType {
+priv enum XrefEntryType {
     Free,
     InUse,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct XrefEntry {
+priv struct XrefEntry {
     pub entry_type: XrefEntryType,
     pub byte_offset: u64,
     pub gen_no: u16,
     pub obj: PdfObj,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct Xref {
+priv struct Xref {
     pub start_offset: u32,
     pub entries: Vec<XrefEntry>,
     pub addr: u64,
@@ -33,8 +25,7 @@ pub struct Xref {
     pub prev: Vec<Xref>,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Xref.new(start_offset: u32) -> Xref {
+priv fn Xref.new(start_offset: u32) -> Xref {
     let entries: Vec<XrefEntry> = Vec.with_capacity(DEFAULT_XREF_ENTRY_NUM)
     if start_offset == 0 {
         entries.push(XrefEntry {
@@ -48,25 +39,23 @@ pub fn Xref.new(start_offset: u32) -> Xref {
         start_offset: start_offset,
         entries: move entries,
         addr: 0,
-        trailer: PdfDict.new(),
+        trailer: core_pdf_dict_new(),
         prev: Vec.new(),
     }
 }
 
 /// Creates an xref section linked to a previous one (incremental update).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Xref.new_with_prev(start_offset: u32, move prev: Xref) -> Xref {
+priv fn Xref.new_with_prev(start_offset: u32, move prev: Xref) -> Xref {
     let x = Xref.new(start_offset)
     x.prev.push(move prev)
     x
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Xref.len(x: Xref) -> u64 {
+priv fn Xref.len(x: Xref) -> u64 {
     x.entries.len()
 }
 
-fn find_local(x: Xref, obj_id: u32) -> Option<view XrefEntry> {
+priv fn find_local(x: Xref, obj_id: u32) -> Option<view XrefEntry> {
     if obj_id < x.start_offset {
         return .None
     }
@@ -83,8 +72,7 @@ fn find_local(x: Xref, obj_id: u32) -> Option<view XrefEntry> {
 }
 
 /// Adds an indirect object to `xref` and returns its `ObjRef` (`id 0 R`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Xref.add(mut x: Xref, move obj: PdfObj) -> ObjRef fails { Error } {
+priv fn Xref.add(mut x: Xref, move obj: PdfObj) -> ObjRef fails { Error } {
     if x.entries.len() >= LIMIT_MAX_XREF_ELEMENT {
         fail .XrefCountErr
     }
@@ -96,18 +84,16 @@ pub fn Xref.add(mut x: Xref, move obj: PdfObj) -> ObjRef fails { Error } {
         gen_no: 0,
         obj: move obj,
     })
-    ObjRef.new(id, 0)
+    core_obj_ref_new(id, 0)
 }
 
 /// Reserves an indirect object slot in `xref` (initially `.Null`) and returns its `ObjRef`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Xref.reserve(mut x: Xref) -> ObjRef fails { Error } {
+priv fn Xref.reserve(mut x: Xref) -> ObjRef fails { Error } {
     x.add(.Null)?
 }
 
 /// Replaces the indirect object stored at `target` in the current `xref` section.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Xref.set_obj(mut x: Xref, target: ObjRef, move obj: PdfObj) fails { Error } {
+priv fn Xref.set_obj(mut x: Xref, target: ObjRef, move obj: PdfObj) fails { Error } {
     if target.id < x.start_offset || (x.start_offset == 0 && target.id == 0) {
         fail .InvalidObjId
     }
@@ -120,13 +106,11 @@ pub fn Xref.set_obj(mut x: Xref, target: ObjRef, move obj: PdfObj) fails { Error
     x.entries[idx].obj = move obj
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Xref.get_entry_view(x: Xref, index: u64) -> Option<view XrefEntry> {
+priv fn Xref.get_entry_view(x: Xref, index: u64) -> Option<view XrefEntry> {
     x.entries.get_view(index)
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Xref.get_entry_by_id(x: Xref, obj_id: u32) -> Option<view XrefEntry> {
+priv fn Xref.get_entry_by_id(x: Xref, obj_id: u32) -> Option<view XrefEntry> {
     if find_local(x, obj_id) is .Some(e) {
         return .Some(e)
     }
@@ -138,55 +122,53 @@ pub fn Xref.get_entry_by_id(x: Xref, obj_id: u32) -> Option<view XrefEntry> {
     .None
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Xref.set_root(mut x: Xref, root: ObjRef) fails { Error } {
-    x.trailer.add_ref("Root", root.id, root.gen)?
+priv fn Xref.set_root(mut x: Xref, root: ObjRef) fails { Error } {
+    core_pdf_dict_add_ref(mut x.trailer, "Root", root.id, root.gen)?
 }
 
-fn write_objects(mut xr: Xref, mut stream: MemStream, mut enc: Option<Encrypt>) fails { Error } {
+priv fn write_objects(mut xr: Xref, mut stream: MemStream, mut enc: Option<Encrypt>) fails { Error } {
     let start_idx: u64 = if xr.start_offset == 0 { 1 } else { 0 }
     let count = xr.entries.len()
     for i in start_idx..count {
         let obj_id = xr.start_offset + i.to_u32()
         let gen_no = xr.entries[i].gen_no
-        xr.entries[i].byte_offset = stream.len()
+        xr.entries[i].byte_offset = core_mem_stream_len(stream)
 
-        stream.write_uint(obj_id)
-        stream.write_byte(0x20)
-        stream.write_uint(gen_no.to_u32())
-        stream.write_str(" obj\n")
+        core_mem_stream_write_uint(mut stream, obj_id)
+        core_mem_stream_write_byte(mut stream, 0x20)
+        core_mem_stream_write_uint(mut stream, gen_no.to_u32())
+        core_mem_stream_write_str(mut stream, " obj\n")
 
         encrypt_init_key_opt(mut enc, obj_id, gen_no)
-        xr.entries[i].obj.write_encrypted(mut stream, mut enc)?
+        core_pdf_obj_write_encrypted(xr.entries[i].obj, mut stream, mut enc)?
 
-        stream.write_str("\nendobj\n")
+        core_mem_stream_write_str(mut stream, "\nendobj\n")
     }
 }
 
-fn write_table(mut xr: Xref, mut stream: MemStream) {
-    xr.addr = stream.len()
+priv fn write_table(mut xr: Xref, mut stream: MemStream) {
+    xr.addr = core_mem_stream_len(stream)
     let count = xr.entries.len()
-    stream.write_str("xref\n")
-    stream.write_uint(xr.start_offset)
-    stream.write_byte(0x20)
+    core_mem_stream_write_str(mut stream, "xref\n")
+    core_mem_stream_write_uint(mut stream, xr.start_offset)
+    core_mem_stream_write_byte(mut stream, 0x20)
     stream.buf.push_u64(count)
-    stream.write_byte(0x0A)
+    core_mem_stream_write_byte(mut stream, 0x0A)
     for i in 0..count {
         let entry = xr.entries[i]
         push_itoa_padded(mut stream.buf, entry.byte_offset, BYTE_OFFSET_LEN)
-        stream.write_byte(0x20)
+        core_mem_stream_write_byte(mut stream, 0x20)
         push_itoa_padded(mut stream.buf, entry.gen_no.to_u64(), GEN_NO_LEN)
         match entry.entry_type {
-            .Free => stream.write_str(" f\r\n"),
-            .InUse => stream.write_str(" n\r\n"),
+            .Free => core_mem_stream_write_str(mut stream, " f\r\n"),
+            .InUse => core_mem_stream_write_str(mut stream, " n\r\n"),
         }
     }
 }
 
 /// Writes all indirect objects, the `xref` table(s), `trailer`, `startxref`,
 /// and `%%EOF` to `stream`, encrypting strings/binaries/streams when `enc` is `.Some`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Xref.write_to_stream_encrypted(
+priv fn Xref.write_to_stream_encrypted(
     mut x: Xref,
     mut stream: MemStream,
     mut enc: Option<Encrypt>
@@ -202,34 +184,73 @@ pub fn Xref.write_to_stream_encrypted(
     }
 
     let max_obj_id = (x.entries.len() + x.start_offset.to_u64()).to_i32()
-    x.trailer.add_number("Size", max_obj_id)?
+    core_pdf_dict_add_number(mut x.trailer, "Size", max_obj_id)?
 
     if x.prev.len() > 0 {
         let prev_addr = x.prev[0].addr
-        x.trailer.add_number("Prev", prev_addr.to_i32())?
+        core_pdf_dict_add_number(mut x.trailer, "Prev", prev_addr.to_i32())?
     }
 
-    stream.write_str("trailer\n")
-    x.trailer.write(mut stream)?
-    stream.write_str("\nstartxref\n")
+    core_mem_stream_write_str(mut stream, "trailer\n")
+    core_pdf_dict_write(x.trailer, mut stream)?
+    core_mem_stream_write_str(mut stream, "\nstartxref\n")
     stream.buf.push_u64(x.addr)
-    stream.write_str("\n%%EOF\n")
+    core_mem_stream_write_str(mut stream, "\n%%EOF\n")
 }
 
 /// Writes all indirect objects, the `xref` table(s), `trailer`, `startxref`,
 /// and `%%EOF` to `stream`. Supports a flat previous-xref history (`/Prev`)
 /// like `HPDF_Xref_WriteToStream`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Xref.write_to_stream(mut x: Xref, mut stream: MemStream) fails { Error } {
+priv fn Xref.write_to_stream(mut x: Xref, mut stream: MemStream) fails { Error } {
     let no_enc: Option<Encrypt> = .None
     x.write_to_stream_encrypted(mut stream, mut no_enc)?
+}
+
+
+priv fn core_xref_get_entry_by_id(x: Xref, obj_id: u32) -> Option<view XrefEntry> {
+    Xref.get_entry_by_id(x, obj_id)
+}
+
+
+priv fn core_xref_len(x: Xref) -> u64 {
+    Xref.len(x)
+}
+
+
+priv fn core_xref_new(start_offset: u32) -> Xref {
+    Xref.new(start_offset)
+}
+
+
+priv fn core_xref_reserve(mut x: Xref) -> ObjRef fails { Error } {
+    Xref.reserve(mut x)?
+}
+
+
+priv fn core_xref_set_obj(mut x: Xref, target: ObjRef, move obj: PdfObj) fails { Error } {
+    Xref.set_obj(mut x, target, move obj)?
+}
+
+
+priv fn core_xref_set_root(mut x: Xref, root: ObjRef) fails { Error } {
+    Xref.set_root(mut x, root)?
+}
+
+
+priv fn core_xref_write_to_stream_encrypted(mut x: Xref, mut stream: MemStream, mut enc: Option<Encrypt>) fails { Error } {
+    Xref.write_to_stream_encrypted(mut x, mut stream, mut enc)?
+}
+
+
+priv fn core_xref_write_to_stream(mut x: Xref, mut stream: MemStream) fails { Error } {
+    Xref.write_to_stream(mut x, mut stream)?
 }
 
 test "xref numbering and entry lookup" {
     let xref = Xref.new(0)
     assert xref.len() == 1
-    let r1 = xref.add(PdfObj.number(42))?
-    let r2 = xref.add(PdfObj.boolean(true))?
+    let r1 = xref.add(core_pdf_obj_number(42))?
+    let r2 = xref.add(core_pdf_obj_boolean(true))?
     assert r1.id == 1 && r1.gen == 0
     assert r2.id == 2 && r2.gen == 0
     assert xref.len() == 3
@@ -249,7 +270,7 @@ test "xref numbering and entry lookup" {
 
     let slot = xref.reserve()?
     assert slot.id == 3
-    xref.set_obj(slot, PdfObj.number(777))?
+    xref.set_obj(slot, core_pdf_obj_number(777))?
     if xref.get_entry_by_id(3) is .Some(e3) {
         if e3.obj is .Number(n) {
             assert n == 777
@@ -263,16 +284,16 @@ test "xref numbering and entry lookup" {
 
 test "xref incremental update with prev and trailer Prev" {
     let base = Xref.new(0)
-    let r1 = base.add(PdfObj.number(1))?
+    let r1 = base.add(core_pdf_obj_number(1))?
     base.set_root(r1)?
-    let out1 = MemStream.new()
+    let out1 = core_mem_stream_new()
     base.write_to_stream(mut out1)?
 
     let upd = Xref.new_with_prev(4, move base)
-    let r2 = upd.add(PdfObj.number(2))?
+    let r2 = upd.add(core_pdf_obj_number(2))?
     assert r2.id == 4
-    let out2 = MemStream.new()
-    out2.write_str(PdfVer.V14.header())
+    let out2 = core_mem_stream_new()
+    core_mem_stream_write_str(mut out2, core_pdf_ver_header(PdfVer.V14))
     upd.write_to_stream(mut out2)?
     let text = out2.buf.to_str()?
     assert text.contains("\ntrailer\n")
@@ -284,32 +305,32 @@ test "xref incremental update with prev and trailer Prev" {
 }
 
 test "milestone 1 minimal valid blank PDF" {
-    let out = MemStream.new()
-    out.write_str(PdfVer.V14.header())
+    let out = core_mem_stream_new()
+    core_mem_stream_write_str(mut out, core_pdf_ver_header(PdfVer.V14))
 
     let xref = Xref.new(0)
 
     // Object 1: /Catalog
-    let catalog = PdfDict.new()
-    catalog.add_name("Type", "Catalog")?
-    catalog.add_ref("Pages", 2, 0)?
+    let catalog = core_pdf_dict_new()
+    core_pdf_dict_add_name(mut catalog, "Type", "Catalog")?
+    core_pdf_dict_add_ref(mut catalog, "Pages", 2, 0)?
     let catalog_ref = xref.add(.Dict(move catalog))?
 
     // Object 2: /Pages
-    let kids = PdfArray.new()
-    kids.add_ref(3, 0)?
-    let pages = PdfDict.new()
-    pages.add_name("Type", "Pages")?
-    pages.add("Kids", .Array(move kids))?
-    pages.add_number("Count", 1)?
+    let kids = core_pdf_array_new()
+    core_pdf_array_add_ref(mut kids, 3, 0)?
+    let pages = core_pdf_dict_new()
+    core_pdf_dict_add_name(mut pages, "Type", "Pages")?
+    core_pdf_dict_add(mut pages, "Kids", .Array(move kids))?
+    core_pdf_dict_add_number(mut pages, "Count", 1)?
     let pages_ref = xref.add(.Dict(move pages))?
 
     // Object 3: /Page (blank A4 page)
-    let media_box = PdfArray.from_box(Rect.new(0.0, 0.0, DEF_PAGE_WIDTH, DEF_PAGE_HEIGHT))?
-    let page = PdfDict.new()
-    page.add_name("Type", "Page")?
-    page.add("Parent", .Ref(pages_ref))?
-    page.add("MediaBox", .Array(move media_box))?
+    let media_box = core_pdf_array_from_box(Rect.new(0.0, 0.0, DEF_PAGE_WIDTH, DEF_PAGE_HEIGHT))?
+    let page = core_pdf_dict_new()
+    core_pdf_dict_add_name(mut page, "Type", "Page")?
+    core_pdf_dict_add(mut page, "Parent", .Ref(pages_ref))?
+    core_pdf_dict_add(mut page, "MediaBox", .Array(move media_box))?
     let _page_ref = xref.add(.Dict(move page))?
 
     xref.set_root(catalog_ref)?
@@ -330,7 +351,7 @@ test "milestone 1 minimal valid blank PDF" {
 
     // Verify startxref offset points to the exact position of "xref\n"
     let xref_needle = std.bytes.of_str("xref\n")
-    let v = out.view_of()
+    let v = core_mem_stream_view_of(out)
     let xref_pos = std.bytes.find(v, 0, v.len(), xref_needle.view_of())
     assert xref_pos == xref.addr
     assert pdf_str.contains("\nstartxref\n${xref.addr}\n%%EOF\n")

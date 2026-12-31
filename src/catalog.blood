@@ -1,21 +1,15 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Root PDF catalog ported from `src/hpdf_catalog.c` and `include/hpdf_catalog.h`.
 
 /// PDF document `/Catalog` root dictionary.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct Catalog {
+priv struct Catalog {
     pub self_ref: ObjRef,
     pub root_pages_ref: ObjRef,
     pub dict: PdfDict,
 }
 
-fn page_layout_name(layout: PageLayout) -> str {
+priv fn page_layout_name(layout: PageLayout) -> str {
     match layout {
         .Single => "SinglePage",
         .OneColumn => "OneColumn",
@@ -26,7 +20,7 @@ fn page_layout_name(layout: PageLayout) -> str {
     }
 }
 
-fn page_layout_from_name(name: str) -> Option<PageLayout> {
+priv fn page_layout_from_name(name: str) -> Option<PageLayout> {
     match name {
         "SinglePage" => .Some(.Single),
         "OneColumn" => .Some(.OneColumn),
@@ -38,7 +32,7 @@ fn page_layout_from_name(name: str) -> Option<PageLayout> {
     }
 }
 
-fn page_mode_name(mode: PageMode) -> str {
+priv fn page_mode_name(mode: PageMode) -> str {
     match mode {
         .UseNone => "UseNone",
         .UseOutline => "UseOutlines",
@@ -47,7 +41,7 @@ fn page_mode_name(mode: PageMode) -> str {
     }
 }
 
-fn page_mode_from_name(name: str) -> PageMode {
+priv fn page_mode_from_name(name: str) -> PageMode {
     match name {
         "UseOutlines" => .UseOutline,
         "UseThumbs" => .UseThumbs,
@@ -57,11 +51,10 @@ fn page_mode_from_name(name: str) -> PageMode {
 }
 
 /// Creates a new `/Catalog` dictionary referencing `root_pages_ref`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.new(self_ref: ObjRef, root_pages_ref: ObjRef) -> Catalog fails { Error } {
-    let dict = PdfDict.new()
-    dict.add_name("Type", "Catalog")?
-    dict.add_ref("Pages", root_pages_ref.id, root_pages_ref.gen)?
+priv fn Catalog.new(self_ref: ObjRef, root_pages_ref: ObjRef) -> Catalog fails { Error } {
+    let dict = core_pdf_dict_new()
+    core_pdf_dict_add_name(mut dict, "Type", "Catalog")?
+    core_pdf_dict_add_ref(mut dict, "Pages", root_pages_ref.id, root_pages_ref.gen)?
     Catalog {
         self_ref: self_ref,
         root_pages_ref: root_pages_ref,
@@ -70,9 +63,8 @@ pub fn Catalog.new(self_ref: ObjRef, root_pages_ref: ObjRef) -> Catalog fails { 
 }
 
 /// Validates that the catalog dictionary contains `/Type /Catalog` and `/Pages`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.validate(c: Catalog) -> bool {
-    let is_catalog = if c.dict.get_view("Type") is .Some(t) {
+priv fn Catalog.validate(c: Catalog) -> bool {
+    let is_catalog = if core_pdf_dict_get_view(c.dict, "Type") is .Some(t) {
         if t is .Name(s) { s == "Catalog" } else { false }
     } else {
         false
@@ -80,7 +72,7 @@ pub fn Catalog.validate(c: Catalog) -> bool {
     if !is_catalog {
         return false
     }
-    if c.dict.get_view("Pages") is .Some(p) {
+    if core_pdf_dict_get_view(c.dict, "Pages") is .Some(p) {
         p is .Ref(_)
     } else {
         false
@@ -88,9 +80,8 @@ pub fn Catalog.validate(c: Catalog) -> bool {
 }
 
 /// Returns the indirect reference to the root `/Pages` tree node.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.get_root(c: Catalog) -> ObjRef fails { Error } {
-    if c.dict.get_view("Pages") is .Some(p) {
+priv fn Catalog.get_root(c: Catalog) -> ObjRef fails { Error } {
+    if core_pdf_dict_get_view(c.dict, "Pages") is .Some(p) {
         if p is .Ref(r) {
             return r
         }
@@ -99,9 +90,8 @@ pub fn Catalog.get_root(c: Catalog) -> ObjRef fails { Error } {
 }
 
 /// Returns the `/Names` dictionary reference if set (F5 `NameDict`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.get_names(c: Catalog) -> Option<ObjRef> {
-    if c.dict.get_view("Names") is .Some(v) {
+priv fn Catalog.get_names(c: Catalog) -> Option<ObjRef> {
+    if core_pdf_dict_get_view(c.dict, "Names") is .Some(v) {
         if v is .Ref(r) {
             return .Some(r)
         }
@@ -110,21 +100,18 @@ pub fn Catalog.get_names(c: Catalog) -> Option<ObjRef> {
 }
 
 /// Sets the `/Names` dictionary reference (F5 `NameDict`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.set_names(mut c: Catalog, names_ref: ObjRef) fails { Error } {
-    c.dict.add_ref("Names", names_ref.id, names_ref.gen)?
+priv fn Catalog.set_names(mut c: Catalog, names_ref: ObjRef) fails { Error } {
+    core_pdf_dict_add_ref(mut c.dict, "Names", names_ref.id, names_ref.gen)?
 }
 
 /// Sets the `/Outlines` root reference (F5 `Outline`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.set_outlines(mut c: Catalog, outlines_ref: ObjRef) fails { Error } {
-    c.dict.add_ref("Outlines", outlines_ref.id, outlines_ref.gen)?
+priv fn Catalog.set_outlines(mut c: Catalog, outlines_ref: ObjRef) fails { Error } {
+    core_pdf_dict_add_ref(mut c.dict, "Outlines", outlines_ref.id, outlines_ref.gen)?
 }
 
 /// Gets `/PageLayout` if configured.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.get_page_layout(c: Catalog) -> Option<PageLayout> {
-    if c.dict.get_view("PageLayout") is .Some(v) {
+priv fn Catalog.get_page_layout(c: Catalog) -> Option<PageLayout> {
+    if core_pdf_dict_get_view(c.dict, "PageLayout") is .Some(v) {
         if v is .Name(s) {
             return page_layout_from_name(s)
         }
@@ -133,15 +120,13 @@ pub fn Catalog.get_page_layout(c: Catalog) -> Option<PageLayout> {
 }
 
 /// Sets `/PageLayout`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.set_page_layout(mut c: Catalog, layout: PageLayout) fails { Error } {
-    c.dict.add_name("PageLayout", page_layout_name(layout))?
+priv fn Catalog.set_page_layout(mut c: Catalog, layout: PageLayout) fails { Error } {
+    core_pdf_dict_add_name(mut c.dict, "PageLayout", page_layout_name(layout))?
 }
 
 /// Gets `/PageMode` (defaults to `.UseNone`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.get_page_mode(c: Catalog) -> PageMode {
-    if c.dict.get_view("PageMode") is .Some(v) {
+priv fn Catalog.get_page_mode(c: Catalog) -> PageMode {
+    if core_pdf_dict_get_view(c.dict, "PageMode") is .Some(v) {
         if v is .Name(s) {
             return page_mode_from_name(s)
         }
@@ -150,35 +135,32 @@ pub fn Catalog.get_page_mode(c: Catalog) -> PageMode {
 }
 
 /// Sets `/PageMode`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.set_page_mode(mut c: Catalog, mode: PageMode) fails { Error } {
-    c.dict.add_name("PageMode", page_mode_name(mode))?
+priv fn Catalog.set_page_mode(mut c: Catalog, mode: PageMode) fails { Error } {
+    core_pdf_dict_add_name(mut c.dict, "PageMode", page_mode_name(mode))?
 }
 
 /// Sets or clears `/OpenAction` (F5 `Destination` indirect reference).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.set_open_action(mut c: Catalog, open_action: Option<ObjRef>) fails { Error } {
+priv fn Catalog.set_open_action(mut c: Catalog, open_action: Option<ObjRef>) fails { Error } {
     match open_action {
         .None => {
-            let _ = c.dict.remove("OpenAction")
+            let _ = core_pdf_dict_remove(mut c.dict, "OpenAction")
         }
-        .Some(r) => c.dict.add_ref("OpenAction", r.id, r.gen)?,
+        .Some(r) => core_pdf_dict_add_ref(mut c.dict, "OpenAction", r.id, r.gen)?,
     }
 }
 
 /// Appends a `/PageLabels` entry (`Nums` number tree array) for `page_num`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.add_page_label(mut c: Catalog, page_num: u32, move page_label: PdfDict) fails { Error } {
-    if c.dict.find_index("PageLabels") is .Some(pl_idx) {
+priv fn Catalog.add_page_label(mut c: Catalog, page_num: u32, move page_label: PdfDict) fails { Error } {
+    if core_pdf_dict_find_index(c.dict, "PageLabels") is .Some(pl_idx) {
         let taken_pl = std.mem.replace(mut c.dict.entries[pl_idx].value, .Null)
         match move taken_pl {
             .Dict(labels) => {
-                if labels.find_index("Nums") is .Some(nums_idx) {
+                if core_pdf_dict_find_index(labels, "Nums") is .Some(nums_idx) {
                     let taken_nums = std.mem.replace(mut labels.entries[nums_idx].value, .Null)
                     match move taken_nums {
                         .Array(nums) => {
-                            nums.add_number(page_num.to_i32())?
-                            nums.add(.Dict(move page_label))?
+                            core_pdf_array_add_number(mut nums, page_num.to_i32())?
+                            core_pdf_array_add(mut nums, .Dict(move page_label))?
                             labels.entries[nums_idx].value = .Array(move nums)
                             c.dict.entries[pl_idx].value = .Dict(move labels)
                             return
@@ -188,10 +170,10 @@ pub fn Catalog.add_page_label(mut c: Catalog, page_num: u32, move page_label: Pd
                         }
                     }
                 }
-                let nums = PdfArray.new()
-                nums.add_number(page_num.to_i32())?
-                nums.add(.Dict(move page_label))?
-                labels.add("Nums", .Array(move nums))?
+                let nums = core_pdf_array_new()
+                core_pdf_array_add_number(mut nums, page_num.to_i32())?
+                core_pdf_array_add(mut nums, .Dict(move page_label))?
+                core_pdf_dict_add(mut labels, "Nums", .Array(move nums))?
                 c.dict.entries[pl_idx].value = .Dict(move labels)
                 return
             }
@@ -200,46 +182,45 @@ pub fn Catalog.add_page_label(mut c: Catalog, page_num: u32, move page_label: Pd
             }
         }
     }
-    let labels = PdfDict.new()
-    let nums = PdfArray.new()
-    nums.add_number(page_num.to_i32())?
-    nums.add(.Dict(move page_label))?
-    labels.add("Nums", .Array(move nums))?
-    c.dict.add("PageLabels", .Dict(move labels))?
+    let labels = core_pdf_dict_new()
+    let nums = core_pdf_array_new()
+    core_pdf_array_add_number(mut nums, page_num.to_i32())?
+    core_pdf_array_add(mut nums, .Dict(move page_label))?
+    core_pdf_dict_add(mut labels, "Nums", .Array(move nums))?
+    core_pdf_dict_add(mut c.dict, "PageLabels", .Dict(move labels))?
 }
 
 /// Sets `/ViewerPreferences` flags (`HIDE_TOOLBAR`, `HIDE_MENUBAR`, etc.).
 /// Passing `0` removes the `/ViewerPreferences` entry.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.set_viewer_preference(mut c: Catalog, value: u32) fails { Error } {
+priv fn Catalog.set_viewer_preference(mut c: Catalog, value: u32) fails { Error } {
     if value == 0 {
-        let _ = c.dict.remove("ViewerPreferences")
+        let _ = core_pdf_dict_remove(mut c.dict, "ViewerPreferences")
         return
     }
-    let prefs = PdfDict.new()
+    let prefs = core_pdf_dict_new()
     if (value & HIDE_TOOLBAR) != 0 {
-        prefs.add_boolean("HideToolbar", true)?
+        core_pdf_dict_add_boolean(mut prefs, "HideToolbar", true)?
     }
     if (value & HIDE_MENUBAR) != 0 {
-        prefs.add_boolean("HideMenubar", true)?
+        core_pdf_dict_add_boolean(mut prefs, "HideMenubar", true)?
     }
     if (value & HIDE_WINDOW_UI) != 0 {
-        prefs.add_boolean("HideWindowUI", true)?
+        core_pdf_dict_add_boolean(mut prefs, "HideWindowUI", true)?
     }
     if (value & FIT_WINDOW) != 0 {
-        prefs.add_boolean("FitWindow", true)?
+        core_pdf_dict_add_boolean(mut prefs, "FitWindow", true)?
     }
     if (value & CENTER_WINDOW) != 0 {
-        prefs.add_boolean("CenterWindow", true)?
+        core_pdf_dict_add_boolean(mut prefs, "CenterWindow", true)?
     }
     if (value & PRINT_SCALING_NONE) != 0 {
-        prefs.add_name("PrintScaling", "None")?
+        core_pdf_dict_add_name(mut prefs, "PrintScaling", "None")?
     }
-    c.dict.add("ViewerPreferences", .Dict(move prefs))?
+    core_pdf_dict_add(mut c.dict, "ViewerPreferences", .Dict(move prefs))?
 }
 
-fn read_pref_bool(prefs: PdfDict, key: str) -> bool {
-    if prefs.get_view(key) is .Some(v) {
+priv fn read_pref_bool(prefs: PdfDict, key: str) -> bool {
+    if core_pdf_dict_get_view(prefs, key) is .Some(v) {
         if v is .Boolean(b) {
             return b
         }
@@ -248,17 +229,16 @@ fn read_pref_bool(prefs: PdfDict, key: str) -> bool {
 }
 
 /// Returns the currently configured viewer preference bitmask.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.get_viewer_preference(c: Catalog) -> u32 {
+priv fn Catalog.get_viewer_preference(c: Catalog) -> u32 {
     let value: u32 = 0
-    if c.dict.get_view("ViewerPreferences") is .Some(vp) {
+    if core_pdf_dict_get_view(c.dict, "ViewerPreferences") is .Some(vp) {
         if vp is .Dict(prefs) {
             if read_pref_bool(prefs, "HideToolbar") { value += HIDE_TOOLBAR }
             if read_pref_bool(prefs, "HideMenubar") { value += HIDE_MENUBAR }
             if read_pref_bool(prefs, "HideWindowUI") { value += HIDE_WINDOW_UI }
             if read_pref_bool(prefs, "FitWindow") { value += FIT_WINDOW }
             if read_pref_bool(prefs, "CenterWindow") { value += CENTER_WINDOW }
-            if prefs.get_view("PrintScaling") is .Some(ps) {
+            if core_pdf_dict_get_view(prefs, "PrintScaling") is .Some(ps) {
                 if ps is .Name(s) {
                     if s == "None" { value += PRINT_SCALING_NONE }
                 }
@@ -269,16 +249,15 @@ pub fn Catalog.get_viewer_preference(c: Catalog) -> u32 {
 }
 
 /// Appends an associated file reference to `/AF` on the catalog (`HPDF_AttachFile`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.add_af_ref(mut c: Catalog, file_ref: ObjRef) fails { Error } {
-    if c.dict.find_index("AF") is .Some(idx) {
+priv fn Catalog.add_af_ref(mut c: Catalog, file_ref: ObjRef) fails { Error } {
+    if core_pdf_dict_find_index(c.dict, "AF") is .Some(idx) {
         let taken = std.mem.replace(mut c.dict.entries[idx].value, .Null)
         match move taken {
             .Array(arr) => {
                 errdefer {
                     c.dict.entries[idx].value = .Array(move arr)
                 }
-                arr.add_ref(file_ref.id, file_ref.gen)?
+                core_pdf_array_add_ref(mut arr, file_ref.id, file_ref.gen)?
                 c.dict.entries[idx].value = .Array(move arr)
                 return
             }
@@ -287,42 +266,39 @@ pub fn Catalog.add_af_ref(mut c: Catalog, file_ref: ObjRef) fails { Error } {
             }
         }
     }
-    let arr = PdfArray.new()
-    arr.add_ref(file_ref.id, file_ref.gen)?
-    c.dict.add("AF", .Array(move arr))?
+    let arr = core_pdf_array_new()
+    core_pdf_array_add_ref(mut arr, file_ref.id, file_ref.gen)?
+    core_pdf_dict_add(mut c.dict, "AF", .Array(move arr))?
 }
 
 /// Adds `/MarkInfo << /Marked true >>` and `/StructTreeRoot << /Type /StructTreeRoot /K [] >>`
 /// to the catalog for PDF/A compliance (`HPDF_PDFA_AddXmpMetadata`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.set_pdfa_structure(mut c: Catalog) fails { Error } {
-    let mark_info = PdfDict.new()
-    mark_info.add_boolean("Marked", true)?
-    c.dict.add("MarkInfo", .Dict(move mark_info))?
+priv fn Catalog.set_pdfa_structure(mut c: Catalog) fails { Error } {
+    let mark_info = core_pdf_dict_new()
+    core_pdf_dict_add_boolean(mut mark_info, "Marked", true)?
+    core_pdf_dict_add(mut c.dict, "MarkInfo", .Dict(move mark_info))?
 
-    let struct_root = PdfDict.new()
-    struct_root.add_name("Type", "StructTreeRoot")?
-    struct_root.add("K", .Array(PdfArray.new()))?
-    c.dict.add("StructTreeRoot", .Dict(move struct_root))?
+    let struct_root = core_pdf_dict_new()
+    core_pdf_dict_add_name(mut struct_root, "Type", "StructTreeRoot")?
+    core_pdf_dict_add(mut struct_root, "K", .Array(core_pdf_array_new()))?
+    core_pdf_dict_add(mut c.dict, "StructTreeRoot", .Dict(move struct_root))?
 }
 
 /// Sets `/Metadata` indirect stream reference on the catalog.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.set_metadata(mut c: Catalog, metadata_ref: ObjRef) fails { Error } {
-    c.dict.add_ref("Metadata", metadata_ref.id, metadata_ref.gen)?
+priv fn Catalog.set_metadata(mut c: Catalog, metadata_ref: ObjRef) fails { Error } {
+    core_pdf_dict_add_ref(mut c.dict, "Metadata", metadata_ref.id, metadata_ref.gen)?
 }
 
 /// Appends an `OutputIntent` indirect reference to `/OutputIntents` on the catalog.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.append_output_intent_ref(mut c: Catalog, intent_ref: ObjRef) fails { Error } {
-    if c.dict.find_index("OutputIntents") is .Some(idx) {
+priv fn Catalog.append_output_intent_ref(mut c: Catalog, intent_ref: ObjRef) fails { Error } {
+    if core_pdf_dict_find_index(c.dict, "OutputIntents") is .Some(idx) {
         let taken = std.mem.replace(mut c.dict.entries[idx].value, .Null)
         match move taken {
             .Array(arr) => {
                 errdefer {
                     c.dict.entries[idx].value = .Array(move arr)
                 }
-                arr.add_ref(intent_ref.id, intent_ref.gen)?
+                core_pdf_array_add_ref(mut arr, intent_ref.id, intent_ref.gen)?
                 c.dict.entries[idx].value = .Array(move arr)
                 return
             }
@@ -331,21 +307,105 @@ pub fn Catalog.append_output_intent_ref(mut c: Catalog, intent_ref: ObjRef) fail
             }
         }
     }
-    let arr = PdfArray.new()
-    arr.add_ref(intent_ref.id, intent_ref.gen)?
-    c.dict.add("OutputIntents", .Array(move arr))?
+    let arr = core_pdf_array_new()
+    core_pdf_array_add_ref(mut arr, intent_ref.id, intent_ref.gen)?
+    core_pdf_dict_add(mut c.dict, "OutputIntents", .Array(move arr))?
 }
 
 /// Registers the catalog dictionary into `xref` at `c.self_ref`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Catalog.write_to_xref(c: Catalog, mut xref: Xref) fails { Error } {
-    xref.set_obj(c.self_ref, .Dict(c.dict.clone()))?
+priv fn Catalog.write_to_xref(c: Catalog, mut xref: Xref) fails { Error } {
+    core_xref_set_obj(mut xref, c.self_ref, .Dict(c.dict.clone()))?
+}
+
+
+priv fn core_catalog_add_af_ref(mut c: Catalog, file_ref: ObjRef) fails { Error } {
+    Catalog.add_af_ref(mut c, file_ref)?
+}
+
+
+priv fn core_catalog_add_page_label(mut c: Catalog, page_num: u32, move page_label: PdfDict) fails { Error } {
+    Catalog.add_page_label(mut c, page_num, move page_label)?
+}
+
+
+priv fn core_catalog_append_output_intent_ref(mut c: Catalog, intent_ref: ObjRef) fails { Error } {
+    Catalog.append_output_intent_ref(mut c, intent_ref)?
+}
+
+
+priv fn core_catalog_get_page_layout(c: Catalog) -> Option<PageLayout> {
+    Catalog.get_page_layout(c)
+}
+
+
+priv fn core_catalog_get_page_mode(c: Catalog) -> PageMode {
+    Catalog.get_page_mode(c)
+}
+
+
+priv fn core_catalog_get_viewer_preference(c: Catalog) -> u32 {
+    Catalog.get_viewer_preference(c)
+}
+
+
+priv fn core_catalog_set_open_action(mut c: Catalog, open_action: Option<ObjRef>) fails { Error } {
+    Catalog.set_open_action(mut c, open_action)?
+}
+
+
+priv fn core_catalog_set_page_layout(mut c: Catalog, layout: PageLayout) fails { Error } {
+    Catalog.set_page_layout(mut c, layout)?
+}
+
+
+priv fn core_catalog_set_page_mode(mut c: Catalog, mode: PageMode) fails { Error } {
+    Catalog.set_page_mode(mut c, mode)?
+}
+
+
+priv fn core_catalog_set_pdfa_structure(mut c: Catalog) fails { Error } {
+    Catalog.set_pdfa_structure(mut c)?
+}
+
+
+priv fn core_catalog_set_viewer_preference(mut c: Catalog, value: u32) fails { Error } {
+    Catalog.set_viewer_preference(mut c, value)?
+}
+
+
+priv fn core_catalog_validate(c: Catalog) -> bool {
+    Catalog.validate(c)
+}
+
+
+priv fn core_catalog_write_to_xref(c: Catalog, mut xref: Xref) fails { Error } {
+    Catalog.write_to_xref(c, mut xref)?
+}
+
+
+priv fn core_catalog_set_metadata(mut c: Catalog, metadata_ref: ObjRef) fails { Error } {
+    Catalog.set_metadata(mut c, metadata_ref)?
+}
+
+
+priv fn core_catalog_set_names(mut c: Catalog, names_ref: ObjRef) fails { Error } {
+    Catalog.set_names(mut c, names_ref)?
+}
+
+
+priv fn core_catalog_set_outlines(mut c: Catalog, outlines_ref: ObjRef) fails { Error } {
+    Catalog.set_outlines(mut c, outlines_ref)?
+}
+
+
+priv fn core_catalog_new(self_ref: ObjRef, root_pages_ref: ObjRef) -> Catalog fails { Error } {
+    Catalog.new(self_ref, root_pages_ref)?
 }
 
 test "catalog defaults, validation and serialization" {
-    let xref = Xref.new(0)
-    let cat_ref = xref.reserve()?
-    let pages_ref = xref.reserve()?
+    let xref = core_xref_new(0)
+    let cat_ref = core_xref_reserve(mut xref)?
+    let pages_ref = core_xref_reserve(mut xref)?
     let cat = Catalog.new(cat_ref, pages_ref)?
     assert cat.validate()
     assert cat.get_root()? == pages_ref
@@ -353,14 +413,14 @@ test "catalog defaults, validation and serialization" {
     assert cat.get_page_mode() == .UseNone
     assert cat.get_viewer_preference() == 0
 
-    let ms = MemStream.new()
-    cat.dict.write(mut ms)?
+    let ms = core_mem_stream_new()
+    core_pdf_dict_write(cat.dict, mut ms)?
     let text = ms.buf.to_str()?
     assert text == "<<\n/Type /Catalog\n/Pages 2 0 R\n>>"
 }
 
 test "catalog layout, mode, viewer preferences and labels" {
-    let cat = Catalog.new(ObjRef.new(1, 0), ObjRef.new(2, 0))?
+    let cat = Catalog.new(core_obj_ref_new(1, 0), core_obj_ref_new(2, 0))?
     cat.set_page_layout(.TwoColumnLeft)?
     assert cat.get_page_layout() == .Some(.TwoColumnLeft)
 
@@ -371,15 +431,15 @@ test "catalog layout, mode, viewer preferences and labels" {
     cat.set_viewer_preference(flags)?
     assert cat.get_viewer_preference() == flags
 
-    let lbl = PdfDict.new()
-    lbl.add_name("S", "D")?
+    let lbl = core_pdf_dict_new()
+    core_pdf_dict_add_name(mut lbl, "S", "D")?
     cat.add_page_label(0, move lbl)?
-    cat.set_open_action(.Some(ObjRef.new(10, 0)))?
-    cat.set_names(ObjRef.new(11, 0))?
-    assert cat.get_names() == .Some(ObjRef.new(11, 0))
+    cat.set_open_action(.Some(core_obj_ref_new(10, 0)))?
+    cat.set_names(core_obj_ref_new(11, 0))?
+    assert cat.get_names() == .Some(core_obj_ref_new(11, 0))
 
-    let ms = MemStream.new()
-    cat.dict.write(mut ms)?
+    let ms = core_mem_stream_new()
+    core_pdf_dict_write(cat.dict, mut ms)?
     let out = ms.buf.to_str()?
     assert out.contains("/PageLayout /TwoColumnLeft")
     assert out.contains("/PageMode /UseOutlines")
@@ -393,5 +453,5 @@ test "catalog layout, mode, viewer preferences and labels" {
     cat.set_viewer_preference(0)?
     assert cat.get_viewer_preference() == 0
     cat.set_open_action(.None)?
-    assert cat.dict.get_view("OpenAction").is_none()
+    assert core_pdf_dict_get_view(cat.dict, "OpenAction").is_none()
 }

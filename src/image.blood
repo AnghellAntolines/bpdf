@@ -1,30 +1,22 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Core PDF image XObject handling (JPEG and raw image loading, metadata queries,
 // masks, and validation) ported from `include/hpdf_image.h` and `src/hpdf_image.c`.
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COL_CMYK: str = "DeviceCMYK"
-pub const COL_RGB: str = "DeviceRGB"
-pub const COL_GRAY: str = "DeviceGray"
+priv const COL_CMYK: str = "DeviceCMYK"
+priv const COL_RGB: str = "DeviceRGB"
+priv const COL_GRAY: str = "DeviceGray"
 
 /// Subtype of a PDF `/XObject` dictionary.
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum XObjectKind {
+priv enum XObjectKind {
     Image,
     Form,
 }
 
 /// Validated handle to a PDF `/XObject` (`Subtype /Image` or `/Form`) registered in `Xref`.
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct XObject {
+priv struct XObject {
     pub self_ref: ObjRef,
     pub doc_id: u64,
     pub kind: XObjectKind,
@@ -32,15 +24,13 @@ pub struct XObject {
 }
 
 /// Validates that `obj` refers to a valid XObject (`HPDF_OCLASS_DICT | HPDF_OSUBCLASS_XOBJECT`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn XObject.validate(obj: XObject) -> bool {
+priv fn XObject.validate(obj: XObject) -> bool {
     obj.valid && obj.self_ref.id > 0
 }
 
 /// PDF image XObject (`HPDF_Image`) owning its dictionary/stream and optional
 /// delayed-loading state for `LoadPngImageFromFile2`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct Image {
+priv struct Image {
     pub self_ref: ObjRef,
     pub doc_id: u64,
     pub dict: PdfDict,
@@ -52,11 +42,10 @@ pub struct Image {
 }
 
 /// Creates an empty `/XObject` `/Image` stream dictionary bound to `self_ref`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.new_dict_stream(self_ref: ObjRef, doc_id: u64) -> Image fails { Error } {
-    let dict = PdfDict.new_stream()
-    dict.add_name("Type", "XObject")?
-    dict.add_name("Subtype", "Image")?
+priv fn Image.new_dict_stream(self_ref: ObjRef, doc_id: u64) -> Image fails { Error } {
+    let dict = core_pdf_dict_new_stream()
+    core_pdf_dict_add_name(mut dict, "Type", "XObject")?
+    core_pdf_dict_add_name(mut dict, "Subtype", "Image")?
     Image {
         self_ref: self_ref,
         doc_id: doc_id,
@@ -70,8 +59,7 @@ pub fn Image.new_dict_stream(self_ref: ObjRef, doc_id: u64) -> Image fails { Err
 }
 
 /// Returns a validated `XObject` descriptor referencing this image.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.as_xobject(img: Image) -> XObject {
+priv fn Image.as_xobject(img: Image) -> XObject {
     XObject {
         self_ref: img.self_ref,
         doc_id: img.doc_id,
@@ -133,50 +121,48 @@ priv fn load_jpeg_header(mut img: Image, data: [u8]) fails { Error } {
         pos += skip
     }
 
-    img.dict.add_number("Height", height.to_i32())?
-    img.dict.add_number("Width", width.to_i32())?
+    core_pdf_dict_add_number(mut img.dict, "Height", height.to_i32())?
+    core_pdf_dict_add_number(mut img.dict, "Width", width.to_i32())?
 
     let color_space_name = match num_components {
         1 => COL_GRAY,
         3 => COL_RGB,
         4 => {
-            let decode = PdfArray.new()
-            decode.add_number(1)?
-            decode.add_number(0)?
-            decode.add_number(1)?
-            decode.add_number(0)?
-            decode.add_number(1)?
-            decode.add_number(0)?
-            decode.add_number(1)?
-            decode.add_number(0)?
-            img.dict.add("Decode", .Array(move decode))?
+            let decode = core_pdf_array_new()
+            core_pdf_array_add_number(mut decode, 1)?
+            core_pdf_array_add_number(mut decode, 0)?
+            core_pdf_array_add_number(mut decode, 1)?
+            core_pdf_array_add_number(mut decode, 0)?
+            core_pdf_array_add_number(mut decode, 1)?
+            core_pdf_array_add_number(mut decode, 0)?
+            core_pdf_array_add_number(mut decode, 1)?
+            core_pdf_array_add_number(mut decode, 0)?
+            core_pdf_dict_add(mut img.dict, "Decode", .Array(move decode))?
             COL_CMYK
         }
         _ => fail .UnsupportedJpegFormat,
     }
 
-    img.dict.add_name("ColorSpace", color_space_name)?
-    img.dict.add_number("BitsPerComponent", precision.to_i32())?
+    core_pdf_dict_add_name(mut img.dict, "ColorSpace", color_space_name)?
+    core_pdf_dict_add_number(mut img.dict, "BitsPerComponent", precision.to_i32())?
 }
 
 /// Loads a JPEG byte buffer (`HPDF_Image_LoadJpegImageFromMem`), extracting header
 /// geometry/colorspace and passing the compressed JPEG payload through with `/DCTDecode`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.load_jpeg_from_mem(self_ref: ObjRef, doc_id: u64, buf: [u8]) -> Image fails { Error } {
+priv fn Image.load_jpeg_from_mem(self_ref: ObjRef, doc_id: u64, buf: [u8]) -> Image fails { Error } {
     let img = Image.new_dict_stream(self_ref, doc_id)?
     img.dict.filter = STREAM_FILTER_DCT_DECODE
     load_jpeg_header(mut img, buf)?
-    img.dict.stream = .Some(MemStream.from_bytes(buf))
+    img.dict.stream = .Some(core_mem_stream_from_bytes(buf))
     img
 }
 
 /// Loads a JPEG from an in-memory `MemStream` (`HPDF_Image_LoadJpegImage`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.load_jpeg_from_stream(self_ref: ObjRef, doc_id: u64, jpeg_data: MemStream) -> Image fails { Error } {
-    if !jpeg_data.validate() {
+priv fn Image.load_jpeg_from_stream(self_ref: ObjRef, doc_id: u64, jpeg_data: MemStream) -> Image fails { Error } {
+    if !core_mem_stream_validate(jpeg_data) {
         fail .InvalidStream
     }
-    Image.load_jpeg_from_mem(self_ref, doc_id, jpeg_data.view_of())?
+    Image.load_jpeg_from_mem(self_ref, doc_id, core_mem_stream_view_of(jpeg_data))?
 }
 
 priv fn raw_color_space_info(cs: ColorSpace) -> (str, u64) fails { Error } {
@@ -189,8 +175,7 @@ priv fn raw_color_space_info(cs: ColorSpace) -> (str, u64) fails { Error } {
 }
 
 /// Loads 8-bpc raw pixel bytes from a stream (`HPDF_Image_LoadRawImage`), validating exact byte length.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.load_raw_from_stream(
+priv fn Image.load_raw_from_stream(
     self_ref: ObjRef,
     doc_id: u64,
     raw_data: MemStream,
@@ -198,28 +183,27 @@ pub fn Image.load_raw_from_stream(
     height: u32,
     color_space: ColorSpace
 ) -> Image fails { Error } {
-    if !raw_data.validate() {
+    if !core_mem_stream_validate(raw_data) {
         fail .InvalidStream
     }
     let (cs_name, comps) = raw_color_space_info(color_space)?
     let expected = width.to_u64() * height.to_u64() * comps
-    let view = raw_data.view_of()
+    let view = core_mem_stream_view_of(raw_data)
     if view.len() != expected {
         fail .InvalidImage
     }
 
     let img = Image.new_dict_stream(self_ref, doc_id)?
-    img.dict.add_name("ColorSpace", cs_name)?
-    img.dict.add_number("Width", width.to_i32())?
-    img.dict.add_number("Height", height.to_i32())?
-    img.dict.add_number("BitsPerComponent", 8)?
-    img.dict.stream = .Some(MemStream.from_bytes(view))
+    core_pdf_dict_add_name(mut img.dict, "ColorSpace", cs_name)?
+    core_pdf_dict_add_number(mut img.dict, "Width", width.to_i32())?
+    core_pdf_dict_add_number(mut img.dict, "Height", height.to_i32())?
+    core_pdf_dict_add_number(mut img.dict, "BitsPerComponent", 8)?
+    img.dict.stream = .Some(core_mem_stream_from_bytes(view))
     img
 }
 
 /// Loads 1/2/4/8-bpc raw pixel bytes from memory (`HPDF_Image_LoadRawImageFromMem`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.load_raw_from_mem(
+priv fn Image.load_raw_from_mem(
     self_ref: ObjRef,
     doc_id: u64,
     buf: [u8],
@@ -242,21 +226,20 @@ pub fn Image.load_raw_from_mem(
     }
 
     let img = Image.new_dict_stream(self_ref, doc_id)?
-    img.dict.add_name("ColorSpace", cs_name)?
-    img.dict.add_number("Width", width.to_i32())?
-    img.dict.add_number("Height", height.to_i32())?
-    img.dict.add_number("BitsPerComponent", bits_per_component.to_i32())?
-    img.dict.stream = .Some(MemStream.from_bytes(buf[0..size]))
+    core_pdf_dict_add_name(mut img.dict, "ColorSpace", cs_name)?
+    core_pdf_dict_add_number(mut img.dict, "Width", width.to_i32())?
+    core_pdf_dict_add_number(mut img.dict, "Height", height.to_i32())?
+    core_pdf_dict_add_number(mut img.dict, "BitsPerComponent", bits_per_component.to_i32())?
+    img.dict.stream = .Some(core_mem_stream_from_bytes(buf[0..size]))
     img
 }
 
 /// Validates that `image` is an active `/XObject` with `/Subtype /Image` (`HPDF_Image_Validate`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.validate(image: Image) -> bool {
+priv fn Image.validate(image: Image) -> bool {
     if !image.valid {
         return false
     }
-    if image.dict.get_view("Subtype") is .Some(v) {
+    if core_pdf_dict_get_view(image.dict, "Subtype") is .Some(v) {
         if v is .Name(s) {
             return s == "Image"
         }
@@ -265,9 +248,9 @@ pub fn Image.validate(image: Image) -> bool {
 }
 
 priv fn read_image_dims(image: Image) -> (f32, f32) {
-    if image.dict.get_view("Width") is .Some(w) {
+    if core_pdf_dict_get_view(image.dict, "Width") is .Some(w) {
         if w is .Number(wn) {
-            if image.dict.get_view("Height") is .Some(h) {
+            if core_pdf_dict_get_view(image.dict, "Height") is .Some(h) {
                 if h is .Number(hn) {
                     return (wn.to_f32(), hn.to_f32())
                 }
@@ -278,8 +261,7 @@ priv fn read_image_dims(image: Image) -> (f32, f32) {
 }
 
 /// Returns image dimensions `(width, height)` as `Point` (`HPDF_Image_GetSize`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.get_size(image: Image) -> Point {
+priv fn Image.get_size(image: Image) -> Point {
     if !image.validate() {
         return Point.new(0.0, 0.0)
     }
@@ -288,8 +270,7 @@ pub fn Image.get_size(image: Image) -> Point {
 }
 
 /// Returns image dimensions `(width, height)` or fails `.InvalidImage` (`HPDF_Image_GetSize2`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.get_size2(image: Image) -> Point fails { Error } {
+priv fn Image.get_size2(image: Image) -> Point fails { Error } {
     if !image.validate() {
         fail .InvalidImage
     }
@@ -298,24 +279,21 @@ pub fn Image.get_size2(image: Image) -> Point fails { Error } {
 }
 
 /// Returns image width in pixels (`HPDF_Image_GetWidth`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.get_width(image: Image) -> u32 {
+priv fn Image.get_width(image: Image) -> u32 {
     image.get_size().x.to_u32()
 }
 
 /// Returns image height in pixels (`HPDF_Image_GetHeight`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.get_height(image: Image) -> u32 {
+priv fn Image.get_height(image: Image) -> u32 {
     image.get_size().y.to_u32()
 }
 
 /// Returns `BitsPerComponent` (`HPDF_Image_GetBitsPerComponent`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.get_bits_per_component(image: Image) -> u32 {
+priv fn Image.get_bits_per_component(image: Image) -> u32 {
     if !image.validate() {
         return 0
     }
-    if image.dict.get_view("BitsPerComponent") is .Some(v) {
+    if core_pdf_dict_get_view(image.dict, "BitsPerComponent") is .Some(v) {
         if v is .Number(n) {
             if n >= 0 {
                 return n.to_u32()
@@ -326,13 +304,12 @@ pub fn Image.get_bits_per_component(image: Image) -> u32 {
 }
 
 /// Returns the PDF `/ColorSpace` name (or first element when `/ColorSpace` is an array such as `[/Indexed ...]`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.get_color_space(image: Image) -> Option<str> {
-    if image.dict.get_view("ColorSpace") is .Some(v) {
+priv fn Image.get_color_space(image: Image) -> Option<str> {
+    if core_pdf_dict_get_view(image.dict, "ColorSpace") is .Some(v) {
         match v {
             .Name(s) => return .Some(s.clone()),
             .Array(arr) => {
-                if arr.get_view(0) is .Some(first) {
+                if core_pdf_array_get_view(arr, 0) is .Some(first) {
                     if first is .Name(s0) {
                         return .Some(s0.clone())
                     }
@@ -345,30 +322,27 @@ pub fn Image.get_color_space(image: Image) -> Option<str> {
 }
 
 /// Marks/unmarks a 1-bit image as an `/ImageMask` (`HPDF_Image_SetMask`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.set_mask(mut image: Image, mask: bool) fails { Error } {
+priv fn Image.set_mask(mut image: Image, mask: bool) fails { Error } {
     if !image.validate() {
         fail .InvalidImage
     }
     if mask && image.get_bits_per_component() != 1 {
         fail .InvalidBitPerComponent
     }
-    image.dict.add_boolean("ImageMask", mask)?
+    core_pdf_dict_add_boolean(mut image.dict, "ImageMask", mask)?
 }
 
 /// Sets `mask_image` as an explicit `/Mask` image (`HPDF_Image_SetMaskImage`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.set_mask_image(mut image: Image, mut mask_image: Image) fails { Error } {
+priv fn Image.set_mask_image(mut image: Image, mut mask_image: Image) fails { Error } {
     if !image.validate() || !mask_image.validate() {
         fail .InvalidImage
     }
     mask_image.set_mask(true)?
-    image.dict.add_ref("Mask", mask_image.self_ref.id, mask_image.self_ref.gen)?
+    core_pdf_dict_add_ref(mut image.dict, "Mask", mask_image.self_ref.id, mask_image.self_ref.gen)?
 }
 
 /// Sets a chroma-key RGB `/Mask` range `[rmin rmax gmin gmax bmin bmax]` (`HPDF_Image_SetColorMask`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.set_color_mask(
+priv fn Image.set_color_mask(
     mut image: Image,
     rmin: u32,
     rmax: u32,
@@ -380,7 +354,7 @@ pub fn Image.set_color_mask(
     if !image.validate() {
         fail .InvalidImage
     }
-    if image.dict.get_view("ImageMask") is .Some(im) {
+    if core_pdf_dict_get_view(image.dict, "ImageMask") is .Some(im) {
         if im is .Boolean(_) {
             fail .InvalidOperation
         }
@@ -395,23 +369,22 @@ pub fn Image.set_color_mask(
         fail .InvalidParameter
     }
 
-    let arr = PdfArray.new()
-    arr.add_number(rmin.to_i32())?
-    arr.add_number(rmax.to_i32())?
-    arr.add_number(gmin.to_i32())?
-    arr.add_number(gmax.to_i32())?
-    arr.add_number(bmin.to_i32())?
-    arr.add_number(bmax.to_i32())?
-    image.dict.add("Mask", .Array(move arr))?
+    let arr = core_pdf_array_new()
+    core_pdf_array_add_number(mut arr, rmin.to_i32())?
+    core_pdf_array_add_number(mut arr, rmax.to_i32())?
+    core_pdf_array_add_number(mut arr, gmin.to_i32())?
+    core_pdf_array_add_number(mut arr, gmax.to_i32())?
+    core_pdf_array_add_number(mut arr, bmin.to_i32())?
+    core_pdf_array_add_number(mut arr, bmax.to_i32())?
+    core_pdf_dict_add(mut image.dict, "Mask", .Array(move arr))?
 }
 
 /// Attaches a `DeviceGray` soft mask image (`/SMask`) (`HPDF_Image_AddSMask`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.add_smask(mut image: Image, smask: Image) fails { Error } {
+priv fn Image.add_smask(mut image: Image, smask: Image) fails { Error } {
     if !image.validate() || !smask.validate() {
         fail .InvalidImage
     }
-    if image.dict.get_view("SMask") is .Some(sm) {
+    if core_pdf_dict_get_view(image.dict, "SMask") is .Some(sm) {
         if sm is .Boolean(_) {
             fail .InvalidOperation
         }
@@ -419,31 +392,28 @@ pub fn Image.add_smask(mut image: Image, smask: Image) fails { Error } {
     if smask.get_color_space() != .Some(COL_GRAY) {
         fail .InvalidColorSpace
     }
-    image.dict.add_ref("SMask", smask.self_ref.id, smask.self_ref.gen)?
+    core_pdf_dict_add_ref(mut image.dict, "SMask", smask.self_ref.id, smask.self_ref.gen)?
 }
 
 /// Overrides `/ColorSpace` with an array specification (`HPDF_Image_SetColorSpace`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.set_color_space(mut image: Image, move colorspace: PdfArray) fails { Error } {
+priv fn Image.set_color_space(mut image: Image, move colorspace: PdfArray) fails { Error } {
     if !image.validate() {
         fail .InvalidImage
     }
-    image.dict.add("ColorSpace", .Array(move colorspace))?
+    core_pdf_dict_add(mut image.dict, "ColorSpace", .Array(move colorspace))?
 }
 
 /// Sets `/Intent` rendering intent on the image (`HPDF_Image_SetRenderingIntent`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.set_rendering_intent(mut image: Image, intent: str) fails { Error } {
+priv fn Image.set_rendering_intent(mut image: Image, intent: str) fails { Error } {
     if !image.validate() {
         fail .InvalidImage
     }
-    image.dict.add_name("Intent", intent)?
+    core_pdf_dict_add_name(mut image.dict, "Intent", intent)?
 }
 
 /// Writes the image dictionary and stream into `xref` at `image.self_ref`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.write_to_xref(image: Image, mut xref: Xref) fails { Error } {
-    xref.set_obj(image.self_ref, .Dict(image.dict.clone()))?
+priv fn Image.write_to_xref(image: Image, mut xref: Xref) fails { Error } {
+    core_xref_set_obj(mut xref, image.self_ref, .Dict(image.dict.clone()))?
 }
 
 priv fn make_synthetic_jpeg(width: u16, height: u16, precision: u8, components: u8, marker: u16) -> Vec<u8> {
@@ -473,9 +443,114 @@ priv fn make_synthetic_jpeg(width: u16, height: u16, precision: u8, components: 
     std.bytes.Bytes.into_vec(move b)
 }
 
+
+priv fn core_image_add_smask(mut image: Image, smask: Image) fails { Error } {
+    Image.add_smask(mut image, smask)?
+}
+
+
+priv fn core_image_as_xobject(img: Image) -> XObject {
+    Image.as_xobject(img)
+}
+
+
+priv fn core_image_get_bits_per_component(image: Image) -> u32 {
+    Image.get_bits_per_component(image)
+}
+
+
+priv fn core_image_get_color_space(image: Image) -> Option<str> {
+    Image.get_color_space(image)
+}
+
+
+priv fn core_image_get_height(image: Image) -> u32 {
+    Image.get_height(image)
+}
+
+
+priv fn core_image_get_size(image: Image) -> Point {
+    Image.get_size(image)
+}
+
+
+priv fn core_image_get_size2(image: Image) -> Point fails { Error } {
+    Image.get_size2(image)?
+}
+
+
+priv fn core_image_get_width(image: Image) -> u32 {
+    Image.get_width(image)
+}
+
+
+priv fn core_image_new_dict_stream(self_ref: ObjRef, doc_id: u64) -> Image fails { Error } {
+    Image.new_dict_stream(self_ref, doc_id)?
+}
+
+
+priv fn core_image_set_color_mask(mut image: Image, rmin: u32, rmax: u32, gmin: u32, gmax: u32, bmin: u32, bmax: u32) fails { Error } {
+    Image.set_color_mask(mut image, rmin, rmax, gmin, gmax, bmin, bmax)?
+}
+
+
+priv fn core_image_set_color_space(mut image: Image, move colorspace: PdfArray) fails { Error } {
+    Image.set_color_space(mut image, move colorspace)?
+}
+
+
+priv fn core_image_set_mask(mut image: Image, mask: bool) fails { Error } {
+    Image.set_mask(mut image, mask)?
+}
+
+
+priv fn core_image_set_mask_image(mut image: Image, mut mask_image: Image) fails { Error } {
+    Image.set_mask_image(mut image, mut mask_image)?
+}
+
+
+priv fn core_image_set_rendering_intent(mut image: Image, intent: str) fails { Error } {
+    Image.set_rendering_intent(mut image, intent)?
+}
+
+
+priv fn core_image_validate(image: Image) -> bool {
+    Image.validate(image)
+}
+
+
+priv fn core_image_write_to_xref(image: Image, mut xref: Xref) fails { Error } {
+    Image.write_to_xref(image, mut xref)?
+}
+
+
+priv fn core_x_object_validate(obj: XObject) -> bool {
+    XObject.validate(obj)
+}
+
+
+priv fn core_image_load_jpeg_from_mem(self_ref: ObjRef, doc_id: u64, buf: [u8]) -> Image fails { Error } {
+    Image.load_jpeg_from_mem(self_ref, doc_id, buf)?
+}
+
+
+priv fn core_image_load_raw_from_mem(self_ref: ObjRef, doc_id: u64, buf: [u8], width: u32, height: u32, color_space: ColorSpace, bits_per_component: u32) -> Image fails { Error } {
+    Image.load_raw_from_mem(self_ref, doc_id, buf, width, height, color_space, bits_per_component)?
+}
+
+
+priv fn core_image_load_jpeg_from_stream(self_ref: ObjRef, doc_id: u64, jpeg_data: MemStream) -> Image fails { Error } {
+    Image.load_jpeg_from_stream(self_ref, doc_id, jpeg_data)?
+}
+
+
+priv fn core_image_load_raw_from_stream(self_ref: ObjRef, doc_id: u64, raw_data: MemStream, width: u32, height: u32, color_space: ColorSpace) -> Image fails { Error } {
+    Image.load_raw_from_stream(self_ref, doc_id, raw_data, width, height, color_space)?
+}
+
 test "image JPEG header parsing for Gray, RGB, CMYK and error cases" {
     let jpg_rgb = make_synthetic_jpeg(320, 240, 8, 3, 0xFFC0)
-    let img_rgb = Image.load_jpeg_from_mem(ObjRef.new(10, 0), 1, jpg_rgb.view_of())?
+    let img_rgb = Image.load_jpeg_from_mem(core_obj_ref_new(10, 0), 1, jpg_rgb.view_of())?
     assert img_rgb.validate()
     assert img_rgb.get_width() == 320
     assert img_rgb.get_height() == 240
@@ -486,53 +561,53 @@ test "image JPEG header parsing for Gray, RGB, CMYK and error cases" {
     assert img_rgb.dict.filter == STREAM_FILTER_DCT_DECODE
 
     let jpg_gray = make_synthetic_jpeg(64, 48, 8, 1, 0xFFC2)
-    let img_gray = Image.load_jpeg_from_mem(ObjRef.new(11, 0), 1, jpg_gray.view_of())?
+    let img_gray = Image.load_jpeg_from_mem(core_obj_ref_new(11, 0), 1, jpg_gray.view_of())?
     assert img_gray.get_color_space() == .Some("DeviceGray")
     assert img_gray.get_width() == 64 && img_gray.get_height() == 48
 
     let jpg_cmyk = make_synthetic_jpeg(16, 12, 8, 4, 0xFFC1)
-    let img_cmyk = Image.load_jpeg_from_mem(ObjRef.new(12, 0), 1, jpg_cmyk.view_of())?
+    let img_cmyk = Image.load_jpeg_from_mem(core_obj_ref_new(12, 0), 1, jpg_cmyk.view_of())?
     assert img_cmyk.get_color_space() == .Some("DeviceCMYK")
-    assert img_cmyk.dict.get_view("Decode").is_some()
+    assert core_pdf_dict_get_view(img_cmyk.dict, "Decode").is_some()
 
     let bad_sig: [u8; 4] = [0x89, 0x50, 0x4E, 0x47]
-    assert (try Image.load_jpeg_from_mem(ObjRef.new(13, 0), 1, bad_sig)).err() == .Some(.InvalidJpegData)
+    assert (try Image.load_jpeg_from_mem(core_obj_ref_new(13, 0), 1, bad_sig)).err() == .Some(.InvalidJpegData)
 
     let bad_marker: [u8; 6] = [0xFF, 0xD8, 0x12, 0x34, 0x00, 0x02]
-    assert (try Image.load_jpeg_from_mem(ObjRef.new(14, 0), 1, bad_marker)).err() == .Some(.UnsupportedJpegFormat)
+    assert (try Image.load_jpeg_from_mem(core_obj_ref_new(14, 0), 1, bad_marker)).err() == .Some(.UnsupportedJpegFormat)
 
     let bad_comps = make_synthetic_jpeg(10, 10, 8, 2, 0xFFC0)
-    assert (try Image.load_jpeg_from_mem(ObjRef.new(15, 0), 1, bad_comps.view_of())).err() == .Some(.UnsupportedJpegFormat)
+    assert (try Image.load_jpeg_from_mem(core_obj_ref_new(15, 0), 1, bad_comps.view_of())).err() == .Some(.UnsupportedJpegFormat)
 }
 
 test "image raw loading across colorspaces, bpc, masks and validation errors" {
-    let ms_rgb = MemStream.from_bytes([10, 20, 30, 40, 50, 60])
-    let raw_rgb = Image.load_raw_from_stream(ObjRef.new(20, 0), 1, ms_rgb, 2, 1, .DeviceRgb)?
+    let ms_rgb = core_mem_stream_from_bytes([10, 20, 30, 40, 50, 60])
+    let raw_rgb = Image.load_raw_from_stream(core_obj_ref_new(20, 0), 1, ms_rgb, 2, 1, .DeviceRgb)?
     assert raw_rgb.get_width() == 2 && raw_rgb.get_height() == 1
     assert raw_rgb.get_bits_per_component() == 8
     assert raw_rgb.get_color_space() == .Some("DeviceRGB")
 
     // Size mismatch on raw stream fails InvalidImage
-    let ms_bad = MemStream.from_bytes([10, 20, 30])
-    assert (try Image.load_raw_from_stream(ObjRef.new(21, 0), 1, ms_bad, 2, 1, .DeviceRgb)).err() == .Some(.InvalidImage)
+    let ms_bad = core_mem_stream_from_bytes([10, 20, 30])
+    assert (try Image.load_raw_from_stream(core_obj_ref_new(21, 0), 1, ms_bad, 2, 1, .DeviceRgb)).err() == .Some(.InvalidImage)
 
     // Invalid ColorSpace fails InvalidColorSpace
-    let ms_cs = MemStream.from_bytes([10, 20])
-    assert (try Image.load_raw_from_stream(ObjRef.new(22, 0), 1, ms_cs, 2, 1, .Indexed)).err() == .Some(.InvalidColorSpace)
+    let ms_cs = core_mem_stream_from_bytes([10, 20])
+    assert (try Image.load_raw_from_stream(core_obj_ref_new(22, 0), 1, ms_cs, 2, 1, .Indexed)).err() == .Some(.InvalidColorSpace)
 
     // Raw from mem with 1, 2, 4, 8 bpc across Gray, RGB, CMYK
-    let g1 = Image.load_raw_from_mem(ObjRef.new(23, 0), 1, [0xF0, 0x0F], 3, 2, .DeviceGray, 1)?
+    let g1 = Image.load_raw_from_mem(core_obj_ref_new(23, 0), 1, [0xF0, 0x0F], 3, 2, .DeviceGray, 1)?
     assert g1.get_bits_per_component() == 1
-    let g4 = Image.load_raw_from_mem(ObjRef.new(24, 0), 1, [0x12, 0x30], 3, 1, .DeviceGray, 4)?
+    let g4 = Image.load_raw_from_mem(core_obj_ref_new(24, 0), 1, [0x12, 0x30], 3, 1, .DeviceGray, 4)?
     assert g4.get_bits_per_component() == 4
-    let rgb2 = Image.load_raw_from_mem(ObjRef.new(25, 0), 1, [0xAA, 0xBB, 0xCC], 2, 2, .DeviceRgb, 2)?
+    let rgb2 = Image.load_raw_from_mem(core_obj_ref_new(25, 0), 1, [0xAA, 0xBB, 0xCC], 2, 2, .DeviceRgb, 2)?
     assert rgb2.get_color_space() == .Some("DeviceRGB")
-    let cmyk8 = Image.load_raw_from_mem(ObjRef.new(26, 0), 1, [1, 2, 3, 4], 1, 1, .DeviceCmyk, 8)?
+    let cmyk8 = Image.load_raw_from_mem(core_obj_ref_new(26, 0), 1, [1, 2, 3, 4], 1, 1, .DeviceCmyk, 8)?
     assert cmyk8.get_color_space() == .Some("DeviceCMYK")
 
     // ColorMask & MaskImage & SMask & Intent
     raw_rgb.set_color_mask(0, 10, 20, 30, 40, 255)?
-    assert raw_rgb.dict.get_view("Mask").is_some()
+    assert core_pdf_dict_get_view(raw_rgb.dict, "Mask").is_some()
     assert (try raw_rgb.set_color_mask(0, 256, 0, 0, 0, 0)) == .Err(.InvalidParameter)
     assert (try g1.set_color_mask(0, 1, 0, 1, 0, 1)) == .Err(.InvalidBitPerComponent)
     assert (try cmyk8.set_color_mask(0, 1, 0, 1, 0, 1)) == .Err(.InvalidColorSpace)
@@ -540,20 +615,20 @@ test "image raw loading across colorspaces, bpc, masks and validation errors" {
     // set_mask requires 1-bit image
     assert (try raw_rgb.set_mask(true)) == .Err(.InvalidBitPerComponent)
     raw_rgb.set_mask_image(mut g1)?
-    assert g1.dict.get_view("ImageMask") is .Some(_)
+    assert core_pdf_dict_get_view(g1.dict, "ImageMask") is .Some(_)
 
-    let gray8 = Image.load_raw_from_mem(ObjRef.new(27, 0), 1, [128, 255], 2, 1, .DeviceGray, 8)?
+    let gray8 = Image.load_raw_from_mem(core_obj_ref_new(27, 0), 1, [128, 255], 2, 1, .DeviceGray, 8)?
     raw_rgb.add_smask(gray8)?
-    assert raw_rgb.dict.get_view("SMask").is_some()
+    assert core_pdf_dict_get_view(raw_rgb.dict, "SMask").is_some()
     assert (try raw_rgb.add_smask(cmyk8)) == .Err(.InvalidColorSpace)
 
     raw_rgb.set_rendering_intent("RelativeColorimetric")?
-    let custom_cs = PdfArray.new()
-    custom_cs.add_name("CalGray")?
+    let custom_cs = core_pdf_array_new()
+    core_pdf_array_add_name(mut custom_cs, "CalGray")?
     gray8.set_color_space(move custom_cs)?
     assert gray8.get_color_space() == .Some("CalGray")
 
-    let invalid_img = Image.new_dict_stream(ObjRef.new(28, 0), 1)?
+    let invalid_img = Image.new_dict_stream(core_obj_ref_new(28, 0), 1)?
     invalid_img.valid = false
     assert !invalid_img.validate()
     assert (try invalid_img.get_size2()).err() == .Some(.InvalidImage)

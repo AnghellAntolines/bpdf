@@ -1,8 +1,3 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // CID / Type0 Unicode font object, CMap stream generation, metrics, and
@@ -25,33 +20,32 @@ priv fn cid_range_to_hex_into(mut out: std.bytes.Bytes, from: u16, to: u16) {
     uint16_to_hex_into(mut out, to, width)
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn write_cmap_sections_from_slices(
+priv fn write_cmap_sections_from_slices(
     csr: [CidRange],
     notdef: [CidRange],
     cmap_h: [CidRange],
     cmap_v: [CidRange],
     mut s: MemStream
 ) {
-    s.write_uint(csr.len().to_u32())
-    s.write_str(" begincodespacerange\r\n")
+    core_mem_stream_write_uint(mut s, csr.len().to_u32())
+    core_mem_stream_write_str(mut s, " begincodespacerange\r\n")
     for i in 0..csr.len() {
         let r = csr[i]
         cid_range_to_hex_into(mut s.buf, r.from, r.to)
-        s.write_str("\r\n")
+        core_mem_stream_write_str(mut s, "\r\n")
     }
-    s.write_str("endcodespacerange\r\n\r\n")
+    core_mem_stream_write_str(mut s, "endcodespacerange\r\n\r\n")
 
-    s.write_uint(notdef.len().to_u32())
-    s.write_str(" beginnotdefrange\r\n")
+    core_mem_stream_write_uint(mut s, notdef.len().to_u32())
+    core_mem_stream_write_str(mut s, " beginnotdefrange\r\n")
     for i in 0..notdef.len() {
         let r = notdef[i]
         cid_range_to_hex_into(mut s.buf, r.from, r.to)
-        s.write_byte(0x20)
-        s.write_uint(r.cid.to_u32())
-        s.write_str("\r\n")
+        core_mem_stream_write_byte(mut s, 0x20)
+        core_mem_stream_write_uint(mut s, r.cid.to_u32())
+        core_mem_stream_write_str(mut s, "\r\n")
     }
-    s.write_str("endnotdefrange\r\n\r\n")
+    core_mem_stream_write_str(mut s, "endnotdefrange\r\n\r\n")
 
     let hlen = cmap_effective_len(cmap_h)
     let vlen = cmap_effective_len(cmap_v)
@@ -59,29 +53,28 @@ pub fn write_cmap_sections_from_slices(
     let phase = total / 100
     let odd = total % 100
     let first_hdr = if phase > 0 { 100 } else { odd }
-    s.write_uint(first_hdr.to_u32())
-    s.write_str(" begincidrange\r\n")
+    core_mem_stream_write_uint(mut s, first_hdr.to_u32())
+    core_mem_stream_write_str(mut s, " begincidrange\r\n")
     for i in 0..total {
         let r = if i < hlen { cmap_h[i] } else { cmap_v[i - hlen] }
         cid_range_to_hex_into(mut s.buf, r.from, r.to)
-        s.write_byte(0x20)
-        s.write_uint(r.cid.to_u32())
-        s.write_str("\r\n")
+        core_mem_stream_write_byte(mut s, 0x20)
+        core_mem_stream_write_uint(mut s, r.cid.to_u32())
+        core_mem_stream_write_str(mut s, "\r\n")
         if (i + 1) % 100 == 0 {
             phase -= 1
             let next_cnt = if phase > 0 { 100 } else { odd }
-            s.write_str("endcidrange\r\n\r\n")
-            s.write_uint(next_cnt.to_u32())
-            s.write_str(" begincidrange\r\n")
+            core_mem_stream_write_str(mut s, "endcidrange\r\n\r\n")
+            core_mem_stream_write_uint(mut s, next_cnt.to_u32())
+            core_mem_stream_write_str(mut s, " begincidrange\r\n")
         }
     }
     if odd > 0 {
-        s.write_str("endcidrange\r\n")
+        core_mem_stream_write_str(mut s, "endcidrange\r\n")
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn fill_cid_to_gid_from_slices(
+priv fn fill_cid_to_gid_from_slices(
     cmap_h: [CidRange],
     cmap_v: [CidRange],
     unicodes: [UnicodeMapEntry],
@@ -111,7 +104,7 @@ pub fn fill_cid_to_gid_from_slices(
                 if flat < best_flat[cidx] {
                     best_flat[cidx] = flat
                     let u = bsearch_unicode_entries(unicodes, code.to_u16())
-                    tmp_map[cidx] = fontdef.tt_get_glyph_id(u)
+                    tmp_map[cidx] = core_font_def_tt_get_glyph_id(fontdef, u)
                 }
                 if max_cid < cid.to_u32() {
                     max_cid = cid.to_u32()
@@ -130,7 +123,7 @@ pub fn fill_cid_to_gid_from_slices(
                     if flat < best_flat[cidx] {
                         best_flat[cidx] = flat
                         let u = bsearch_unicode_entries(unicodes, code.to_u16())
-                        tmp_map[cidx] = fontdef.tt_get_glyph_id(u)
+                        tmp_map[cidx] = core_font_def_tt_get_glyph_id(fontdef, u)
                     }
                     if max_cid < cid.to_u32() {
                         max_cid = cid.to_u32()
@@ -143,48 +136,47 @@ pub fn fill_cid_to_gid_from_slices(
 }
 
 /// Builds a PDF `/CMap` stream object from `encoder` (`CreateCMap` in `hpdf_font_cid.c`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn build_cmap_dict(encoder: Encoder, filter: u32) -> PdfDict fails { Error } {
+priv fn build_cmap_dict(encoder: Encoder, filter: u32) -> PdfDict fails { Error } {
     let .Some(cm) = encoder.cmap else { fail .InvalidEncoder }
-    let cmap = PdfDict.new_stream()
+    let cmap = core_pdf_dict_new_stream()
     cmap.filter = filter
-    cmap.add_name("Type", "CMap")?
-    cmap.add_name("CMapName", encoder.name)?
+    core_pdf_dict_add_name(mut cmap, "Type", "CMap")?
+    core_pdf_dict_add_name(mut cmap, "CMapName", encoder.name)?
 
-    let sysinfo = PdfDict.new()
-    let reg_obj = PdfObj.string_from_str(cm.registry)?
-    let ord_obj = PdfObj.string_from_str(cm.ordering)?
-    sysinfo.add("Registry", move reg_obj)?
-    sysinfo.add("Ordering", move ord_obj)?
-    sysinfo.add_number("Supplement", cm.supplement)?
-    cmap.add("CIDSystemInfo", .Dict(move sysinfo))?
+    let sysinfo = core_pdf_dict_new()
+    let reg_obj = core_pdf_obj_string_from_str(cm.registry)?
+    let ord_obj = core_pdf_obj_string_from_str(cm.ordering)?
+    core_pdf_dict_add(mut sysinfo, "Registry", move reg_obj)?
+    core_pdf_dict_add(mut sysinfo, "Ordering", move ord_obj)?
+    core_pdf_dict_add_number(mut sysinfo, "Supplement", cm.supplement)?
+    core_pdf_dict_add(mut cmap, "CIDSystemInfo", .Dict(move sysinfo))?
     let wmode_num: i32 = if cm.writing_mode == .Vertical { 1 } else { 0 }
-    cmap.add_number("WMode", wmode_num)?
+    core_pdf_dict_add_number(mut cmap, "WMode", wmode_num)?
 
-    let s = MemStream.new()
-    s.write_str("%!PS-Adobe-3.0 Resource-CMap\r\n")
-    s.write_str("%%DocumentNeededResources: ProcSet (CIDInit)\r\n")
-    s.write_str("%%IncludeResource: ProcSet (CIDInit)\r\n")
-    s.write_str("%%BeginResource: CMap (${encoder.name})\r\n")
-    s.write_str("%%Title: (${encoder.name} ${cm.registry} ${cm.ordering} ${cm.supplement})\r\n")
-    s.write_str("%%Version: 1.0\r\n")
-    s.write_str("%%EndComments\r\n")
-    s.write_str("/CIDInit /ProcSet findresource begin\r\n\r\n")
-    s.write_str("12 dict begin\r\n\r\n")
-    s.write_str("begincmap\r\n\r\n")
-    s.write_str("/CIDSystemInfo 3 dict dup begin\r\n")
-    s.write_str("  /Registry (${cm.registry}) def\r\n")
-    s.write_str("  /Ordering (${cm.ordering}) def\r\n")
-    s.write_str("  /Supplement ${cm.supplement} def\r\n")
-    s.write_str("end def\r\n\r\n")
-    s.write_str("/CMapName /${encoder.name} def\r\n")
-    s.write_str("/CMapVersion 1.0 def\r\n")
-    s.write_str("/CMapType 1 def\r\n\r\n")
+    let s = core_mem_stream_new()
+    core_mem_stream_write_str(mut s, "%!PS-Adobe-3.0 Resource-CMap\r\n")
+    core_mem_stream_write_str(mut s, "%%DocumentNeededResources: ProcSet (CIDInit)\r\n")
+    core_mem_stream_write_str(mut s, "%%IncludeResource: ProcSet (CIDInit)\r\n")
+    core_mem_stream_write_str(mut s, "%%BeginResource: CMap (${encoder.name})\r\n")
+    core_mem_stream_write_str(mut s, "%%Title: (${encoder.name} ${cm.registry} ${cm.ordering} ${cm.supplement})\r\n")
+    core_mem_stream_write_str(mut s, "%%Version: 1.0\r\n")
+    core_mem_stream_write_str(mut s, "%%EndComments\r\n")
+    core_mem_stream_write_str(mut s, "/CIDInit /ProcSet findresource begin\r\n\r\n")
+    core_mem_stream_write_str(mut s, "12 dict begin\r\n\r\n")
+    core_mem_stream_write_str(mut s, "begincmap\r\n\r\n")
+    core_mem_stream_write_str(mut s, "/CIDSystemInfo 3 dict dup begin\r\n")
+    core_mem_stream_write_str(mut s, "  /Registry (${cm.registry}) def\r\n")
+    core_mem_stream_write_str(mut s, "  /Ordering (${cm.ordering}) def\r\n")
+    core_mem_stream_write_str(mut s, "  /Supplement ${cm.supplement} def\r\n")
+    core_mem_stream_write_str(mut s, "end def\r\n\r\n")
+    core_mem_stream_write_str(mut s, "/CMapName /${encoder.name} def\r\n")
+    core_mem_stream_write_str(mut s, "/CMapVersion 1.0 def\r\n")
+    core_mem_stream_write_str(mut s, "/CMapType 1 def\r\n\r\n")
     if cm.uid_offset >= 0 {
-        s.write_str("/UIDOffset ${cm.uid_offset} def\r\n\r\n")
+        core_mem_stream_write_str(mut s, "/UIDOffset ${cm.uid_offset} def\r\n\r\n")
     }
-    s.write_str("/XUID [${cm.xuid[0]} ${cm.xuid[1]} ${cm.xuid[2]}] def\r\n\r\n")
-    s.write_str("/WMode ${wmode_num} def\r\n\r\n")
+    core_mem_stream_write_str(mut s, "/XUID [${cm.xuid[0]} ${cm.xuid[1]} ${cm.xuid[2]}] def\r\n\r\n")
+    core_mem_stream_write_str(mut s, "/WMode ${wmode_num} def\r\n\r\n")
 
     if cm.builtin != .Custom {
         cjk_builtin_write_cmap_sections(cm.builtin, mut s)
@@ -197,20 +189,19 @@ pub fn build_cmap_dict(encoder: Encoder, filter: u32) -> PdfDict fails { Error }
             mut s
         )
     }
-    s.write_str("endcmap\r\n")
-    s.write_str("CMapName currentdict /CMap defineresource pop\r\n")
-    s.write_str("end\r\n")
-    s.write_str("end\r\n\r\n")
-    s.write_str("%%EndResource\r\n")
-    s.write_str("%%EOF\r\n")
+    core_mem_stream_write_str(mut s, "endcmap\r\n")
+    core_mem_stream_write_str(mut s, "CMapName currentdict /CMap defineresource pop\r\n")
+    core_mem_stream_write_str(mut s, "end\r\n")
+    core_mem_stream_write_str(mut s, "end\r\n\r\n")
+    core_mem_stream_write_str(mut s, "%%EndResource\r\n")
+    core_mem_stream_write_str(mut s, "%%EOF\r\n")
 
     cmap.stream = .Some(move s)
     cmap
 }
 
 /// Creates a Type0 (CID or TrueType Unicode) `Font` instance (`HPDF_Type0Font_New`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Font.new_type0(
+priv fn core_font_new_type0(
     self_ref: ObjRef,
     descendant_ref: ObjRef,
     cmap_stream_ref: Option<ObjRef>,
@@ -226,34 +217,34 @@ pub fn Font.new_type0(
     }
 
     let font_type: FontType = if fontdef.def_type == .Cid { .Type0Cid } else { .Type0Tt }
-    let wmode = encoder.get_writing_mode()
+    let wmode = core_encoder_get_writing_mode(encoder)
     let base_font = if fontdef.tt is .Some(tt) {
         if !tt.base_font.is_empty() { tt.base_font.clone() } else { fontdef.base_font.clone() }
     } else {
         fontdef.base_font.clone()
     }
 
-    let dict = PdfDict.new()
-    dict.add_name("Type", "Font")?
-    dict.add_name("BaseFont", base_font)?
-    dict.add_name("Subtype", "Type0")?
+    let dict = core_pdf_dict_new()
+    core_pdf_dict_add_name(mut dict, "Type", "Font")?
+    core_pdf_dict_add_name(mut dict, "BaseFont", base_font)?
+    core_pdf_dict_add_name(mut dict, "Subtype", "Type0")?
 
     if fontdef.def_type == .Cid {
-        dict.add_name("Encoding", encoder.name)?
+        core_pdf_dict_add_name(mut dict, "Encoding", encoder.name)?
     } else {
         let is_ident_h = if encoder.cmap is .Some(cm) { cm.ordering == "Identity-H" } else { false }
         let cref = cmap_stream_ref ?? fail .InvalidEncoder
         if is_ident_h {
-            dict.add_name("Encoding", "Identity-H")?
-            dict.add_ref("ToUnicode", cref.id, cref.gen)?
+            core_pdf_dict_add_name(mut dict, "Encoding", "Identity-H")?
+            core_pdf_dict_add_ref(mut dict, "ToUnicode", cref.id, cref.gen)?
         } else {
-            dict.add_ref("Encoding", cref.id, cref.gen)?
+            core_pdf_dict_add_ref(mut dict, "Encoding", cref.id, cref.gen)?
         }
     }
 
-    let desc_arr = PdfArray.new()
-    desc_arr.add_ref(descendant_ref.id, descendant_ref.gen)?
-    dict.add("DescendantFonts", .Array(move desc_arr))?
+    let desc_arr = core_pdf_array_new()
+    core_pdf_array_add_ref(mut desc_arr, descendant_ref.id, descendant_ref.gen)?
+    core_pdf_dict_add(mut dict, "DescendantFonts", .Array(move desc_arr))?
 
     Font {
         self_ref: self_ref,
@@ -282,15 +273,49 @@ priv fn default_dw2(f: Font) -> i32 {
 }
 
 /// Computes `TextWidth` for a Type0 (CID or UTF-8 TrueType) font (`TextWidth` in `hpdf_font_cid.c`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn type0_font_text_width(f: Font, text: [u8]) -> TextWidth {
+priv fn type0_font_text_width(f: Font, text: [u8]) -> TextWidth {
     let tw = TextWidth { numchars: 0, numwords: 0, width: 0, numspace: 0 }
     let dw2 = default_dw2(f)
-    let state = f.encoder.set_parse_text(text.len())
+    if f.encoder.is_utf8 && f.writing_mode == .Horizontal && f.fontdef.def_type != .Cid {
+        let ascii_only = for i in 0..text.len() {
+            if text[i] >= 0x80 {
+                break false
+            }
+        } else {
+            true
+        }
+        if ascii_only {
+            let b: u8 = 0
+            let wcache: [i32; 128] = [-2147483647; 128]
+            for i in 0..text.len() {
+                let ch = text[i]
+                b = ch
+                let ci = ch.to_u64()
+                let w = wcache[ci]
+                if w == -2147483647 {
+                    wcache[ci] = core_font_def_tt_get_char_width_pure(f.fontdef, ch.to_u16()).to_i32()
+                }
+                let cw = wcache[ci]
+                if cw > 0 {
+                    tw.width += cw.to_u32()
+                }
+                tw.numchars += 1
+                if is_white_space(ch) {
+                    tw.numwords += 1
+                    tw.numspace += 1
+                }
+            }
+            if !is_white_space(b) {
+                tw.numwords += 1
+            }
+            return tw
+        }
+    }
+    let state = core_encoder_set_parse_text(f.encoder, text.len())
     let b: u8 = 0
     for i in 0..text.len() {
         b = text[i]
-        let btype = f.encoder.byte_type_step(text, mut state)
+        let btype = core_encoder_byte_type_step(f.encoder, text, mut state)
         let code: u16 = if btype == .Lead && i + 1 < text.len() {
             (b.to_u16() << 8) | text[i + 1].to_u16()
         } else {
@@ -299,11 +324,11 @@ pub fn type0_font_text_width(f: Font, text: [u8]) -> TextWidth {
         if btype != .Trail {
             let w: i32 = if f.writing_mode == .Horizontal {
                 if f.fontdef.def_type == .Cid {
-                    let cid = f.encoder.to_cid(code)
-                    f.fontdef.cid_get_width(cid).to_i32()
+                    let cid = core_encoder_to_cid(f.encoder, code)
+                    core_font_def_cid_get_width(f.fontdef, cid).to_i32()
                 } else {
-                    let u = f.encoder.to_unicode_with_state(code, state)
-                    f.fontdef.tt_get_char_width_pure(u).to_i32()
+                    let u = core_encoder_to_unicode_with_state(f.encoder, code, state)
+                    core_font_def_tt_get_char_width_pure(f.fontdef, u).to_i32()
                 }
             } else {
                 -dw2
@@ -325,8 +350,7 @@ pub fn type0_font_text_width(f: Font, text: [u8]) -> TextWidth {
 }
 
 /// Measures text fitting inside `width` (`MeasureText` in `hpdf_font_cid.c`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn type0_font_measure_text(
+priv fn type0_font_measure_text(
     f: Font,
     text: [u8],
     width: f32,
@@ -339,13 +363,54 @@ pub fn type0_font_measure_text(
     let tmp_len: u64 = 0
     let real_w: f32 = 0.0
     let dw2 = default_dw2(f)
-    let state = f.encoder.set_parse_text(text.len())
+    if f.encoder.is_utf8 && f.writing_mode == .Horizontal && f.fontdef.def_type != .Cid {
+        let ascii_only = for i in 0..text.len() {
+            if text[i] >= 0x80 {
+                break false
+            }
+        } else {
+            true
+        }
+        if ascii_only {
+            let w: f32 = 0.0
+            let tmp_len: u64 = 0
+            let real_w: f32 = 0.0
+            let wcache: [i32; 128] = [-2147483647; 128]
+            for i in 0..text.len() {
+                let b = text[i]
+                if is_white_space(b) {
+                    tmp_len = i + 1
+                    real_w = w
+                } else if !wordwrap {
+                    tmp_len = i
+                    real_w = w
+                }
+                if is_white_space(b) {
+                    w += word_space
+                }
+                let bi = b.to_u64()
+                if wcache[bi] == -2147483647 {
+                    wcache[bi] = core_font_def_tt_get_char_width_pure(f.fontdef, b.to_u16()).to_i32()
+                }
+                let tmp_w = wcache[bi]
+                if i > 0 {
+                    w += char_space
+                }
+                w += (tmp_w.to_f64() * font_size.to_f64() / 1000.0).to_f32()
+                if w > width || b == 0x0A {
+                    return (tmp_len, real_w)
+                }
+            }
+            return (text.len(), w)
+        }
+    }
+    let state = core_encoder_set_parse_text(f.encoder, text.len())
     let utf8_char_start: u64 = 0
 
     for i in 0..text.len() {
         let b = text[i]
         let prev_utf8_byte = state.utf8_current_byte
-        let btype = f.encoder.byte_type_step(text, mut state)
+        let btype = core_encoder_byte_type_step(f.encoder, text, mut state)
         if f.encoder.is_utf8 && prev_utf8_byte == 0 {
             utf8_char_start = i
         }
@@ -375,11 +440,11 @@ pub fn type0_font_measure_text(
         if btype != .Trail {
             let tmp_w: i32 = if f.writing_mode == .Horizontal {
                 if f.fontdef.def_type == .Cid {
-                    let cid = f.encoder.to_cid(code)
-                    f.fontdef.cid_get_width(cid).to_i32()
+                    let cid = core_encoder_to_cid(f.encoder, code)
+                    core_font_def_cid_get_width(f.fontdef, cid).to_i32()
                 } else {
-                    let u = f.encoder.to_unicode_with_state(code, state)
-                    f.fontdef.tt_get_char_width_pure(u).to_i32()
+                    let u = core_encoder_to_unicode_with_state(f.encoder, code, state)
+                    core_font_def_tt_get_char_width_pure(f.fontdef, u).to_i32()
                 }
             } else {
                 -dw2
@@ -398,25 +463,24 @@ pub fn type0_font_measure_text(
 }
 
 priv fn build_cid_system_info(cm: CMapEncoderAttr) -> PdfDict fails { Error } {
-    let sys = PdfDict.new()
-    let r = PdfObj.string_from_str(cm.registry)?
-    let o = PdfObj.string_from_str(cm.ordering)?
-    sys.add("Registry", move r)?
-    sys.add("Ordering", move o)?
-    sys.add_number("Supplement", cm.supplement)?
+    let sys = core_pdf_dict_new()
+    let r = core_pdf_obj_string_from_str(cm.registry)?
+    let o = core_pdf_obj_string_from_str(cm.ordering)?
+    core_pdf_dict_add(mut sys, "Registry", move r)?
+    core_pdf_dict_add(mut sys, "Ordering", move o)?
+    core_pdf_dict_add_number(mut sys, "Supplement", cm.supplement)?
     sys
 }
 
 /// Materializes the Type0 font, CMap stream, descendant CIDFontType0/2, CIDToGIDMap,
 /// and FontDescriptor into `xref`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Font.type0_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xref) fails { Error } {
+priv fn core_font_type0_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xref) fails { Error } {
     let desc_ref = f.descendant_ref ?? fail .InvalidFont
     let .Some(cm) = f.encoder.cmap else { fail .InvalidEncoder }
 
     if f.cmap_stream_ref is .Some(cref) {
         let cmap_dict = build_cmap_dict(f.encoder, f.filter)?
-        xref.set_obj(cref, .Dict(move cmap_dict))?
+        core_xref_set_obj(mut xref, cref, .Dict(move cmap_dict))?
     }
 
     let font_dict = f.dict.clone()
@@ -425,38 +489,38 @@ pub fn Font.type0_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xre
     } else {
         fontdef.base_font.clone()
     }
-    font_dict.add_name("BaseFont", base_font)?
+    core_pdf_dict_add_name(mut font_dict, "BaseFont", base_font)?
 
-    let cid_dict = PdfDict.new()
-    cid_dict.add_name("Type", "Font")?
-    cid_dict.add_name("BaseFont", base_font)?
+    let cid_dict = core_pdf_dict_new()
+    core_pdf_dict_add_name(mut cid_dict, "Type", "Font")?
+    core_pdf_dict_add_name(mut cid_dict, "BaseFont", base_font)?
 
     if fontdef.def_type == .Cid {
         let .Some(c_attr) = fontdef.cid else { fail .InvalidFontdefData }
-        cid_dict.add_name("Subtype", "CIDFontType0")?
-        cid_dict.add_number("DW", c_attr.dw.to_i32())?
+        core_pdf_dict_add_name(mut cid_dict, "Subtype", "CIDFontType0")?
+        core_pdf_dict_add_number(mut cid_dict, "DW", c_attr.dw.to_i32())?
 
-        let dw2 = PdfArray.new()
-        dw2.add_number(c_attr.dw2[0].to_i32())?
-        dw2.add_number(c_attr.dw2[1].to_i32())?
-        cid_dict.add("DW2", .Array(move dw2))?
+        let dw2 = core_pdf_array_new()
+        core_pdf_array_add_number(mut dw2, c_attr.dw2[0].to_i32())?
+        core_pdf_array_add_number(mut dw2, c_attr.dw2[1].to_i32())?
+        core_pdf_dict_add(mut cid_dict, "DW2", .Array(move dw2))?
 
-        let w_arr = PdfArray.new()
+        let w_arr = core_pdf_array_new()
         if c_attr.builtin != .Custom {
             cid_builtin_write_w(c_attr.builtin, mut w_arr)?
         } else {
             cid_write_w_from_slice(c_attr.widths.view_of(), mut w_arr)?
         }
-        cid_dict.add("W", .Array(move w_arr))?
+        core_pdf_dict_add(mut cid_dict, "W", .Array(move w_arr))?
     } else {
         // CIDFontType2 (TrueType Unicode / CMap)
-        cid_dict.add_name("Subtype", "CIDFontType2")?
-        cid_dict.add_number("DW", fontdef.missing_width.to_i32())?
+        core_pdf_dict_add_name(mut cid_dict, "Subtype", "CIDFontType2")?
+        core_pdf_dict_add_number(mut cid_dict, "DW", fontdef.missing_width.to_i32())?
 
-        let dw2 = PdfArray.new()
-        dw2.add_number(fontdef.font_bbox.bottom.to_i32())?
-        dw2.add_number((fontdef.font_bbox.bottom - fontdef.font_bbox.top).to_i32())?
-        cid_dict.add("DW2", .Array(move dw2))?
+        let dw2 = core_pdf_array_new()
+        core_pdf_array_add_number(mut dw2, fontdef.font_bbox.bottom.to_i32())?
+        core_pdf_array_add_number(mut dw2, (fontdef.font_bbox.bottom - fontdef.font_bbox.top).to_i32())?
+        core_pdf_dict_add(mut cid_dict, "DW2", .Array(move dw2))?
 
         // Build CID -> GID table across 65536 codes/codepoints
         let tmp_map: Vec<u16> = Vec.filled(65536, 0)
@@ -471,7 +535,7 @@ pub fn Font.type0_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xre
                         let cid = if flat < cm.cid_map.len() { cm.cid_map[flat] } else { 0 }
                         if cid != 0 {
                             let u = if flat < cm.unicode_map.len() { cm.unicode_map[flat] } else { 0 }
-                            let gid = fontdef.tt_get_glyph_id(u)
+                            let gid = core_font_def_tt_get_glyph_id(fontdef, u)
                             tmp_map[cid.to_u64()] = gid
                             if max_cid < cid.to_u32() {
                                 max_cid = cid.to_u32()
@@ -482,14 +546,14 @@ pub fn Font.type0_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xre
             }
         } else {
             for code in 0..65536u32 {
-                let gid = fontdef.tt_get_glyph_id(code.to_u16())
+                let gid = core_font_def_tt_get_glyph_id(fontdef, code.to_u16())
                 if gid != 0 {
                     tmp_map[code.to_u64()] = gid
                     max_cid = code
                 }
             }
             // Match libharu's max = 65535 bound when TTF has at least 1 mapped glyph
-            if max_cid == 0 && fontdef.tt_get_glyph_id(0) != 0 {
+            if max_cid == 0 && core_font_def_tt_get_glyph_id(fontdef, 0) != 0 {
                 max_cid = 1
             }
         }
@@ -500,28 +564,28 @@ pub fn Font.type0_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xre
         let map_len = max_cid.to_u64() + 1
 
         let dw = fontdef.missing_width
-        let w_arr = PdfArray.new()
+        let w_arr = core_pdf_array_new()
         let in_run = false
-        let run_arr = PdfArray.new()
+        let run_arr = core_pdf_array_new()
         for ci in 0..map_len {
-            let w = fontdef.tt_get_gid_width(tmp_map[ci])
+            let w = core_font_def_tt_get_gid_width(fontdef, tmp_map[ci])
             if w != dw {
                 if !in_run {
-                    w_arr.add_number(ci.to_i32())?
-                    run_arr = PdfArray.new()
+                    core_pdf_array_add_number(mut w_arr, ci.to_i32())?
+                    run_arr = core_pdf_array_new()
                     in_run = true
                 }
-                run_arr.add_number(w.to_i32())?
+                core_pdf_array_add_number(mut run_arr, w.to_i32())?
             } else if in_run {
-                w_arr.add(.Array(move run_arr))?
-                run_arr = PdfArray.new()
+                core_pdf_array_add(mut w_arr, .Array(move run_arr))?
+                run_arr = core_pdf_array_new()
                 in_run = false
             }
         }
         if in_run {
-            w_arr.add(.Array(move run_arr))?
+            core_pdf_array_add(mut w_arr, .Array(move run_arr))?
         }
-        cid_dict.add("W", .Array(move w_arr))?
+        core_pdf_dict_add(mut cid_dict, "W", .Array(move w_arr))?
 
         let is_embed = if fontdef.tt is .Some(tt2) { tt2.embedding } else { false }
         if is_embed {
@@ -529,37 +593,37 @@ pub fn Font.type0_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xre
             let mref = match f.map_stream_ref {
                 .Some(existing) => existing,
                 .None => {
-                    let allocated = xref.reserve()?
+                    let allocated = core_xref_reserve(mut xref)?
                     f.map_stream_ref = .Some(allocated)
                     allocated
                 }
             }
-            let map_dict = PdfDict.new_stream()
+            let map_dict = core_pdf_dict_new_stream()
             map_dict.filter = f.filter
-            let mstream = MemStream.with_capacity(map_len * 2)
+            let mstream = core_mem_stream_with_capacity(map_len * 2)
             for ci in 0..map_len {
                 mstream.buf.push_u16_be(tmp_map[ci])
             }
             map_dict.stream = .Some(move mstream)
-            xref.set_obj(mref, .Dict(move map_dict))?
-            cid_dict.add_ref("CIDToGIDMap", mref.id, mref.gen)?
+            core_xref_set_obj(mut xref, mref, .Dict(move map_dict))?
+            core_pdf_dict_add_ref(mut cid_dict, "CIDToGIDMap", mref.id, mref.gen)?
         }
     }
 
     let dref = ensure_font_descriptor(mut fontdef, f.filter, mut xref)?
-    cid_dict.add_ref("FontDescriptor", dref.id, dref.gen)?
+    core_pdf_dict_add_ref(mut cid_dict, "FontDescriptor", dref.id, dref.gen)?
     let sys_info = build_cid_system_info(cm)?
-    cid_dict.add("CIDSystemInfo", .Dict(move sys_info))?
+    core_pdf_dict_add(mut cid_dict, "CIDSystemInfo", .Dict(move sys_info))?
 
-    xref.set_obj(desc_ref, .Dict(move cid_dict))?
-    xref.set_obj(f.self_ref, .Dict(move font_dict))?
+    core_xref_set_obj(mut xref, desc_ref, .Dict(move cid_dict))?
+    core_xref_set_obj(mut xref, f.self_ref, .Dict(move font_dict))?
 }
 
 test "font_cid Type0 CID and UTF-8 TrueType metrics, CMap and xref output" {
-    let xref = Xref.new(0)
+    let xref = core_xref_new(0)
 
     // 1. CIDFontType0 with synthetic CMap
-    let fd_cid = FontDef.new_cid("TestCIDFont")
+    let fd_cid = core_font_def_new_cid("TestCIDFont")
     fd_cid.def_type = .Cid
     fd_cid.font_bbox = Rect.new(0.0, -200.0, 1000.0, 880.0)
     fd_cid.ascent = 880
@@ -571,29 +635,29 @@ test "font_cid Type0 CID and UTF-8 TrueType metrics, CMap and xref output" {
         CidWidth { cid: 2, width: 800 },
         CidWidth { cid: 0xFFFF, width: 0 },
     ]
-    fd_cid.cid_add_widths(cws)?
+    core_font_def_cid_add_widths(mut fd_cid, cws)?
 
-    let cm_enc = Encoder.new_cmap("Test-H", false)
-    cm_enc.init_cmap_attr()?
+    let cm_enc = core_encoder_new_cmap("Test-H", false)
+    core_encoder_init_cmap_attr(mut cm_enc)?
     cm_enc.encoder_type = .DoubleByte
-    cm_enc.add_code_space_range(CidRange { from: 0x8140, to: 0x9FFC, cid: 0 })?
+    core_encoder_add_code_space_range(mut cm_enc, CidRange { from: 0x8140, to: 0x9FFC, cid: 0 })?
     let ranges: [CidRange; 2] = [
         CidRange { from: 0x8140, to: 0x8141, cid: 1 },
         CidRange { from: 0xFFFF, to: 0xFFFF, cid: 0 },
     ]
-    cm_enc.add_cmap(ranges)?
+    core_encoder_add_cmap(mut cm_enc, ranges)?
 
-    let f0_ref = xref.reserve()?
-    let d0_ref = xref.reserve()?
-    let f0 = Font.new_type0(f0_ref, d0_ref, .None, .None, move fd_cid.clone_lightweight(), move cm_enc)?
+    let f0_ref = core_xref_reserve(mut xref)?
+    let d0_ref = core_xref_reserve(mut xref)?
+    let f0 = core_font_new_type0(f0_ref, d0_ref, .None, .None, move core_font_def_clone_lightweight(fd_cid), move cm_enc)?
     let cid_bytes: [u8; 4] = [0x81, 0x40, 0x81, 0x41]
-    let tw0 = f0.text_width(cid_bytes)?
+    let tw0 = core_font_text_width(f0, cid_bytes)?
     assert tw0.numchars == 2
     assert tw0.width == 500 + 800
-    f0.type0_write_to_xref(mut fd_cid, mut xref)?
-    if xref.get_entry_by_id(d0_ref.id) is .Some(de0) {
-        let ms0 = MemStream.new()
-        de0.obj.write(mut ms0)?
+    core_font_type0_write_to_xref(mut f0, mut fd_cid, mut xref)?
+    if core_xref_get_entry_by_id(xref, d0_ref.id) is .Some(de0) {
+        let ms0 = core_mem_stream_new()
+        core_pdf_obj_write(de0.obj, mut ms0)?
         let t0 = ms0.buf.to_str()?
         assert t0.contains("/Subtype /CIDFontType0")
         assert t0.contains("/W [1 [500 800]]")
@@ -604,41 +668,41 @@ test "font_cid Type0 CID and UTF-8 TrueType metrics, CMap and xref output" {
 
     // 2. Type0 + TrueType + UTF-8 (Identity-H + ToUnicode CMap + CIDFontType2 + CIDToGIDMap)
     let ttf_s = make_test_ttf(0)
-    let fd_tt = FontDef.load_tt(move ttf_s, true)?
-    fd_tt.tt_set_tag_name("HPDFAA")
-    fd_tt.tt_mark_unicode_used(0x0041)
-    fd_tt.tt_mark_unicode_used(0x0048)
+    let fd_tt = core_font_def_load_tt(move ttf_s, true)?
+    core_font_def_tt_set_tag_name(mut fd_tt, "HPDFAA")
+    core_font_def_tt_mark_unicode_used(mut fd_tt, 0x0041)
+    core_font_def_tt_mark_unicode_used(mut fd_tt, 0x0048)
 
     let utf_enc = new_utf8_encoder()
-    utf_enc.ensure_initialized()?
+    core_encoder_ensure_initialized(mut utf_enc)?
 
-    let f1_ref = xref.reserve()?
-    let d1_ref = xref.reserve()?
-    let c1_ref = xref.reserve()?
-    let m1_ref = xref.reserve()?
-    let f1 = Font.new_type0(
+    let f1_ref = core_xref_reserve(mut xref)?
+    let d1_ref = core_xref_reserve(mut xref)?
+    let c1_ref = core_xref_reserve(mut xref)?
+    let m1_ref = core_xref_reserve(mut xref)?
+    let f1 = core_font_new_type0(
         f1_ref,
         d1_ref,
         .Some(c1_ref),
         .Some(m1_ref),
-        move fd_tt.clone_lightweight(),
+        move core_font_def_clone_lightweight(fd_tt),
         move utf_enc
     )?
 
     let utf_txt = "AH"
-    let tw1 = f1.text_width(std.bytes.of_str(utf_txt).view_of())?
+    let tw1 = core_font_text_width(f1, std.bytes.of_str(utf_txt).view_of())?
     assert tw1.numchars == 2
     assert tw1.width == 667 + 722
 
-    f1.type0_write_to_xref(mut fd_tt, mut xref)?
-    let xref_len_after_first = xref.len()
+    core_font_type0_write_to_xref(mut f1, mut fd_tt, mut xref)?
+    let xref_len_after_first = core_xref_len(xref)
     // Repeated serialization must reuse the reserved CIDToGIDMap object instead of
     // allocating a fresh orphan entry on every save.
-    f1.type0_write_to_xref(mut fd_tt, mut xref)?
-    assert xref.len() == xref_len_after_first
-    if xref.get_entry_by_id(f1_ref.id) is .Some(fe1) {
-        let ms1 = MemStream.new()
-        fe1.obj.write(mut ms1)?
+    core_font_type0_write_to_xref(mut f1, mut fd_tt, mut xref)?
+    assert core_xref_len(xref) == xref_len_after_first
+    if core_xref_get_entry_by_id(xref, f1_ref.id) is .Some(fe1) {
+        let ms1 = core_mem_stream_new()
+        core_pdf_obj_write(fe1.obj, mut ms1)?
         let t1 = ms1.buf.to_str()?
         assert t1.contains("/Subtype /Type0")
         assert t1.contains("/Encoding /Identity-H")
@@ -647,9 +711,9 @@ test "font_cid Type0 CID and UTF-8 TrueType metrics, CMap and xref output" {
     } else {
         assert false
     }
-    if xref.get_entry_by_id(d1_ref.id) is .Some(de1) {
-        let ms_d = MemStream.new()
-        de1.obj.write(mut ms_d)?
+    if core_xref_get_entry_by_id(xref, d1_ref.id) is .Some(de1) {
+        let ms_d = core_mem_stream_new()
+        core_pdf_obj_write(de1.obj, mut ms_d)?
         let td = ms_d.buf.to_str()?
         assert td.contains("/Subtype /CIDFontType2")
         assert td.contains("/CIDToGIDMap ")
@@ -657,9 +721,9 @@ test "font_cid Type0 CID and UTF-8 TrueType metrics, CMap and xref output" {
     } else {
         assert false
     }
-    if xref.get_entry_by_id(c1_ref.id) is .Some(ce1) {
-        let ms_c = MemStream.new()
-        ce1.obj.write(mut ms_c)?
+    if core_xref_get_entry_by_id(xref, c1_ref.id) is .Some(ce1) {
+        let ms_c = core_mem_stream_new()
+        core_pdf_obj_write(ce1.obj, mut ms_c)?
         let tc = ms_c.buf.to_str()?
         assert tc.contains("/Type /CMap")
         assert tc.contains("begincodespacerange")

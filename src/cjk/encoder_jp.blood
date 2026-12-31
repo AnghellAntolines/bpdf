@@ -1,20 +1,13 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Japanese CMap encoders (`90ms-RKSJ-H`, `90ms-RKSJ-V`, `90msp-RKSJ-H`, `EUC-H`,
 // `EUC-V`), Unicode tables, and JWW line-head punctuation ported from `src/hpdf_encoder_jp.c`.
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENCODING_90MS_RKSJ_H: str = "90ms-RKSJ-H"
-pub const ENCODING_90MS_RKSJ_V: str = "90ms-RKSJ-V"
-pub const ENCODING_90MSP_RKSJ_H: str = "90msp-RKSJ-H"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENCODING_EUC_H: str = "EUC-H"
-pub const ENCODING_EUC_V: str = "EUC-V"
+priv const ENCODING_90MS_RKSJ_H: str = "90ms-RKSJ-H"
+priv const ENCODING_90MS_RKSJ_V: str = "90ms-RKSJ-V"
+priv const ENCODING_90MSP_RKSJ_H: str = "90msp-RKSJ-H"
+priv const ENCODING_EUC_H: str = "EUC-H"
+priv const ENCODING_EUC_V: str = "EUC-V"
 
 priv const CP932_UNICODE_ARRAY: [UnicodeMapEntry; 7916] = [
     UnicodeMapEntry { code: 0x00, unicode: 0x0000 },
@@ -15714,34 +15707,29 @@ priv const EUC_JP_CSR: [CidRange; 3] = [
 ]
 
 /// Shift-JIS / RKSJ lead-byte predicate (`RKSJ_IsLeadByte`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn rksj_is_lead_byte(b: u8) -> bool {
+priv fn rksj_is_lead_byte(b: u8) -> bool {
     (b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xFC)
 }
 
 /// Shift-JIS / RKSJ trail-byte predicate (`RKSJ_IsTrialByte`, excludes 0x7F).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn rksj_is_trail_byte(b: u8) -> bool {
+priv fn rksj_is_trail_byte(b: u8) -> bool {
     b >= 0x40 && b <= 0xFC && b != 0x7F
 }
 
 /// EUC-JP lead-byte predicate (`EUC_IsLeadByte`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn euc_jp_is_lead_byte(b: u8) -> bool {
+priv fn euc_jp_is_lead_byte(b: u8) -> bool {
     (b >= 0xA1 && b <= 0xFE) || b == 0x8E
 }
 
 /// EUC-JP trail-byte predicate (`EUC_IsTrialByte`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn euc_jp_is_trail_byte(b: u8) -> bool {
+priv fn euc_jp_is_trail_byte(b: u8) -> bool {
     b >= 0xA0 && b <= 0xFE
 }
 
 priv const JP_NOTDEF_231: [CidRange; 1] = [CidRange { from: 0x00, to: 0x1F, cid: 231 }]
 priv const JP_NOTDEF_1: [CidRange; 1] = [CidRange { from: 0x00, to: 0x1F, cid: 1 }]
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn jp_cjk_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
+priv fn jp_cjk_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     match builtin {
         .Rksj90msH => bsearch_cmap_ranges_opt(CMAP_ARRAY_90ms_RKSJ_H, code) ?? 0,
         .Rksj90msV => {
@@ -15762,8 +15750,7 @@ pub fn jp_cjk_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn jp_cjk_to_unicode(builtin: CjkBuiltinCmap, code: u16) -> u16 {
+priv fn jp_cjk_to_unicode(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     match builtin {
         .Rksj90msH | .Rksj90msV | .Rksj90mspH => bsearch_unicode_entries(CP932_UNICODE_ARRAY, code),
         .EucH | .EucV => bsearch_unicode_entries(EUC_UNICODE_ARRAY, code),
@@ -15771,8 +15758,7 @@ pub fn jp_cjk_to_unicode(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn jp_cjk_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) -> Option<u16> {
+priv fn jp_cjk_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) -> Option<u16> {
     match builtin {
         .Rksj90msH | .Rksj90msV | .Rksj90mspH => find_code_by_unicode(CP932_UNICODE_ARRAY, unicode),
         .EucH | .EucV => find_code_by_unicode(EUC_UNICODE_ARRAY, unicode),
@@ -15780,8 +15766,7 @@ pub fn jp_cjk_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) -> Opt
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn jp_cjk_check_jww(builtin: CjkBuiltinCmap, code: u16) -> bool {
+priv fn jp_cjk_check_jww(builtin: CjkBuiltinCmap, code: u16) -> bool {
     match builtin {
         .Rksj90msH | .Rksj90msV | .Rksj90mspH => check_u16_list_nz(JWW_LINE_HEAD_SJIS, code),
         .EucH | .EucV => check_u16_list_nz(JWW_LINE_HEAD_EUC, code),
@@ -15789,8 +15774,7 @@ pub fn jp_cjk_check_jww(builtin: CjkBuiltinCmap, code: u16) -> bool {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn jp_cjk_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
+priv fn jp_cjk_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
     match builtin {
         .Rksj90msH => write_cmap_sections_from_slices(RKSJ_CSR, JP_NOTDEF_231, CMAP_ARRAY_90ms_RKSJ_H, [], mut s),
         .Rksj90msV => write_cmap_sections_from_slices(RKSJ_CSR, JP_NOTDEF_231, CMAP_ARRAY_90ms_RKSJ_H, CMAP_ARRAY_90ms_RKSJ_V, mut s),
@@ -15801,8 +15785,7 @@ pub fn jp_cjk_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn jp_cjk_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp_map: Vec<u16>) -> u32 {
+priv fn jp_cjk_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp_map: Vec<u16>) -> u32 {
     match builtin {
         .Rksj90msH => fill_cid_to_gid_from_slices(CMAP_ARRAY_90ms_RKSJ_H, [], CP932_UNICODE_ARRAY, fontdef, mut tmp_map),
         .Rksj90msV => fill_cid_to_gid_from_slices(CMAP_ARRAY_90ms_RKSJ_H, CMAP_ARRAY_90ms_RKSJ_V, CP932_UNICODE_ARRAY, fontdef, mut tmp_map),
@@ -15813,8 +15796,7 @@ pub fn jp_cjk_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn jp_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
+priv fn jp_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
     match builtin {
         .Rksj90msH => materialize_builtin_cmap(mut cm, RKSJ_CSR, JP_NOTDEF_231, CMAP_ARRAY_90ms_RKSJ_H, [], CP932_UNICODE_ARRAY, JWW_LINE_HEAD_SJIS),
         .Rksj90msV => materialize_builtin_cmap(mut cm, RKSJ_CSR, JP_NOTDEF_231, CMAP_ARRAY_90ms_RKSJ_H, CMAP_ARRAY_90ms_RKSJ_V, CP932_UNICODE_ARRAY, JWW_LINE_HEAD_SJIS),
@@ -15826,27 +15808,26 @@ pub fn jp_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
 }
 
 /// Initializes a Japanese CMap `Encoder` if `e.name` matches one.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn init_cjk_encoder_jp(mut e: Encoder) -> bool fails { Error } {
+priv fn init_cjk_encoder_jp(mut e: Encoder) -> bool fails { Error } {
     match e.name {
         "90ms-RKSJ-H" => {
-            e.init_cjk_builtin(.Rksj90msH, .Rksj, .Horizontal, "Adobe", "Japan1", 2, 950, [1, 10, 25343])?
+            core_encoder_init_cjk_builtin(mut e, .Rksj90msH, .Rksj, .Horizontal, "Adobe", "Japan1", 2, 950, [1, 10, 25343])?
             true
         }
         "90ms-RKSJ-V" => {
-            e.init_cjk_builtin(.Rksj90msV, .Rksj, .Vertical, "Adobe", "Japan1", 2, 1020, [1, 10, 25344])?
+            core_encoder_init_cjk_builtin(mut e, .Rksj90msV, .Rksj, .Vertical, "Adobe", "Japan1", 2, 1020, [1, 10, 25344])?
             true
         }
         "90msp-RKSJ-H" => {
-            e.init_cjk_builtin(.Rksj90mspH, .Rksj, .Horizontal, "Adobe", "Japan1", 2, 950, [1, 10, 25445])?
+            core_encoder_init_cjk_builtin(mut e, .Rksj90mspH, .Rksj, .Horizontal, "Adobe", "Japan1", 2, 950, [1, 10, 25445])?
             true
         }
         "EUC-H" => {
-            e.init_cjk_builtin(.EucH, .EucJp, .Horizontal, "Adobe", "Japan1", 1, 680, [1, 10, 25329])?
+            core_encoder_init_cjk_builtin(mut e, .EucH, .EucJp, .Horizontal, "Adobe", "Japan1", 1, 680, [1, 10, 25329])?
             true
         }
         "EUC-V" => {
-            e.init_cjk_builtin(.EucV, .EucJp, .Vertical, "Adobe", "Japan1", 1, 800, [1, 10, 25330])?
+            core_encoder_init_cjk_builtin(mut e, .EucV, .EucJp, .Vertical, "Adobe", "Japan1", 1, 800, [1, 10, 25330])?
             true
         }
         _ => false,
@@ -15855,8 +15836,7 @@ pub fn init_cjk_encoder_jp(mut e: Encoder) -> bool fails { Error } {
 
 /// Registers the 5 Japanese CMap encoders (`90ms-RKSJ-H`, `90ms-RKSJ-V`,
 /// `90msp-RKSJ-H`, `EUC-H`, `EUC-V`) in `doc` (`HPDF_UseJPEncodings`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.use_jp_encodings(mut doc: Document) fails { Error } {
+priv fn core_document_use_jp_encodings(mut doc: Document) fails { Error } {
     let names: [str; 5] = [
         ENCODING_90MS_RKSJ_H, ENCODING_90MS_RKSJ_V, ENCODING_90MSP_RKSJ_H,
         ENCODING_EUC_H, ENCODING_EUC_V,
@@ -15865,39 +15845,39 @@ pub fn Document.use_jp_encodings(mut doc: Document) fails { Error } {
 }
 
 test "encoder_jp all 5 JP CMap encoders, to_cid, to_unicode, byte_type, JWW and vertical" {
-    let doc = Document.new()?
-    doc.use_jp_encodings()?
+    let doc = core_document_new()?
+    core_document_use_jp_encodings(mut doc)?
     assert doc.encoders.len() == 5
-    assert (try doc.use_jp_encodings()).err() == .Some(.DuplicateRegistration)
+    assert (try core_document_use_jp_encodings(mut doc)).err() == .Some(.DuplicateRegistration)
 
-    let ms_h = doc.get_encoder(ENCODING_90MS_RKSJ_H)?
-    assert ms_h.get_type() == .DoubleByte && ms_h.get_writing_mode() == .Horizontal
-    assert ms_h.to_cid(0x0041) == 264 // 'A' (0x20->231, 0x41=0x20+33 -> 231+33=264)
-    assert ms_h.to_cid(0x82A0) == 843 // Hiragana 'a' (0x829F->842, 0x82A0->843)
-    assert ms_h.to_unicode(0x82A0) == 0x3042 // U+3042
-    assert ms_h.check_jww_line_head(0x8142)
-    assert ms_h.check_jww_line_head(0x81E2)
-    assert !ms_h.check_jww_line_head(0x82A0)
+    let ms_h = core_document_get_encoder(mut doc, ENCODING_90MS_RKSJ_H)?
+    assert core_encoder_get_type(ms_h) == .DoubleByte && core_encoder_get_writing_mode(ms_h) == .Horizontal
+    assert core_encoder_to_cid(ms_h, 0x0041) == 264 // 'A' (0x20->231, 0x41=0x20+33 -> 231+33=264)
+    assert core_encoder_to_cid(ms_h, 0x82A0) == 843 // Hiragana 'a' (0x829F->842, 0x82A0->843)
+    assert core_encoder_to_unicode(ms_h, 0x82A0) == 0x3042 // U+3042
+    assert core_encoder_check_jww_line_head(ms_h, 0x8142)
+    assert core_encoder_check_jww_line_head(ms_h, 0x81E2)
+    assert !core_encoder_check_jww_line_head(ms_h, 0x82A0)
 
     // RKSJ trail byte excludes 0x7F
     let sjis_sample: [u8; 4] = [0x82, 0xA0, 0x82, 0x7F]
-    assert ms_h.get_byte_type(sjis_sample, 0) == .Lead
-    assert ms_h.get_byte_type(sjis_sample, 1) == .Trail
-    assert ms_h.get_byte_type(sjis_sample, 2) == .Lead
-    assert ms_h.get_byte_type(sjis_sample, 3) == .Unknown
+    assert core_encoder_get_byte_type(ms_h, sjis_sample, 0) == .Lead
+    assert core_encoder_get_byte_type(ms_h, sjis_sample, 1) == .Trail
+    assert core_encoder_get_byte_type(ms_h, sjis_sample, 2) == .Lead
+    assert core_encoder_get_byte_type(ms_h, sjis_sample, 3) == .Unknown
 
-    let ms_v = doc.get_encoder(ENCODING_90MS_RKSJ_V)?
-    assert ms_v.get_writing_mode() == .Vertical
-    assert ms_v.to_cid(0x8141) == 7887
+    let ms_v = core_document_get_encoder(mut doc, ENCODING_90MS_RKSJ_V)?
+    assert core_encoder_get_writing_mode(ms_v) == .Vertical
+    assert core_encoder_to_cid(ms_v, 0x8141) == 7887
 
-    let msp_h = doc.get_encoder(ENCODING_90MSP_RKSJ_H)?
-    assert msp_h.to_cid(0x0041) == 34 // proportional ASCII offset
+    let msp_h = core_document_get_encoder(mut doc, ENCODING_90MSP_RKSJ_H)?
+    assert core_encoder_to_cid(msp_h, 0x0041) == 34 // proportional ASCII offset
 
-    let euc_h = doc.get_encoder(ENCODING_EUC_H)?
-    assert euc_h.to_cid(0xA4A2) == 843
-    assert euc_h.to_unicode(0xA4A2) == 0x3042
-    assert euc_h.check_jww_line_head(0xA1A3)
-    let euc_v = doc.get_encoder(ENCODING_EUC_V)?
-    assert euc_v.get_writing_mode() == .Vertical
-    assert euc_v.to_cid(0xA1A2) == 0x7887
+    let euc_h = core_document_get_encoder(mut doc, ENCODING_EUC_H)?
+    assert core_encoder_to_cid(euc_h, 0xA4A2) == 843
+    assert core_encoder_to_unicode(euc_h, 0xA4A2) == 0x3042
+    assert core_encoder_check_jww_line_head(euc_h, 0xA1A3)
+    let euc_v = core_document_get_encoder(mut doc, ENCODING_EUC_V)?
+    assert core_encoder_get_writing_mode(euc_v) == .Vertical
+    assert core_encoder_to_cid(euc_v, 0xA1A2) == 0x7887
 }

@@ -1,679 +1,511 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Constants ported from `include/hpdf_consts.h` and `include/hpdf_conf.h`.
 
 // Buffer and formatting sizes
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const TMP_BUF_SIZ: u64 = 512
-pub const SHORT_BUF_SIZ: u64 = 32
-pub const REAL_LEN: u64 = 64
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const INT_LEN: u64 = 11
-pub const TEXT_DEFAULT_LEN: u64 = 256
-pub const UNICODE_HEADER_LEN: u64 = 2
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const DATE_TIME_STR_LEN: u64 = 23
+priv const TMP_BUF_SIZ: u64 = 512
+priv const SHORT_BUF_SIZ: u64 = 32
+priv const REAL_LEN: u64 = 64
+priv const INT_LEN: u64 = 11
+priv const TEXT_DEFAULT_LEN: u64 = 256
+priv const UNICODE_HEADER_LEN: u64 = 2
+priv const DATE_TIME_STR_LEN: u64 = 23
 
 // PDF item formatting lengths
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const BYTE_OFFSET_LEN: u64 = 10
-pub const OBJ_ID_LEN: u64 = 7
-pub const GEN_NO_LEN: u64 = 5
+priv const BYTE_OFFSET_LEN: u64 = 10
+priv const OBJ_ID_LEN: u64 = 7
+priv const GEN_NO_LEN: u64 = 5
 
 // Default Graphic State values
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const DEF_FONT: str = "Helvetica"
-pub const DEF_PAGE_LAYOUT: PageLayout = .Single
-pub const DEF_PAGE_MODE: PageMode = .UseNone
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const DEF_WORDSPACE: f32 = 0.0
-pub const DEF_CHARSPACE: f32 = 0.0
-pub const DEF_FONTSIZE: f32 = 10.0
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const DEF_HSCALING: f32 = 100.0
-pub const DEF_LEADING: f32 = 0.0
-pub const DEF_RENDERING_MODE: TextRenderingMode = .Fill
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const DEF_RISE: f32 = 0.0
-pub const DEF_LINEWIDTH: f32 = 1.0
-pub const DEF_LINECAP: LineCap = .ButtEnd
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const DEF_LINEJOIN: LineJoin = .MiterJoin
-pub const DEF_MITERLIMIT: f32 = 10.0
-pub const DEF_FLATNESS: f32 = 1.0
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const DEF_PAGE_NUM: u32 = 1
-pub const BS_DEF_WIDTH: f32 = 1.0
+priv const DEF_FONT: str = "Helvetica"
+priv const DEF_PAGE_LAYOUT: PageLayout = .Single
+priv const DEF_PAGE_MODE: PageMode = .UseNone
+priv const DEF_WORDSPACE: f32 = 0.0
+priv const DEF_CHARSPACE: f32 = 0.0
+priv const DEF_FONTSIZE: f32 = 10.0
+priv const DEF_HSCALING: f32 = 100.0
+priv const DEF_LEADING: f32 = 0.0
+priv const DEF_RENDERING_MODE: TextRenderingMode = .Fill
+priv const DEF_RISE: f32 = 0.0
+priv const DEF_LINEWIDTH: f32 = 1.0
+priv const DEF_LINECAP: LineCap = .ButtEnd
+priv const DEF_LINEJOIN: LineJoin = .MiterJoin
+priv const DEF_MITERLIMIT: f32 = 10.0
+priv const DEF_FLATNESS: f32 = 1.0
+priv const DEF_PAGE_NUM: u32 = 1
+priv const BS_DEF_WIDTH: f32 = 1.0
 
 // Default page size (A4 in points)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const DEF_PAGE_WIDTH: f32 = 595.276
-pub const DEF_PAGE_HEIGHT: f32 = 841.89
+priv const DEF_PAGE_WIDTH: f32 = 595.276
+priv const DEF_PAGE_HEIGHT: f32 = 841.89
 
 // Compression modes
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COMP_NONE: u32 = 0x00
-pub const COMP_TEXT: u32 = 0x01
-pub const COMP_IMAGE: u32 = 0x02
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COMP_METADATA: u32 = 0x04
-pub const COMP_ALL: u32 = 0x0F
-pub const COMP_MASK: u32 = 0xFF
+priv const COMP_NONE: u32 = 0x00
+priv const COMP_TEXT: u32 = 0x01
+priv const COMP_IMAGE: u32 = 0x02
+priv const COMP_METADATA: u32 = 0x04
+priv const COMP_ALL: u32 = 0x0F
+priv const COMP_MASK: u32 = 0xFF
 
 // Permission flags (Revision 2)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENABLE_READ: u32 = 0
-pub const ENABLE_PRINT: u32 = 4
-pub const ENABLE_EDIT_ALL: u32 = 8
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENABLE_COPY: u32 = 16
-pub const ENABLE_EDIT: u32 = 32
+priv const ENABLE_READ: u32 = 0
+priv const ENABLE_PRINT: u32 = 4
+priv const ENABLE_EDIT_ALL: u32 = 8
+priv const ENABLE_COPY: u32 = 16
+priv const ENABLE_EDIT: u32 = 32
 
 // Viewer preferences
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const HIDE_TOOLBAR: u32 = 1
-pub const HIDE_MENUBAR: u32 = 2
-pub const HIDE_WINDOW_UI: u32 = 4
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FIT_WINDOW: u32 = 8
-pub const CENTER_WINDOW: u32 = 16
-pub const PRINT_SCALING_NONE: u32 = 32
+priv const HIDE_TOOLBAR: u32 = 1
+priv const HIDE_MENUBAR: u32 = 2
+priv const HIDE_WINDOW_UI: u32 = 4
+priv const FIT_WINDOW: u32 = 8
+priv const CENTER_WINDOW: u32 = 16
+priv const PRINT_SCALING_NONE: u32 = 32
 
 // Object implementation limits (PDF 1.4 / 1.7)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LIMIT_MAX_INT: i32 = 2147483647
-pub const LIMIT_MIN_INT: i32 = -2147483647
-pub const LIMIT_MAX_REAL: f32 = 3.4e38
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LIMIT_MIN_REAL: f32 = -3.4e38
-pub const LIMIT_MAX_STRING_LEN: u64 = 2147483646
-pub const LIMIT_MAX_NAME_LEN: u64 = 127
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LIMIT_MAX_ARRAY: u64 = 8388607
-pub const LIMIT_MAX_DICT_ELEMENT: u64 = 8388607
-pub const LIMIT_MAX_XREF_ELEMENT: u64 = 8388607
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LIMIT_MAX_GSTATE: u32 = 28
-pub const LIMIT_MAX_DEVICE_N: u32 = 8
-pub const LIMIT_MAX_DEVICE_N_V15: u32 = 32
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LIMIT_MAX_CID: u32 = 65535
-pub const MAX_GENERATION_NUM: u16 = 65535
+priv const LIMIT_MAX_INT: i32 = 2147483647
+priv const LIMIT_MIN_INT: i32 = -2147483647
+priv const LIMIT_MAX_REAL: f32 = 3.4e38
+priv const LIMIT_MIN_REAL: f32 = -3.4e38
+priv const LIMIT_MAX_STRING_LEN: u64 = 2147483646
+priv const LIMIT_MAX_NAME_LEN: u64 = 127
+priv const LIMIT_MAX_ARRAY: u64 = 8388607
+priv const LIMIT_MAX_DICT_ELEMENT: u64 = 8388607
+priv const LIMIT_MAX_XREF_ELEMENT: u64 = 8388607
+priv const LIMIT_MAX_GSTATE: u32 = 28
+priv const LIMIT_MAX_DEVICE_N: u32 = 8
+priv const LIMIT_MAX_DEVICE_N_V15: u32 = 32
+priv const LIMIT_MAX_CID: u32 = 65535
+priv const MAX_GENERATION_NUM: u16 = 65535
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const MIN_PAGE_HEIGHT: f32 = 3.0
-pub const MIN_PAGE_WIDTH: f32 = 3.0
-pub const MAX_PAGE_HEIGHT: f32 = 14400.0
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const MAX_PAGE_WIDTH: f32 = 14400.0
-pub const MIN_MAGNIFICATION_FACTOR: u32 = 8
-pub const MAX_MAGNIFICATION_FACTOR: u32 = 3200
+priv const MIN_PAGE_HEIGHT: f32 = 3.0
+priv const MIN_PAGE_WIDTH: f32 = 3.0
+priv const MAX_PAGE_HEIGHT: f32 = 14400.0
+priv const MAX_PAGE_WIDTH: f32 = 14400.0
+priv const MIN_MAGNIFICATION_FACTOR: u32 = 8
+priv const MAX_MAGNIFICATION_FACTOR: u32 = 3200
 
 // Property limits
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const MIN_PAGE_SIZE: f32 = 3.0
-pub const MAX_PAGE_SIZE: f32 = 14400.0
-pub const MIN_HORIZONTALSCALING: f32 = 10.0
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const MAX_HORIZONTALSCALING: f32 = 300.0
-pub const MIN_WORDSPACE: f32 = -30.0
-pub const MAX_WORDSPACE: f32 = 300.0
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const MIN_CHARSPACE: f32 = -30.0
-pub const MAX_CHARSPACE: f32 = 300.0
-pub const MAX_FONTSIZE: f32 = 600.0
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const MAX_ZOOMSIZE: f32 = 10.0
-pub const MAX_LEADING: f32 = 300.0
-pub const MAX_LINEWIDTH: f32 = 100.0
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const MAX_DASH_PATTERN: u32 = 100
-pub const MAX_JWW_NUM: u32 = 128
+priv const MIN_PAGE_SIZE: f32 = 3.0
+priv const MAX_PAGE_SIZE: f32 = 14400.0
+priv const MIN_HORIZONTALSCALING: f32 = 10.0
+priv const MAX_HORIZONTALSCALING: f32 = 300.0
+priv const MIN_WORDSPACE: f32 = -30.0
+priv const MAX_WORDSPACE: f32 = 300.0
+priv const MIN_CHARSPACE: f32 = -30.0
+priv const MAX_CHARSPACE: f32 = 300.0
+priv const MAX_FONTSIZE: f32 = 600.0
+priv const MAX_ZOOMSIZE: f32 = 10.0
+priv const MAX_LEADING: f32 = 300.0
+priv const MAX_LINEWIDTH: f32 = 100.0
+priv const MAX_DASH_PATTERN: u32 = 100
+priv const MAX_JWW_NUM: u32 = 128
 
 // Graphics mode bitflags
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const GMODE_PAGE_DESCRIPTION: u32 = 0x0001
-pub const GMODE_PATH_OBJECT: u32 = 0x0002
-pub const GMODE_TEXT_OBJECT: u32 = 0x0004
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const GMODE_CLIPPING_PATH: u32 = 0x0008
-pub const GMODE_SHADING: u32 = 0x0010
-pub const GMODE_INLINE_IMAGE: u32 = 0x0020
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const GMODE_EXTERNAL_OBJECT: u32 = 0x0040
+priv const GMODE_PAGE_DESCRIPTION: u32 = 0x0001
+priv const GMODE_PATH_OBJECT: u32 = 0x0002
+priv const GMODE_TEXT_OBJECT: u32 = 0x0004
+priv const GMODE_CLIPPING_PATH: u32 = 0x0008
+priv const GMODE_SHADING: u32 = 0x0010
+priv const GMODE_INLINE_IMAGE: u32 = 0x0020
+priv const GMODE_EXTERNAL_OBJECT: u32 = 0x0040
 
 // Performance & buffer configuration (from hpdf_conf.h)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const STREAM_BUF_SIZ: u64 = 4096
-pub const DEF_ITEMS_PER_BLOCK: u64 = 20
-pub const DEFAULT_XREF_ENTRY_NUM: u64 = 1024
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const DEF_CHAR_WIDTHS_NUM: u64 = 128
-pub const DEF_PAGE_LIST_NUM: u64 = 256
-pub const DEF_RANGE_TBL_NUM: u64 = 128
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const MPOOL_BUF_SIZ: u64 = 8192
-pub const MIN_MPOOL_BUF_SIZ: u64 = 256
-pub const MAX_MPOOL_BUF_SIZ: u64 = 1048576
+priv const STREAM_BUF_SIZ: u64 = 4096
+priv const DEF_ITEMS_PER_BLOCK: u64 = 20
+priv const DEFAULT_XREF_ENTRY_NUM: u64 = 1024
+priv const DEF_CHAR_WIDTHS_NUM: u64 = 128
+priv const DEF_PAGE_LIST_NUM: u64 = 256
+priv const DEF_RANGE_TBL_NUM: u64 = 128
+priv const MPOOL_BUF_SIZ: u64 = 8192
+priv const MIN_MPOOL_BUF_SIZ: u64 = 256
+priv const MAX_MPOOL_BUF_SIZ: u64 = 1048576
 
 // PDF booleans / status values from hpdf_consts.h
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const TRUE: i32 = 1
-pub const FALSE: i32 = 0
-pub const OK: i32 = 0
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const NOERROR: i32 = 0
-pub const DEF_RAISE: f32 = DEF_RISE
+priv const TRUE: i32 = 1
+priv const FALSE: i32 = 0
+priv const OK: i32 = 0
+priv const NOERROR: i32 = 0
+priv const DEF_RAISE: f32 = DEF_RISE
 // Upstream alias `HPDF_DEFALUT_XREF_ENTRY_NUM` (typo retained as an alias)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const DEFALUT_XREF_ENTRY_NUM: u64 = DEFAULT_XREF_ENTRY_NUM
+priv const DEFALUT_XREF_ENTRY_NUM: u64 = DEFAULT_XREF_ENTRY_NUM
 // Alignment used by the C memory pool (`sizeof(int)`); informational only in Blood.
-pub const ALIGNMENT_SIZE: u64 = 4
+priv const ALIGNMENT_SIZE: u64 = 4
 
 // ISO country codes (HPDF_COUNTRY_* from hpdf_consts.h)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_AF: str = "AF"
-pub const COUNTRY_AL: str = "AL"
-pub const COUNTRY_DZ: str = "DZ"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_AS: str = "AS"
-pub const COUNTRY_AD: str = "AD"
-pub const COUNTRY_AO: str = "AO"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_AI: str = "AI"
-pub const COUNTRY_AQ: str = "AQ"
-pub const COUNTRY_AG: str = "AG"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_AR: str = "AR"
-pub const COUNTRY_AM: str = "AM"
-pub const COUNTRY_AW: str = "AW"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_AU: str = "AU"
-pub const COUNTRY_AT: str = "AT"
-pub const COUNTRY_AZ: str = "AZ"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_BS: str = "BS"
-pub const COUNTRY_BH: str = "BH"
-pub const COUNTRY_BD: str = "BD"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_BB: str = "BB"
-pub const COUNTRY_BY: str = "BY"
-pub const COUNTRY_BE: str = "BE"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_BZ: str = "BZ"
-pub const COUNTRY_BJ: str = "BJ"
-pub const COUNTRY_BM: str = "BM"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_BT: str = "BT"
-pub const COUNTRY_BO: str = "BO"
-pub const COUNTRY_BA: str = "BA"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_BW: str = "BW"
-pub const COUNTRY_BV: str = "BV"
-pub const COUNTRY_BR: str = "BR"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_IO: str = "IO"
-pub const COUNTRY_BN: str = "BN"
-pub const COUNTRY_BG: str = "BG"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_BF: str = "BF"
-pub const COUNTRY_BI: str = "BI"
-pub const COUNTRY_KH: str = "KH"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_CM: str = "CM"
-pub const COUNTRY_CA: str = "CA"
-pub const COUNTRY_CV: str = "CV"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_KY: str = "KY"
-pub const COUNTRY_CF: str = "CF"
-pub const COUNTRY_TD: str = "TD"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_CL: str = "CL"
-pub const COUNTRY_CN: str = "CN"
-pub const COUNTRY_CX: str = "CX"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_CC: str = "CC"
-pub const COUNTRY_CO: str = "CO"
-pub const COUNTRY_KM: str = "KM"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_CG: str = "CG"
-pub const COUNTRY_CK: str = "CK"
-pub const COUNTRY_CR: str = "CR"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_CI: str = "CI"
-pub const COUNTRY_HR: str = "HR"
-pub const COUNTRY_CU: str = "CU"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_CY: str = "CY"
-pub const COUNTRY_CZ: str = "CZ"
-pub const COUNTRY_DK: str = "DK"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_DJ: str = "DJ"
-pub const COUNTRY_DM: str = "DM"
-pub const COUNTRY_DO: str = "DO"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_TP: str = "TP"
-pub const COUNTRY_EC: str = "EC"
-pub const COUNTRY_EG: str = "EG"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_SV: str = "SV"
-pub const COUNTRY_GQ: str = "GQ"
-pub const COUNTRY_ER: str = "ER"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_EE: str = "EE"
-pub const COUNTRY_ET: str = "ET"
-pub const COUNTRY_FK: str = "FK"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_FO: str = "FO"
-pub const COUNTRY_FJ: str = "FJ"
-pub const COUNTRY_FI: str = "FI"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_FR: str = "FR"
-pub const COUNTRY_FX: str = "FX"
-pub const COUNTRY_GF: str = "GF"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_PF: str = "PF"
-pub const COUNTRY_TF: str = "TF"
-pub const COUNTRY_GA: str = "GA"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_GM: str = "GM"
-pub const COUNTRY_GE: str = "GE"
-pub const COUNTRY_DE: str = "DE"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_GH: str = "GH"
-pub const COUNTRY_GI: str = "GI"
-pub const COUNTRY_GR: str = "GR"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_GL: str = "GL"
-pub const COUNTRY_GD: str = "GD"
-pub const COUNTRY_GP: str = "GP"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_GU: str = "GU"
-pub const COUNTRY_GT: str = "GT"
-pub const COUNTRY_GN: str = "GN"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_GW: str = "GW"
-pub const COUNTRY_GY: str = "GY"
-pub const COUNTRY_HT: str = "HT"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_HM: str = "HM"
-pub const COUNTRY_HN: str = "HN"
-pub const COUNTRY_HK: str = "HK"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_HU: str = "HU"
-pub const COUNTRY_IS: str = "IS"
-pub const COUNTRY_IN: str = "IN"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_ID: str = "ID"
-pub const COUNTRY_IR: str = "IR"
-pub const COUNTRY_IQ: str = "IQ"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_IE: str = "IE"
-pub const COUNTRY_IL: str = "IL"
-pub const COUNTRY_IT: str = "IT"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_JM: str = "JM"
-pub const COUNTRY_JP: str = "JP"
-pub const COUNTRY_JO: str = "JO"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_KZ: str = "KZ"
-pub const COUNTRY_KE: str = "KE"
-pub const COUNTRY_KI: str = "KI"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_KP: str = "KP"
-pub const COUNTRY_KR: str = "KR"
-pub const COUNTRY_KW: str = "KW"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_KG: str = "KG"
-pub const COUNTRY_LA: str = "LA"
-pub const COUNTRY_LV: str = "LV"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_LB: str = "LB"
-pub const COUNTRY_LS: str = "LS"
-pub const COUNTRY_LR: str = "LR"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_LY: str = "LY"
-pub const COUNTRY_LI: str = "LI"
-pub const COUNTRY_LT: str = "LT"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_LU: str = "LU"
-pub const COUNTRY_MO: str = "MO"
-pub const COUNTRY_MK: str = "MK"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_MG: str = "MG"
-pub const COUNTRY_MW: str = "MW"
-pub const COUNTRY_MY: str = "MY"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_MV: str = "MV"
-pub const COUNTRY_ML: str = "ML"
-pub const COUNTRY_MT: str = "MT"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_MH: str = "MH"
-pub const COUNTRY_MQ: str = "MQ"
-pub const COUNTRY_MR: str = "MR"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_MU: str = "MU"
-pub const COUNTRY_YT: str = "YT"
-pub const COUNTRY_MX: str = "MX"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_FM: str = "FM"
-pub const COUNTRY_MD: str = "MD"
-pub const COUNTRY_MC: str = "MC"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_MN: str = "MN"
-pub const COUNTRY_MS: str = "MS"
-pub const COUNTRY_MA: str = "MA"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_MZ: str = "MZ"
-pub const COUNTRY_MM: str = "MM"
-pub const COUNTRY_NA: str = "NA"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_NR: str = "NR"
-pub const COUNTRY_NP: str = "NP"
-pub const COUNTRY_NL: str = "NL"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_AN: str = "AN"
-pub const COUNTRY_NC: str = "NC"
-pub const COUNTRY_NZ: str = "NZ"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_NI: str = "NI"
-pub const COUNTRY_NE: str = "NE"
-pub const COUNTRY_NG: str = "NG"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_NU: str = "NU"
-pub const COUNTRY_NF: str = "NF"
-pub const COUNTRY_MP: str = "MP"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_NO: str = "NO"
-pub const COUNTRY_OM: str = "OM"
-pub const COUNTRY_PK: str = "PK"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_PW: str = "PW"
-pub const COUNTRY_PA: str = "PA"
-pub const COUNTRY_PG: str = "PG"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_PY: str = "PY"
-pub const COUNTRY_PE: str = "PE"
-pub const COUNTRY_PH: str = "PH"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_PN: str = "PN"
-pub const COUNTRY_PL: str = "PL"
-pub const COUNTRY_PT: str = "PT"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_PR: str = "PR"
-pub const COUNTRY_QA: str = "QA"
-pub const COUNTRY_RE: str = "RE"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_RO: str = "RO"
-pub const COUNTRY_RU: str = "RU"
-pub const COUNTRY_RW: str = "RW"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_KN: str = "KN"
-pub const COUNTRY_LC: str = "LC"
-pub const COUNTRY_VC: str = "VC"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_WS: str = "WS"
-pub const COUNTRY_SM: str = "SM"
-pub const COUNTRY_ST: str = "ST"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_SA: str = "SA"
-pub const COUNTRY_SN: str = "SN"
-pub const COUNTRY_SC: str = "SC"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_SL: str = "SL"
-pub const COUNTRY_SG: str = "SG"
-pub const COUNTRY_SK: str = "SK"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_SI: str = "SI"
-pub const COUNTRY_SB: str = "SB"
-pub const COUNTRY_SO: str = "SO"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_ZA: str = "ZA"
-pub const COUNTRY_ES: str = "ES"
-pub const COUNTRY_LK: str = "LK"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_SH: str = "SH"
-pub const COUNTRY_PM: str = "PM"
-pub const COUNTRY_SD: str = "SD"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_SR: str = "SR"
-pub const COUNTRY_SJ: str = "SJ"
-pub const COUNTRY_SZ: str = "SZ"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_SE: str = "SE"
-pub const COUNTRY_CH: str = "CH"
-pub const COUNTRY_SY: str = "SY"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_TW: str = "TW"
-pub const COUNTRY_TJ: str = "TJ"
-pub const COUNTRY_TZ: str = "TZ"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_TH: str = "TH"
-pub const COUNTRY_TG: str = "TG"
-pub const COUNTRY_TK: str = "TK"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_TO: str = "TO"
-pub const COUNTRY_TT: str = "TT"
-pub const COUNTRY_TN: str = "TN"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_TR: str = "TR"
-pub const COUNTRY_TM: str = "TM"
-pub const COUNTRY_TC: str = "TC"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_TV: str = "TV"
-pub const COUNTRY_UG: str = "UG"
-pub const COUNTRY_UA: str = "UA"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_AE: str = "AE"
-pub const COUNTRY_GB: str = "GB"
-pub const COUNTRY_US: str = "US"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_UM: str = "UM"
-pub const COUNTRY_UY: str = "UY"
-pub const COUNTRY_UZ: str = "UZ"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_VU: str = "VU"
-pub const COUNTRY_VA: str = "VA"
-pub const COUNTRY_VE: str = "VE"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_VN: str = "VN"
-pub const COUNTRY_VG: str = "VG"
-pub const COUNTRY_VI: str = "VI"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_WF: str = "WF"
-pub const COUNTRY_EH: str = "EH"
-pub const COUNTRY_YE: str = "YE"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_YU: str = "YU"
-pub const COUNTRY_ZR: str = "ZR"
-pub const COUNTRY_ZM: str = "ZM"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const COUNTRY_ZW: str = "ZW"
-pub const LANG_AA: str = "aa"
-pub const LANG_AB: str = "ab"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_AF: str = "af"
-pub const LANG_AM: str = "am"
-pub const LANG_AR: str = "ar"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_AS: str = "as"
-pub const LANG_AY: str = "ay"
-pub const LANG_AZ: str = "az"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_BA: str = "ba"
-pub const LANG_BE: str = "be"
-pub const LANG_BG: str = "bg"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_BH: str = "bh"
-pub const LANG_BI: str = "bi"
-pub const LANG_BN: str = "bn"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_BO: str = "bo"
-pub const LANG_BR: str = "br"
-pub const LANG_CA: str = "ca"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_CO: str = "co"
-pub const LANG_CS: str = "cs"
-pub const LANG_CY: str = "cy"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_DA: str = "da"
-pub const LANG_DE: str = "de"
-pub const LANG_DZ: str = "dz"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_EL: str = "el"
-pub const LANG_EN: str = "en"
-pub const LANG_EO: str = "eo"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_ES: str = "es"
-pub const LANG_ET: str = "et"
-pub const LANG_EU: str = "eu"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_FA: str = "fa"
-pub const LANG_FI: str = "fi"
-pub const LANG_FJ: str = "fj"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_FO: str = "fo"
-pub const LANG_FR: str = "fr"
-pub const LANG_FY: str = "fy"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_GA: str = "ga"
-pub const LANG_GD: str = "gd"
-pub const LANG_GL: str = "gl"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_GN: str = "gn"
-pub const LANG_GU: str = "gu"
-pub const LANG_HA: str = "ha"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_HI: str = "hi"
-pub const LANG_HR: str = "hr"
-pub const LANG_HU: str = "hu"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_HY: str = "hy"
-pub const LANG_IA: str = "ia"
-pub const LANG_IE: str = "ie"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_IK: str = "ik"
-pub const LANG_IN: str = "in"
-pub const LANG_IS: str = "is"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_IT: str = "it"
-pub const LANG_IW: str = "iw"
-pub const LANG_JA: str = "ja"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_JI: str = "ji"
-pub const LANG_JW: str = "jw"
-pub const LANG_KA: str = "ka"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_KK: str = "kk"
-pub const LANG_KL: str = "kl"
-pub const LANG_KM: str = "km"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_KN: str = "kn"
-pub const LANG_KO: str = "ko"
-pub const LANG_KS: str = "ks"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_KU: str = "ku"
-pub const LANG_KY: str = "ky"
-pub const LANG_LA: str = "la"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_LN: str = "ln"
-pub const LANG_LO: str = "lo"
-pub const LANG_LT: str = "lt"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_LV: str = "lv"
-pub const LANG_MG: str = "mg"
-pub const LANG_MI: str = "mi"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_MK: str = "mk"
-pub const LANG_ML: str = "ml"
-pub const LANG_MN: str = "mn"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_MO: str = "mo"
-pub const LANG_MR: str = "mr"
-pub const LANG_MS: str = "ms"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_MT: str = "mt"
-pub const LANG_MY: str = "my"
-pub const LANG_NA: str = "na"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_NE: str = "ne"
-pub const LANG_NL: str = "nl"
-pub const LANG_NO: str = "no"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_OC: str = "oc"
-pub const LANG_OM: str = "om"
-pub const LANG_OR: str = "or"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_PA: str = "pa"
-pub const LANG_PL: str = "pl"
-pub const LANG_PS: str = "ps"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_PT: str = "pt"
-pub const LANG_QU: str = "qu"
-pub const LANG_RM: str = "rm"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_RN: str = "rn"
-pub const LANG_RO: str = "ro"
-pub const LANG_RU: str = "ru"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_RW: str = "rw"
-pub const LANG_SA: str = "sa"
-pub const LANG_SD: str = "sd"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_SG: str = "sg"
-pub const LANG_SH: str = "sh"
-pub const LANG_SI: str = "si"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_SK: str = "sk"
-pub const LANG_SL: str = "sl"
-pub const LANG_SM: str = "sm"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_SN: str = "sn"
-pub const LANG_SO: str = "so"
-pub const LANG_SQ: str = "sq"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_SR: str = "sr"
-pub const LANG_SS: str = "ss"
-pub const LANG_ST: str = "st"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_SU: str = "su"
-pub const LANG_SV: str = "sv"
-pub const LANG_SW: str = "sw"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_TA: str = "ta"
-pub const LANG_TE: str = "te"
-pub const LANG_TG: str = "tg"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_TH: str = "th"
-pub const LANG_TI: str = "ti"
-pub const LANG_TK: str = "tk"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_TL: str = "tl"
-pub const LANG_TN: str = "tn"
-pub const LANG_TR: str = "tr"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_TS: str = "ts"
-pub const LANG_TT: str = "tt"
-pub const LANG_TW: str = "tw"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_UK: str = "uk"
-pub const LANG_UR: str = "ur"
-pub const LANG_UZ: str = "uz"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_VI: str = "vi"
-pub const LANG_VO: str = "vo"
-pub const LANG_WO: str = "wo"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_XH: str = "xh"
-pub const LANG_YO: str = "yo"
-pub const LANG_ZH: str = "zh"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const LANG_ZU: str = "zu"
+priv const COUNTRY_AF: str = "AF"
+priv const COUNTRY_AL: str = "AL"
+priv const COUNTRY_DZ: str = "DZ"
+priv const COUNTRY_AS: str = "AS"
+priv const COUNTRY_AD: str = "AD"
+priv const COUNTRY_AO: str = "AO"
+priv const COUNTRY_AI: str = "AI"
+priv const COUNTRY_AQ: str = "AQ"
+priv const COUNTRY_AG: str = "AG"
+priv const COUNTRY_AR: str = "AR"
+priv const COUNTRY_AM: str = "AM"
+priv const COUNTRY_AW: str = "AW"
+priv const COUNTRY_AU: str = "AU"
+priv const COUNTRY_AT: str = "AT"
+priv const COUNTRY_AZ: str = "AZ"
+priv const COUNTRY_BS: str = "BS"
+priv const COUNTRY_BH: str = "BH"
+priv const COUNTRY_BD: str = "BD"
+priv const COUNTRY_BB: str = "BB"
+priv const COUNTRY_BY: str = "BY"
+priv const COUNTRY_BE: str = "BE"
+priv const COUNTRY_BZ: str = "BZ"
+priv const COUNTRY_BJ: str = "BJ"
+priv const COUNTRY_BM: str = "BM"
+priv const COUNTRY_BT: str = "BT"
+priv const COUNTRY_BO: str = "BO"
+priv const COUNTRY_BA: str = "BA"
+priv const COUNTRY_BW: str = "BW"
+priv const COUNTRY_BV: str = "BV"
+priv const COUNTRY_BR: str = "BR"
+priv const COUNTRY_IO: str = "IO"
+priv const COUNTRY_BN: str = "BN"
+priv const COUNTRY_BG: str = "BG"
+priv const COUNTRY_BF: str = "BF"
+priv const COUNTRY_BI: str = "BI"
+priv const COUNTRY_KH: str = "KH"
+priv const COUNTRY_CM: str = "CM"
+priv const COUNTRY_CA: str = "CA"
+priv const COUNTRY_CV: str = "CV"
+priv const COUNTRY_KY: str = "KY"
+priv const COUNTRY_CF: str = "CF"
+priv const COUNTRY_TD: str = "TD"
+priv const COUNTRY_CL: str = "CL"
+priv const COUNTRY_CN: str = "CN"
+priv const COUNTRY_CX: str = "CX"
+priv const COUNTRY_CC: str = "CC"
+priv const COUNTRY_CO: str = "CO"
+priv const COUNTRY_KM: str = "KM"
+priv const COUNTRY_CG: str = "CG"
+priv const COUNTRY_CK: str = "CK"
+priv const COUNTRY_CR: str = "CR"
+priv const COUNTRY_CI: str = "CI"
+priv const COUNTRY_HR: str = "HR"
+priv const COUNTRY_CU: str = "CU"
+priv const COUNTRY_CY: str = "CY"
+priv const COUNTRY_CZ: str = "CZ"
+priv const COUNTRY_DK: str = "DK"
+priv const COUNTRY_DJ: str = "DJ"
+priv const COUNTRY_DM: str = "DM"
+priv const COUNTRY_DO: str = "DO"
+priv const COUNTRY_TP: str = "TP"
+priv const COUNTRY_EC: str = "EC"
+priv const COUNTRY_EG: str = "EG"
+priv const COUNTRY_SV: str = "SV"
+priv const COUNTRY_GQ: str = "GQ"
+priv const COUNTRY_ER: str = "ER"
+priv const COUNTRY_EE: str = "EE"
+priv const COUNTRY_ET: str = "ET"
+priv const COUNTRY_FK: str = "FK"
+priv const COUNTRY_FO: str = "FO"
+priv const COUNTRY_FJ: str = "FJ"
+priv const COUNTRY_FI: str = "FI"
+priv const COUNTRY_FR: str = "FR"
+priv const COUNTRY_FX: str = "FX"
+priv const COUNTRY_GF: str = "GF"
+priv const COUNTRY_PF: str = "PF"
+priv const COUNTRY_TF: str = "TF"
+priv const COUNTRY_GA: str = "GA"
+priv const COUNTRY_GM: str = "GM"
+priv const COUNTRY_GE: str = "GE"
+priv const COUNTRY_DE: str = "DE"
+priv const COUNTRY_GH: str = "GH"
+priv const COUNTRY_GI: str = "GI"
+priv const COUNTRY_GR: str = "GR"
+priv const COUNTRY_GL: str = "GL"
+priv const COUNTRY_GD: str = "GD"
+priv const COUNTRY_GP: str = "GP"
+priv const COUNTRY_GU: str = "GU"
+priv const COUNTRY_GT: str = "GT"
+priv const COUNTRY_GN: str = "GN"
+priv const COUNTRY_GW: str = "GW"
+priv const COUNTRY_GY: str = "GY"
+priv const COUNTRY_HT: str = "HT"
+priv const COUNTRY_HM: str = "HM"
+priv const COUNTRY_HN: str = "HN"
+priv const COUNTRY_HK: str = "HK"
+priv const COUNTRY_HU: str = "HU"
+priv const COUNTRY_IS: str = "IS"
+priv const COUNTRY_IN: str = "IN"
+priv const COUNTRY_ID: str = "ID"
+priv const COUNTRY_IR: str = "IR"
+priv const COUNTRY_IQ: str = "IQ"
+priv const COUNTRY_IE: str = "IE"
+priv const COUNTRY_IL: str = "IL"
+priv const COUNTRY_IT: str = "IT"
+priv const COUNTRY_JM: str = "JM"
+priv const COUNTRY_JP: str = "JP"
+priv const COUNTRY_JO: str = "JO"
+priv const COUNTRY_KZ: str = "KZ"
+priv const COUNTRY_KE: str = "KE"
+priv const COUNTRY_KI: str = "KI"
+priv const COUNTRY_KP: str = "KP"
+priv const COUNTRY_KR: str = "KR"
+priv const COUNTRY_KW: str = "KW"
+priv const COUNTRY_KG: str = "KG"
+priv const COUNTRY_LA: str = "LA"
+priv const COUNTRY_LV: str = "LV"
+priv const COUNTRY_LB: str = "LB"
+priv const COUNTRY_LS: str = "LS"
+priv const COUNTRY_LR: str = "LR"
+priv const COUNTRY_LY: str = "LY"
+priv const COUNTRY_LI: str = "LI"
+priv const COUNTRY_LT: str = "LT"
+priv const COUNTRY_LU: str = "LU"
+priv const COUNTRY_MO: str = "MO"
+priv const COUNTRY_MK: str = "MK"
+priv const COUNTRY_MG: str = "MG"
+priv const COUNTRY_MW: str = "MW"
+priv const COUNTRY_MY: str = "MY"
+priv const COUNTRY_MV: str = "MV"
+priv const COUNTRY_ML: str = "ML"
+priv const COUNTRY_MT: str = "MT"
+priv const COUNTRY_MH: str = "MH"
+priv const COUNTRY_MQ: str = "MQ"
+priv const COUNTRY_MR: str = "MR"
+priv const COUNTRY_MU: str = "MU"
+priv const COUNTRY_YT: str = "YT"
+priv const COUNTRY_MX: str = "MX"
+priv const COUNTRY_FM: str = "FM"
+priv const COUNTRY_MD: str = "MD"
+priv const COUNTRY_MC: str = "MC"
+priv const COUNTRY_MN: str = "MN"
+priv const COUNTRY_MS: str = "MS"
+priv const COUNTRY_MA: str = "MA"
+priv const COUNTRY_MZ: str = "MZ"
+priv const COUNTRY_MM: str = "MM"
+priv const COUNTRY_NA: str = "NA"
+priv const COUNTRY_NR: str = "NR"
+priv const COUNTRY_NP: str = "NP"
+priv const COUNTRY_NL: str = "NL"
+priv const COUNTRY_AN: str = "AN"
+priv const COUNTRY_NC: str = "NC"
+priv const COUNTRY_NZ: str = "NZ"
+priv const COUNTRY_NI: str = "NI"
+priv const COUNTRY_NE: str = "NE"
+priv const COUNTRY_NG: str = "NG"
+priv const COUNTRY_NU: str = "NU"
+priv const COUNTRY_NF: str = "NF"
+priv const COUNTRY_MP: str = "MP"
+priv const COUNTRY_NO: str = "NO"
+priv const COUNTRY_OM: str = "OM"
+priv const COUNTRY_PK: str = "PK"
+priv const COUNTRY_PW: str = "PW"
+priv const COUNTRY_PA: str = "PA"
+priv const COUNTRY_PG: str = "PG"
+priv const COUNTRY_PY: str = "PY"
+priv const COUNTRY_PE: str = "PE"
+priv const COUNTRY_PH: str = "PH"
+priv const COUNTRY_PN: str = "PN"
+priv const COUNTRY_PL: str = "PL"
+priv const COUNTRY_PT: str = "PT"
+priv const COUNTRY_PR: str = "PR"
+priv const COUNTRY_QA: str = "QA"
+priv const COUNTRY_RE: str = "RE"
+priv const COUNTRY_RO: str = "RO"
+priv const COUNTRY_RU: str = "RU"
+priv const COUNTRY_RW: str = "RW"
+priv const COUNTRY_KN: str = "KN"
+priv const COUNTRY_LC: str = "LC"
+priv const COUNTRY_VC: str = "VC"
+priv const COUNTRY_WS: str = "WS"
+priv const COUNTRY_SM: str = "SM"
+priv const COUNTRY_ST: str = "ST"
+priv const COUNTRY_SA: str = "SA"
+priv const COUNTRY_SN: str = "SN"
+priv const COUNTRY_SC: str = "SC"
+priv const COUNTRY_SL: str = "SL"
+priv const COUNTRY_SG: str = "SG"
+priv const COUNTRY_SK: str = "SK"
+priv const COUNTRY_SI: str = "SI"
+priv const COUNTRY_SB: str = "SB"
+priv const COUNTRY_SO: str = "SO"
+priv const COUNTRY_ZA: str = "ZA"
+priv const COUNTRY_ES: str = "ES"
+priv const COUNTRY_LK: str = "LK"
+priv const COUNTRY_SH: str = "SH"
+priv const COUNTRY_PM: str = "PM"
+priv const COUNTRY_SD: str = "SD"
+priv const COUNTRY_SR: str = "SR"
+priv const COUNTRY_SJ: str = "SJ"
+priv const COUNTRY_SZ: str = "SZ"
+priv const COUNTRY_SE: str = "SE"
+priv const COUNTRY_CH: str = "CH"
+priv const COUNTRY_SY: str = "SY"
+priv const COUNTRY_TW: str = "TW"
+priv const COUNTRY_TJ: str = "TJ"
+priv const COUNTRY_TZ: str = "TZ"
+priv const COUNTRY_TH: str = "TH"
+priv const COUNTRY_TG: str = "TG"
+priv const COUNTRY_TK: str = "TK"
+priv const COUNTRY_TO: str = "TO"
+priv const COUNTRY_TT: str = "TT"
+priv const COUNTRY_TN: str = "TN"
+priv const COUNTRY_TR: str = "TR"
+priv const COUNTRY_TM: str = "TM"
+priv const COUNTRY_TC: str = "TC"
+priv const COUNTRY_TV: str = "TV"
+priv const COUNTRY_UG: str = "UG"
+priv const COUNTRY_UA: str = "UA"
+priv const COUNTRY_AE: str = "AE"
+priv const COUNTRY_GB: str = "GB"
+priv const COUNTRY_US: str = "US"
+priv const COUNTRY_UM: str = "UM"
+priv const COUNTRY_UY: str = "UY"
+priv const COUNTRY_UZ: str = "UZ"
+priv const COUNTRY_VU: str = "VU"
+priv const COUNTRY_VA: str = "VA"
+priv const COUNTRY_VE: str = "VE"
+priv const COUNTRY_VN: str = "VN"
+priv const COUNTRY_VG: str = "VG"
+priv const COUNTRY_VI: str = "VI"
+priv const COUNTRY_WF: str = "WF"
+priv const COUNTRY_EH: str = "EH"
+priv const COUNTRY_YE: str = "YE"
+priv const COUNTRY_YU: str = "YU"
+priv const COUNTRY_ZR: str = "ZR"
+priv const COUNTRY_ZM: str = "ZM"
+priv const COUNTRY_ZW: str = "ZW"
+priv const LANG_AA: str = "aa"
+priv const LANG_AB: str = "ab"
+priv const LANG_AF: str = "af"
+priv const LANG_AM: str = "am"
+priv const LANG_AR: str = "ar"
+priv const LANG_AS: str = "as"
+priv const LANG_AY: str = "ay"
+priv const LANG_AZ: str = "az"
+priv const LANG_BA: str = "ba"
+priv const LANG_BE: str = "be"
+priv const LANG_BG: str = "bg"
+priv const LANG_BH: str = "bh"
+priv const LANG_BI: str = "bi"
+priv const LANG_BN: str = "bn"
+priv const LANG_BO: str = "bo"
+priv const LANG_BR: str = "br"
+priv const LANG_CA: str = "ca"
+priv const LANG_CO: str = "co"
+priv const LANG_CS: str = "cs"
+priv const LANG_CY: str = "cy"
+priv const LANG_DA: str = "da"
+priv const LANG_DE: str = "de"
+priv const LANG_DZ: str = "dz"
+priv const LANG_EL: str = "el"
+priv const LANG_EN: str = "en"
+priv const LANG_EO: str = "eo"
+priv const LANG_ES: str = "es"
+priv const LANG_ET: str = "et"
+priv const LANG_EU: str = "eu"
+priv const LANG_FA: str = "fa"
+priv const LANG_FI: str = "fi"
+priv const LANG_FJ: str = "fj"
+priv const LANG_FO: str = "fo"
+priv const LANG_FR: str = "fr"
+priv const LANG_FY: str = "fy"
+priv const LANG_GA: str = "ga"
+priv const LANG_GD: str = "gd"
+priv const LANG_GL: str = "gl"
+priv const LANG_GN: str = "gn"
+priv const LANG_GU: str = "gu"
+priv const LANG_HA: str = "ha"
+priv const LANG_HI: str = "hi"
+priv const LANG_HR: str = "hr"
+priv const LANG_HU: str = "hu"
+priv const LANG_HY: str = "hy"
+priv const LANG_IA: str = "ia"
+priv const LANG_IE: str = "ie"
+priv const LANG_IK: str = "ik"
+priv const LANG_IN: str = "in"
+priv const LANG_IS: str = "is"
+priv const LANG_IT: str = "it"
+priv const LANG_IW: str = "iw"
+priv const LANG_JA: str = "ja"
+priv const LANG_JI: str = "ji"
+priv const LANG_JW: str = "jw"
+priv const LANG_KA: str = "ka"
+priv const LANG_KK: str = "kk"
+priv const LANG_KL: str = "kl"
+priv const LANG_KM: str = "km"
+priv const LANG_KN: str = "kn"
+priv const LANG_KO: str = "ko"
+priv const LANG_KS: str = "ks"
+priv const LANG_KU: str = "ku"
+priv const LANG_KY: str = "ky"
+priv const LANG_LA: str = "la"
+priv const LANG_LN: str = "ln"
+priv const LANG_LO: str = "lo"
+priv const LANG_LT: str = "lt"
+priv const LANG_LV: str = "lv"
+priv const LANG_MG: str = "mg"
+priv const LANG_MI: str = "mi"
+priv const LANG_MK: str = "mk"
+priv const LANG_ML: str = "ml"
+priv const LANG_MN: str = "mn"
+priv const LANG_MO: str = "mo"
+priv const LANG_MR: str = "mr"
+priv const LANG_MS: str = "ms"
+priv const LANG_MT: str = "mt"
+priv const LANG_MY: str = "my"
+priv const LANG_NA: str = "na"
+priv const LANG_NE: str = "ne"
+priv const LANG_NL: str = "nl"
+priv const LANG_NO: str = "no"
+priv const LANG_OC: str = "oc"
+priv const LANG_OM: str = "om"
+priv const LANG_OR: str = "or"
+priv const LANG_PA: str = "pa"
+priv const LANG_PL: str = "pl"
+priv const LANG_PS: str = "ps"
+priv const LANG_PT: str = "pt"
+priv const LANG_QU: str = "qu"
+priv const LANG_RM: str = "rm"
+priv const LANG_RN: str = "rn"
+priv const LANG_RO: str = "ro"
+priv const LANG_RU: str = "ru"
+priv const LANG_RW: str = "rw"
+priv const LANG_SA: str = "sa"
+priv const LANG_SD: str = "sd"
+priv const LANG_SG: str = "sg"
+priv const LANG_SH: str = "sh"
+priv const LANG_SI: str = "si"
+priv const LANG_SK: str = "sk"
+priv const LANG_SL: str = "sl"
+priv const LANG_SM: str = "sm"
+priv const LANG_SN: str = "sn"
+priv const LANG_SO: str = "so"
+priv const LANG_SQ: str = "sq"
+priv const LANG_SR: str = "sr"
+priv const LANG_SS: str = "ss"
+priv const LANG_ST: str = "st"
+priv const LANG_SU: str = "su"
+priv const LANG_SV: str = "sv"
+priv const LANG_SW: str = "sw"
+priv const LANG_TA: str = "ta"
+priv const LANG_TE: str = "te"
+priv const LANG_TG: str = "tg"
+priv const LANG_TH: str = "th"
+priv const LANG_TI: str = "ti"
+priv const LANG_TK: str = "tk"
+priv const LANG_TL: str = "tl"
+priv const LANG_TN: str = "tn"
+priv const LANG_TR: str = "tr"
+priv const LANG_TS: str = "ts"
+priv const LANG_TT: str = "tt"
+priv const LANG_TW: str = "tw"
+priv const LANG_UK: str = "uk"
+priv const LANG_UR: str = "ur"
+priv const LANG_UZ: str = "uz"
+priv const LANG_VI: str = "vi"
+priv const LANG_VO: str = "vo"
+priv const LANG_WO: str = "wo"
+priv const LANG_XH: str = "xh"
+priv const LANG_YO: str = "yo"
+priv const LANG_ZH: str = "zh"
+priv const LANG_ZU: str = "zu"
 
 test "consts sanity" {
     assert LIMIT_MAX_INT == 2147483647

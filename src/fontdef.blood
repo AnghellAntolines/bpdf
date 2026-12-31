@@ -1,46 +1,34 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Base font definition structures and lifecycle ported from
 // `src/hpdf_fontdef.c` and `include/hpdf_fontdef.h`.
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONTDEF_SIG_BYTES: u32 = 0x464F4E54
+priv const FONTDEF_SIG_BYTES: u32 = 0x464F4E54
 
 // PDF FontDescriptor flags (`include/hpdf_fontdef.h`)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_FIXED_WIDTH: u32 = 1
-pub const FONT_SERIF: u32 = 2
-pub const FONT_SYMBOLIC: u32 = 4
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_SCRIPT: u32 = 8
-pub const FONT_STD_CHARSET: u32 = 32
-pub const FONT_ITALIC: u32 = 64
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const FONT_ALL_CAP: u32 = 65536
-pub const FONT_SMALL_CAP: u32 = 131072
-pub const FONT_FOURCE_BOLD: u32 = 262144
+priv const FONT_FIXED_WIDTH: u32 = 1
+priv const FONT_SERIF: u32 = 2
+priv const FONT_SYMBOLIC: u32 = 4
+priv const FONT_SCRIPT: u32 = 8
+priv const FONT_STD_CHARSET: u32 = 32
+priv const FONT_ITALIC: u32 = 64
+priv const FONT_ALL_CAP: u32 = 65536
+priv const FONT_SMALL_CAP: u32 = 131072
+priv const FONT_FOURCE_BOLD: u32 = 262144
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const CID_W_TYPE_FROM_TO: u32 = 0
-pub const CID_W_TYPE_FROM_ARRAY: u32 = 1
-pub const TTF_FONT_TAG_LEN: u64 = 6
+priv const CID_W_TYPE_FROM_TO: u32 = 0
+priv const CID_W_TYPE_FROM_ARRAY: u32 = 1
+priv const TTF_FONT_TAG_LEN: u64 = 6
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct CharData {
+priv struct CharData {
     pub char_cd: i16,
     pub unicode: u16,
     pub width: i16,
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum FontDefType {
+priv enum FontDefType {
     Type1,
     TrueType,
     Cid,
@@ -48,15 +36,13 @@ pub enum FontDefType {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct CidWidth {
+priv struct CidWidth {
     pub cid: u16,
     pub width: i16,
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum Base14Id {
+priv enum Base14Id {
     None,
     Courier,
     CourierBold,
@@ -75,8 +61,7 @@ pub enum Base14Id {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum CidBuiltinWidths {
+priv enum CidBuiltinWidths {
     Custom,
     MsGothic,
     MsPGothic,
@@ -88,8 +73,7 @@ pub enum CidBuiltinWidths {
     MingLiu,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct Type1FontDefAttr {
+priv struct Type1FontDefAttr {
     pub base14_id: Base14Id,
     pub first_char: u8,
     pub last_char: u8,
@@ -106,16 +90,14 @@ pub struct Type1FontDefAttr {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct TtfTable {
+priv struct TtfTable {
     pub tag: [u8; 4],
     pub check_sum: u32,
     pub offset: u32,
     pub length: u32,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct TtfOffsetTbl {
+priv struct TtfOffsetTbl {
     pub sfnt_version: u32,
     pub num_tables: u16,
     pub search_range: u16,
@@ -124,8 +106,7 @@ pub struct TtfOffsetTbl {
     pub tables: Vec<TtfTable>,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct TtfCmapRange {
+priv struct TtfCmapRange {
     pub format: u16,
     pub length: u16,
     pub language: u16,
@@ -141,23 +122,20 @@ pub struct TtfCmapRange {
     pub glyph_id_array: Vec<u16>,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct TtfGlyphOffsets {
+priv struct TtfGlyphOffsets {
     pub base_offset: u32,
     pub offsets: Vec<u32>,
     pub flgs: Vec<u8>,
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct TtfLongHorMetric {
+priv struct TtfLongHorMetric {
     pub advance_width: u16,
     pub lsb: i16,
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct TtfFontHeader {
+priv struct TtfFontHeader {
     pub version_number: [u8; 4],
     pub font_revision: u32,
     pub check_sum_adjustment: u32,
@@ -178,8 +156,7 @@ pub struct TtfFontHeader {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct TtfNameRecord {
+priv struct TtfNameRecord {
     pub platform_id: u16,
     pub encoding_id: u16,
     pub language_id: u16,
@@ -188,16 +165,14 @@ pub struct TtfNameRecord {
     pub offset: u16,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct TtfNamingTable {
+priv struct TtfNamingTable {
     pub format: u16,
     pub count: u16,
     pub string_offset: u16,
     pub name_records: Vec<TtfNameRecord>,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct TTFontDefAttr {
+priv struct TTFontDefAttr {
     pub base_font: str,
     pub first_char: u8,
     pub last_char: u8,
@@ -223,8 +198,7 @@ pub struct TTFontDefAttr {
     pub stream: Option<MemStream>,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct CIDFontDefAttr {
+priv struct CIDFontDefAttr {
     pub builtin: CidBuiltinWidths,
     pub widths: Vec<CidWidth>,
     pub dw: i16,
@@ -232,8 +206,7 @@ pub struct CIDFontDefAttr {
 }
 
 /// Unified font definition (`HPDF_FontDef_Rec`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct FontDef {
+priv struct FontDef {
     pub sig_bytes: u32,
     pub base_font: str,
     pub def_type: FontDefType,
@@ -257,14 +230,12 @@ pub struct FontDef {
 }
 
 /// Validates a `FontDef` signature (`HPDF_FontDef_Validate`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.validate(fd: FontDef) -> bool {
+priv fn FontDef.validate(fd: FontDef) -> bool {
     fd.sig_bytes == FONTDEF_SIG_BYTES
 }
 
 /// Resets per-document cached descriptor and glyph usage marks (`HPDF_FontDef_Cleanup`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.cleanup(mut fd: FontDef) {
+priv fn FontDef.cleanup(mut fd: FontDef) {
     if !fd.validate() {
         return
     }
@@ -285,8 +256,7 @@ pub fn FontDef.cleanup(mut fd: FontDef) {
 }
 
 /// Clears internal buffers and invalidates `fd` (`HPDF_FontDef_Free`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.free(mut fd: FontDef) {
+priv fn FontDef.free(mut fd: FontDef) {
     fd.descriptor_ref = .None
     fd.valid = false
     fd.sig_bytes = 0
@@ -297,8 +267,7 @@ pub fn FontDef.free(mut fd: FontDef) {
 
 /// Clones `fd` without raw embedded font streams (`font_data` / `tt.stream`),
 /// so `Page` font handles never duplicate binary font files on graphics state clones.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.clone_lightweight(fd: FontDef) -> FontDef {
+priv fn FontDef.clone_lightweight(fd: FontDef) -> FontDef {
     let type1_light: Option<Type1FontDefAttr> = match fd.type1 {
         .Some(t1) => .Some(Type1FontDefAttr {
             base14_id: t1.base14_id,
@@ -399,12 +368,27 @@ pub fn FontDef.clone_lightweight(fd: FontDef) -> FontDef {
     }
 }
 
+
+priv fn core_font_def_clone_lightweight(fd: FontDef) -> FontDef {
+    FontDef.clone_lightweight(fd)
+}
+
+
+priv fn core_font_def_validate(fd: FontDef) -> bool {
+    FontDef.validate(fd)
+}
+
+
+priv fn core_font_def_cleanup(mut fd: FontDef) {
+    FontDef.cleanup(mut fd)
+}
+
 test "fontdef base validation, cleanup and free" {
-    let fd = FontDef.new_type1()
+    let fd = core_font_def_new_type1()
     assert fd.validate()
     assert fd.def_type == .Type1
     assert fd.flags == FONT_STD_CHARSET
-    fd.descriptor_ref = .Some(ObjRef.new(12, 0))
+    fd.descriptor_ref = .Some(core_obj_ref_new(12, 0))
     fd.cleanup()
     assert fd.descriptor_ref.is_none()
     fd.free()

@@ -5,12 +5,13 @@ namespace bpdf
 // ergonomic methods.
 
 /// Mutable facade state shared by `Pdf` and `PdfPage` sessions.
-pub struct FacadeState {
+priv struct FacadeState {
     pub doc: Document,
     pub fonts: FontRegistry,
     pub default_margins: Margins,
     pub auto_footer: Option<TextStyle>,
     pub footer_applied: bool,
+    pub footer_pages: Vec<u64>,
 }
 
 /// High-level PDF document builder.
@@ -31,7 +32,7 @@ pub fn Pdf.new() -> Pdf {
     // `Document.new()` only fails on internal invariant violations; retry is a
     // practically unreachable safety net that keeps `Pdf.new()` infallible.
     let doc = loop {
-        match try Document.new() {
+        match try core_document_new() {
             .Ok(d) => break d,
             .Err(_) => continue,
         }
@@ -39,10 +40,11 @@ pub fn Pdf.new() -> Pdf {
     Pdf {
         state: FacadeState {
             doc: move doc,
-            fonts: FontRegistry.new(),
+            fonts: font_registry_new(),
             default_margins: Margins.default(),
             auto_footer: .None,
             footer_applied: false,
+            footer_pages: Vec.new(),
         },
     }
 }
@@ -50,7 +52,7 @@ pub fn Pdf.new() -> Pdf {
 /// Selects the compression mode and returns the updated document.
 pub fn Pdf.compression(move pdf: Pdf, mode: Compression) -> Pdf {
     let out = pdf
-    out.state.doc.compression_mode = mode.bits()
+    out.state.doc.compression_mode = compression_bits(mode)
     out
 }
 
@@ -68,7 +70,7 @@ priv fn set_meta_field(
     context: str
 ) fails { PdfError } {
     if !value.is_empty() {
-        unwrap_core(try doc.set_info_attr(info_type, value), context)?
+        unwrap_core(try core_document_set_info_attr(mut doc, info_type, value), context)?
     }
 }
 
@@ -76,13 +78,13 @@ priv fn set_meta_field(
 pub fn Pdf.set_metadata(mut pdf: Pdf, meta: Metadata) fails { PdfError } {
     if !pdf.state.fonts.utf_ready {
         unwrap_core(
-            try pdf.state.doc.use_utf_encodings(),
+            try core_document_use_utf_encodings(mut pdf.state.doc),
             "registrar codificación UTF-8",
         )?
         pdf.state.fonts.utf_ready = true
     }
     unwrap_core(
-        try pdf.state.doc.set_current_encoder(ENCODING_UTF8),
+        try core_document_set_current_encoder(mut pdf.state.doc, ENCODING_UTF8),
         "codificación de metadatos",
     )?
     set_meta_field(mut pdf.state.doc, .Title, meta.title, "título de metadatos")?
@@ -93,13 +95,13 @@ pub fn Pdf.set_metadata(mut pdf: Pdf, meta: Metadata) fails { PdfError } {
     set_meta_field(mut pdf.state.doc, .Producer, meta.producer, "productor de metadatos")?
     if meta.creation_date is .Some(d) {
         unwrap_core(
-            try pdf.state.doc.set_info_date_attr(.CreationDate, pdf_date_to_core(d)),
+            try core_document_set_info_date_attr(mut pdf.state.doc, .CreationDate, pdf_date_to_core(d)),
             "fecha de creación",
         )?
     }
     if meta.mod_date is .Some(d) {
         unwrap_core(
-            try pdf.state.doc.set_info_date_attr(.ModDate, pdf_date_to_core(d)),
+            try core_document_set_info_date_attr(mut pdf.state.doc, .ModDate, pdf_date_to_core(d)),
             "fecha de modificación",
         )?
     }
@@ -149,13 +151,13 @@ pub fn Pdf.begin_page_oriented(
     let margins = state.default_margins
     let (w, h) = size.dimensions(orientation)
     state.footer_applied = false
-    let idx = unwrap_core(try state.doc.add_page(), "crear página")?
+    let idx = unwrap_core(try core_document_add_page(mut state.doc), "crear página")?
     unwrap_core(
-        try state.doc.pages_tree.pages[idx].set_width(w),
+        try core_page_set_width(mut state.doc.pages_tree.pages[idx], w),
         "ancho de página",
     )?
     unwrap_core(
-        try state.doc.pages_tree.pages[idx].set_height(h),
+        try core_page_set_height(mut state.doc.pages_tree.pages[idx], h),
         "alto de página",
     )?
     PdfPage {
@@ -177,26 +179,38 @@ pub fn Pdf.begin_landscape_page(
 
 /// Returns the current number of pages.
 pub fn Pdf.page_count(pdf: Pdf) -> u64 {
-    pdf.state.doc.page_count()
+    core_document_page_count(pdf.state.doc)
 }
 
 /// Returns `PageId` for the page at logical order `order` (0-based).
 pub fn Pdf.page_id_at(pdf: Pdf, order: u64) -> PageId fails { PdfError } {
-    let idx = unwrap_core(try pdf.state.doc.get_page_by_index(order), "página por índice")?
+    let idx = unwrap_core(try core_document_get_page_by_index(pdf.state.doc, order), "página por índice")?
     PageId { idx: idx }
 }
 
-priv fn finalize_auto_footer(mut pdf: Pdf) needs { std.sys.Fs } fails { PdfError } {
-    if pdf.state.footer_applied {
-        return
+priv fn footer_page_done(pdf: Pdf, page_idx: u64) -> bool {
+    for i in 0..pdf.state.footer_pages.len() {
+        if pdf.state.footer_pages[i] == page_idx {
+            return true
+        }
     }
+    false
+}
+
+priv fn finalize_auto_footer(mut pdf: Pdf) needs { std.sys.Fs } fails { PdfError } {
     if pdf.state.auto_footer is .Some(st) {
-        let style = st.clone()
         let total = pdf.state.doc.pages_tree.page_order.len()
+        if total == 0 {
+            return
+        }
+        let style = st.clone()
         let margins = pdf.state.default_margins
         for i in 0..total {
             let pidx = pdf.state.doc.pages_tree.page_order[i]
-            let w = pdf.state.doc.pages_tree.pages[pidx].get_width()
+            if footer_page_done(pdf, pidx) {
+                continue
+            }
+            let w = core_page_get_width(pdf.state.doc.pages_tree.pages[pidx])
             let bottom = 6.0
             let top = if margins.bottom > 18.0 { margins.bottom - 4.0 } else { 22.0 }
             let rect = Rect.new(margins.left, bottom, w - margins.right, top)
@@ -212,6 +226,7 @@ priv fn finalize_auto_footer(mut pdf: Pdf) needs { std.sys.Fs } fails { PdfError
                 cstyle,
                 .Center,
             )?
+            pdf.state.footer_pages.push(pidx)
         }
         pdf.state.footer_applied = true
     }
@@ -220,36 +235,36 @@ priv fn finalize_auto_footer(mut pdf: Pdf) needs { std.sys.Fs } fails { PdfError
 /// Saves the PDF to disk (applying the deferred page-number footer if configured).
 pub fn Pdf.save_to_file(mut pdf: Pdf, path: str) needs { std.sys.Fs } fails { PdfError } {
     finalize_auto_footer(mut pdf)?
-    unwrap_core(try pdf.state.doc.save_to_file(path), path)?
+    unwrap_core(try core_document_save_to_file(mut pdf.state.doc, path), path)?
 }
 
 /// Serializes the PDF and returns its bytes.
 pub fn Pdf.to_bytes(mut pdf: Pdf) -> Vec<u8> needs { std.sys.Fs } fails { PdfError } {
     finalize_auto_footer(mut pdf)?
-    unwrap_core(try pdf.state.doc.get_contents(), "serializar PDF")?
+    unwrap_core(try core_document_get_contents(mut pdf.state.doc), "serializar PDF")?
 }
 
 /// Serializes the PDF into the document's internal stream (`save_to_stream`).
 pub fn Pdf.save_to_stream(mut pdf: Pdf) needs { std.sys.Fs } fails { PdfError } {
     finalize_auto_footer(mut pdf)?
-    unwrap_core(try pdf.state.doc.save_to_stream(), "guardar en stream")?
+    unwrap_core(try core_document_save_to_stream(mut pdf.state.doc), "guardar en stream")?
 }
 
 /// Returns the byte length of the internal saved stream.
 pub fn Pdf.stream_size(pdf: Pdf) -> u64 {
-    pdf.state.doc.get_stream_size()
+    core_document_get_stream_size(pdf.state.doc)
 }
 
 /// Releases the core document state.
 pub fn Pdf.close(mut pdf: Pdf) {
-    pdf.state.doc.close()
+    core_document_close(mut pdf.state.doc)
 }
 
 // --- Attachments ---
 
 /// Attaches a file from disk (embedded under its path).
 pub fn Pdf.attach_file(mut pdf: Pdf, path: str) needs { std.sys.Fs } fails { PdfError } {
-    let _ = unwrap_core(try pdf.state.doc.attach_file(path), path)?
+    let _ = unwrap_core(try core_document_attach_file(mut pdf.state.doc, path), path)?
 }
 
 /// Attaches a file from disk under an explicit embedded name.
@@ -262,7 +277,7 @@ pub fn Pdf.attach_file_as(
         e => fail .Io { path: path.clone(), context: "leer adjunto", detail: "$e" }
     }
     let _ = unwrap_core(
-        try pdf.state.doc.attach_file_from_mem(name, data.view_of()),
+        try core_document_attach_file_from_mem(mut pdf.state.doc, name, data.view_of()),
         name,
     )?
 }
@@ -270,7 +285,7 @@ pub fn Pdf.attach_file_as(
 /// Attaches an in-memory payload under `name`.
 pub fn Pdf.attach_bytes(mut pdf: Pdf, name: str, data: [u8]) fails { PdfError } {
     let _ = unwrap_core(
-        try pdf.state.doc.attach_file_from_mem(name, data),
+        try core_document_attach_file_from_mem(mut pdf.state.doc, name, data),
         name,
     )?
 }
@@ -280,25 +295,25 @@ pub fn Pdf.attach_bytes(mut pdf: Pdf, name: str, data: [u8]) fails { PdfError } 
 /// Creates a bookmark from an `OutlineSpec` and returns its outline index.
 pub fn Pdf.outline(mut pdf: Pdf, spec: OutlineSpec) -> u64 fails { PdfError } {
     if spec.page.idx >= pdf.state.doc.pages_tree.pages.len()
-        || !pdf.state.doc.pages_tree.pages[spec.page.idx].validate()
+        || !core_page_validate(pdf.state.doc.pages_tree.pages[spec.page.idx])
     {
         fail .InvalidArgument { detail: "página de marcador inválida" }
     }
     let dst = unwrap_core(
-        try pdf.state.doc.page_create_destination(spec.page.idx),
+        try core_document_page_create_destination(mut pdf.state.doc, spec.page.idx),
         "destino de marcador",
     )?
     let enc = ensure_utf_encoder_for_outline(mut pdf.state.doc, mut pdf.state.fonts)?
     let oi = unwrap_core(
-        try pdf.state.doc.create_outline(spec.parent, spec.title, .Some(enc)),
+        try core_document_create_outline(mut pdf.state.doc, spec.parent, spec.title, .Some(enc)),
         "crear marcador",
     )?
     unwrap_core(
-        try pdf.state.doc.outline_set_destination(oi, .Some(dst)),
+        try core_document_outline_set_destination(mut pdf.state.doc, oi, .Some(dst)),
         "asignar destino a marcador",
     )?
     unwrap_core(
-        try pdf.state.doc.outline_set_opened(oi, spec.opened),
+        try core_document_outline_set_opened(mut pdf.state.doc, oi, spec.opened),
         "estado de marcador",
     )?
     oi
@@ -313,12 +328,12 @@ pub fn Pdf.link(
 ) fails { PdfError } {
     validate_rect(rect)?
     if page.idx >= pdf.state.doc.pages_tree.pages.len()
-        || !pdf.state.doc.pages_tree.pages[page.idx].validate()
+        || !core_page_validate(pdf.state.doc.pages_tree.pages[page.idx])
     {
         fail .InvalidArgument { detail: "página de enlace inválida" }
     }
     let _ = unwrap_core(
-        try pdf.state.doc.page_create_uri_link_annot(page.idx, rect, url),
+        try core_document_page_create_uri_link_annot(mut pdf.state.doc, page.idx, rect, url),
         "enlace URI",
     )?
 }
@@ -332,21 +347,21 @@ pub fn Pdf.link_page(
 ) fails { PdfError } {
     validate_rect(rect)?
     if page.idx >= pdf.state.doc.pages_tree.pages.len()
-        || !pdf.state.doc.pages_tree.pages[page.idx].validate()
+        || !core_page_validate(pdf.state.doc.pages_tree.pages[page.idx])
     {
         fail .InvalidArgument { detail: "página origen de enlace inválida" }
     }
     if target.idx >= pdf.state.doc.pages_tree.pages.len()
-        || !pdf.state.doc.pages_tree.pages[target.idx].validate()
+        || !core_page_validate(pdf.state.doc.pages_tree.pages[target.idx])
     {
         fail .InvalidArgument { detail: "página destino de enlace inválida" }
     }
     let dst = unwrap_core(
-        try pdf.state.doc.page_create_destination(target.idx),
+        try core_document_page_create_destination(mut pdf.state.doc, target.idx),
         "destino de enlace",
     )?
     let _ = unwrap_core(
-        try pdf.state.doc.page_create_link_annot(page.idx, rect, .Some(dst)),
+        try core_document_page_create_link_annot(mut pdf.state.doc, page.idx, rect, .Some(dst)),
         "enlace interno",
     )?
 }
@@ -393,7 +408,7 @@ priv fn permissions_mask(p: Permissions) -> u32 {
 /// Configures encryption, passwords and permissions.
 pub fn Pdf.encrypt(mut pdf: Pdf, spec: EncryptionSpec) fails { PdfError } {
     unwrap_core(
-        try pdf.state.doc.set_password(spec.owner, spec.user),
+        try core_document_set_password(mut pdf.state.doc, spec.owner, spec.user),
         "contraseñas de cifrado",
     )?
     let mode: EncryptMode = match spec.mode {
@@ -405,11 +420,11 @@ pub fn Pdf.encrypt(mut pdf: Pdf, spec: EncryptionSpec) fails { PdfError } {
         .Rc4_128 => 16,
     }
     unwrap_core(
-        try pdf.state.doc.set_encryption_mode(mode, key_len),
+        try core_document_set_encryption_mode(mut pdf.state.doc, mode, key_len),
         "modo de cifrado",
     )?
     unwrap_core(
-        try pdf.state.doc.set_permission(permissions_mask(spec.permissions)),
+        try core_document_set_permission(mut pdf.state.doc, permissions_mask(spec.permissions)),
         "permisos de cifrado",
     )?
 }
@@ -436,7 +451,7 @@ priv fn map_pdfa(c: PdfAConformance) -> PdfAType {
 /// Sets the PDF/A conformance level.
 pub fn Pdf.set_pdfa(mut pdf: Pdf, conformance: PdfAConformance) fails { PdfError } {
     unwrap_core(
-        try pdf.state.doc.set_pdfa_conformance(map_pdfa(conformance)),
+        try core_document_set_pdfa_conformance(mut pdf.state.doc, map_pdfa(conformance)),
         "configurar PDF/A",
     )?
 }
@@ -444,7 +459,7 @@ pub fn Pdf.set_pdfa(mut pdf: Pdf, conformance: PdfAConformance) fails { PdfError
 /// Adds a raw XMP extension XML snippet (useful for ZUGFeRD/Factur-X).
 pub fn Pdf.add_pdfa_xmp_extension(mut pdf: Pdf, xml: str) fails { PdfError } {
     unwrap_core(
-        try pdf.state.doc.add_pdfa_xmp_extension(xml),
+        try core_document_add_pdfa_xmp_extension(mut pdf.state.doc, xml),
         "extensión XMP PDF/A",
     )?
 }
@@ -457,11 +472,11 @@ pub fn Pdf.add_icc_profile_file(
     icc_name: str
 ) needs { std.sys.Fs } fails { PdfError } {
     let idx = unwrap_core(
-        try pdf.state.doc.load_icc_profile_from_file(path, components),
+        try core_document_load_icc_profile_from_file(mut pdf.state.doc, path, components),
         path,
     )?
     unwrap_core(
-        try pdf.state.doc.append_output_intents(icc_name, idx),
+        try core_document_append_output_intents(mut pdf.state.doc, icc_name, idx),
         "OutputIntent ICC",
     )?
 }
@@ -474,11 +489,11 @@ pub fn Pdf.add_icc_profile_mem(
     icc_name: str
 ) fails { PdfError } {
     let idx = unwrap_core(
-        try pdf.state.doc.icc_load_from_mem(data, components),
+        try core_document_icc_load_from_mem(mut pdf.state.doc, data, components),
         "ICC en memoria",
     )?
     unwrap_core(
-        try pdf.state.doc.append_output_intents(icc_name, idx),
+        try core_document_append_output_intents(mut pdf.state.doc, icc_name, idx),
         "OutputIntent ICC",
     )?
 }

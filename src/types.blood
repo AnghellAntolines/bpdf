@@ -1,56 +1,11 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
-// Basic geometric, color, and enum types ported from `include/hpdf_types.h`.
-
-@derive(Copy, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct Point {
-    pub x: f32,
-    pub y: f32,
-}
-
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Point.new(x: f32, y: f32) -> Point {
-    Point { x: x, y: y }
-}
-
-@derive(Copy, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct Rect {
-    pub left: f32,
-    pub bottom: f32,
-    pub right: f32,
-    pub top: f32,
-}
-
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Rect.new(left: f32, bottom: f32, right: f32, top: f32) -> Rect {
-    Rect { left: left, bottom: bottom, right: right, top: top }
-}
-
-// Note: libharu's HPDF_Box is an alias for HPDF_Rect; use Rect directly.
-
-@derive(Copy, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct Point3D {
-    pub x: f32,
-    pub y: f32,
-    pub z: f32,
-}
-
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Point3D.new(x: f32, y: f32, z: f32) -> Point3D {
-    Point3D { x: x, y: y, z: z }
-}
+// Basic color and enum types ported from `include/hpdf_types.h`.
+// Public geometric types (`Point`, `Rect`, `Point3D`, `TransMatrix`, `Matrix3D`)
+// live in `src/facade_geometry.blood`.
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct Date {
+priv struct Date {
     pub year: i32,
     pub month: i32,
     pub day: i32,
@@ -63,8 +18,7 @@ pub struct Date {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum InfoType {
+priv enum InfoType {
     CreationDate,
     ModDate,
     Author,
@@ -78,8 +32,7 @@ pub enum InfoType {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum PdfAType {
+priv enum PdfAType {
     NonPdfA,
     PdfA1a,
     PdfA1b,
@@ -95,8 +48,7 @@ pub enum PdfAType {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum PdfVer {
+priv enum PdfVer {
     V12,
     V13,
     V14,
@@ -106,8 +58,7 @@ pub enum PdfVer {
     V20,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn PdfVer.header(v: PdfVer) -> str {
+priv fn PdfVer.header(v: PdfVer) -> str {
     match v {
         .V12 => "%PDF-1.2\n",
         .V13 => "%PDF-1.3\n",
@@ -120,15 +71,13 @@ pub fn PdfVer.header(v: PdfVer) -> str {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum EncryptMode {
+priv enum EncryptMode {
     R2,
     R3,
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct TextWidth {
+priv struct TextWidth {
     pub numchars: u32,
     pub numwords: u32,
     pub width: u32,
@@ -136,59 +85,14 @@ pub struct TextWidth {
 }
 
 @derive(Copy, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct DashMode {
+priv struct DashMode {
     pub ptn: [f32; 8],
     pub num_ptn: u32,
     pub phase: f32,
 }
 
-@derive(Copy, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct TransMatrix {
-    pub a: f32,
-    pub b: f32,
-    pub c: f32,
-    pub d: f32,
-    pub x: f32,
-    pub y: f32,
-}
-
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn TransMatrix.identity() -> TransMatrix {
-    TransMatrix { a: 1.0, b: 0.0, c: 0.0, d: 1.0, x: 0.0, y: 0.0 }
-}
-
-@derive(Copy, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct Matrix3D {
-    pub a: f32,
-    pub b: f32,
-    pub c: f32,
-    pub d: f32,
-    pub e: f32,
-    pub f: f32,
-    pub g: f32,
-    pub h: f32,
-    pub i: f32,
-    pub tx: f32,
-    pub ty: f32,
-    pub tz: f32,
-}
-
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Matrix3D.identity() -> Matrix3D {
-    Matrix3D {
-        a: 1.0, b: 0.0, c: 0.0,
-        d: 0.0, e: 1.0, f: 0.0,
-        g: 0.0, h: 0.0, i: 1.0,
-        tx: 0.0, ty: 0.0, tz: 0.0,
-    }
-}
-
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum ColorSpace {
+priv enum ColorSpace {
     DeviceGray,
     DeviceRgb,
     DeviceCmyk,
@@ -203,51 +107,44 @@ pub enum ColorSpace {
 }
 
 @derive(Copy, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct RgbColor {
+priv struct RgbColor {
     pub r: f32,
     pub g: f32,
     pub b: f32,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn RgbColor.new(r: f32, g: f32, b: f32) -> RgbColor {
+priv fn RgbColor.new(r: f32, g: f32, b: f32) -> RgbColor {
     RgbColor { r: r, g: g, b: b }
 }
 
 @derive(Copy, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct CmykColor {
+priv struct CmykColor {
     pub c: f32,
     pub m: f32,
     pub y: f32,
     pub k: f32,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn CmykColor.new(c: f32, m: f32, y: f32, k: f32) -> CmykColor {
+priv fn CmykColor.new(c: f32, m: f32, y: f32, k: f32) -> CmykColor {
     CmykColor { c: c, m: m, y: y, k: k }
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum LineCap {
+priv enum LineCap {
     ButtEnd,
     RoundEnd,
     ProjectingSquareEnd,
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum LineJoin {
+priv enum LineJoin {
     MiterJoin,
     RoundJoin,
     BevelJoin,
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum TextRenderingMode {
+priv enum TextRenderingMode {
     Fill,
     Stroke,
     FillThenStroke,
@@ -259,15 +156,13 @@ pub enum TextRenderingMode {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum WritingMode {
+priv enum WritingMode {
     Horizontal,
     Vertical,
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum PageLayout {
+priv enum PageLayout {
     Single,
     OneColumn,
     TwoColumnLeft,
@@ -277,8 +172,7 @@ pub enum PageLayout {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum PageMode {
+priv enum PageMode {
     UseNone,
     UseOutline,
     UseThumbs,
@@ -286,8 +180,7 @@ pub enum PageMode {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum PageNumStyle {
+priv enum PageNumStyle {
     Decimal,
     UpperRoman,
     LowerRoman,
@@ -296,8 +189,7 @@ pub enum PageNumStyle {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum DestinationType {
+priv enum DestinationType {
     Xyz,
     Fit,
     FitH,
@@ -309,8 +201,7 @@ pub enum DestinationType {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum AnnotType {
+priv enum AnnotType {
     TextNotes,
     Link,
     Sound,
@@ -333,8 +224,7 @@ pub enum AnnotType {
 
 /// Annotation flags (`HPDF_AnnotFlgs`).
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum AnnotFlgs {
+priv enum AnnotFlgs {
     Invisible,
     Hidden,
     Print,
@@ -345,8 +235,7 @@ pub enum AnnotFlgs {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum AnnotHighlightMode {
+priv enum AnnotHighlightMode {
     NoHighlight,
     InvertBox,
     InvertBorder,
@@ -354,8 +243,7 @@ pub enum AnnotHighlightMode {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum AnnotIcon {
+priv enum AnnotIcon {
     Comment,
     Key,
     Note,
@@ -367,8 +255,7 @@ pub enum AnnotIcon {
 
 /// Annotation intent (`HPDF_AnnotIntent`).
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum AnnotIntent {
+priv enum AnnotIntent {
     FreeTextCallout,
     FreeTextTypewriter,
     LinearArrow,
@@ -380,8 +267,7 @@ pub enum AnnotIntent {
 
 /// Line annotation ending style (`HPDF_LineAnnotEndingStyle`).
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum LineAnnotEndingStyle {
+priv enum LineAnnotEndingStyle {
     None,
     Square,
     Circle,
@@ -396,16 +282,14 @@ pub enum LineAnnotEndingStyle {
 
 /// Line annotation caption position (`HPDF_LineAnnotCapPosition`).
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum LineAnnotCapPosition {
+priv enum LineAnnotCapPosition {
     Inline,
     Top,
 }
 
 /// Stamp annotation name (`HPDF_StampAnnotName`).
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum StampAnnotName {
+priv enum StampAnnotName {
     Approved,
     Experimental,
     NotApproved,
@@ -423,8 +307,7 @@ pub enum StampAnnotName {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum BSSubtype {
+priv enum BSSubtype {
     Solid,
     Dashed,
     Beveled,
@@ -433,8 +316,7 @@ pub enum BSSubtype {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum BlendMode {
+priv enum BlendMode {
     Normal,
     Multiply,
     Screen,
@@ -450,8 +332,7 @@ pub enum BlendMode {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum TransitionStyle {
+priv enum TransitionStyle {
     WipeRight,
     WipeUp,
     WipeLeft,
@@ -472,8 +353,7 @@ pub enum TransitionStyle {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum PageSize {
+priv enum PageSize {
     Letter,
     Legal,
     A3,
@@ -489,15 +369,13 @@ pub enum PageSize {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum PageDirection {
+priv enum PageDirection {
     Portrait,
     Landscape,
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum EncoderType {
+priv enum EncoderType {
     SingleByte,
     DoubleByte,
     Uninitialized,
@@ -505,8 +383,7 @@ pub enum EncoderType {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum ByteType {
+priv enum ByteType {
     Single,
     Lead,
     Trail,
@@ -514,8 +391,7 @@ pub enum ByteType {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum TextAlignment {
+priv enum TextAlignment {
     Left,
     Right,
     Center,
@@ -523,14 +399,12 @@ pub enum TextAlignment {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum NameDictKey {
+priv enum NameDictKey {
     EmbeddedFiles,
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum AFRelationship {
+priv enum AFRelationship {
     Source,
     Data,
     Alternative,
@@ -542,8 +416,7 @@ pub enum AFRelationship {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum PageBoundary {
+priv enum PageBoundary {
     MediaBox,
     CropBox,
     BleedBox,
@@ -552,17 +425,30 @@ pub enum PageBoundary {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum ShadingType {
+priv enum ShadingType {
     FreeFormTriangleMesh,
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum ShadingEdgeFlag {
+priv enum ShadingEdgeFlag {
     NoConnection,
     Bc,
     Ac,
+}
+
+
+priv fn core_cmyk_color_new(c: f32, m: f32, y: f32, k: f32) -> CmykColor {
+    CmykColor.new(c, m, y, k)
+}
+
+
+priv fn core_rgb_color_new(r: f32, g: f32, b: f32) -> RgbColor {
+    RgbColor.new(r, g, b)
+}
+
+
+priv fn core_pdf_ver_header(v: PdfVer) -> str {
+    PdfVer.header(v)
 }
 
 test "types basic values" {

@@ -1,8 +1,3 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // TrueType / OpenType parser and subsetter ported from `src/hpdf_fontdef_tt.c`.
@@ -67,8 +62,7 @@ priv fn default_ttf_cmap() -> TtfCmapRange {
 }
 
 /// Creates a blank TrueType `FontDef` (`HPDF_TTFontDef_New`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.new_tt() -> FontDef {
+priv fn core_font_def_new_tt() -> FontDef {
     FontDef {
         sig_bytes: FONTDEF_SIG_BYTES,
         base_font: "",
@@ -136,7 +130,7 @@ pub fn FontDef.new_tt() -> FontDef {
 // --- Big-endian stream reading/writing helpers ---
 
 priv fn read_exact(mut s: MemStream, mut out: [u8]) fails { Error } {
-    let n = s.read(mut out)
+    let n = core_mem_stream_read(mut s, mut out)
     if n < out.len() {
         fail .StreamEof
     }
@@ -227,7 +221,7 @@ priv fn load_ttf_table(mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } 
 
 priv fn parse_head(mut fd: FontDef, mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } {
     let tbl = find_ttf_table(tt, "head") ?? fail .TtfMissingTable
-    s.seek(tbl.offset.to_i64(), .SeekSet)?
+    core_mem_stream_seek(mut s, tbl.offset.to_i64(), .SeekSet)?
 
     let ver: [u8; 4] = [0, 0, 0, 0]
     read_exact(mut s, mut ver)?
@@ -268,25 +262,25 @@ priv fn parse_head(mut fd: FontDef, mut tt: TTFontDefAttr, mut s: MemStream) fai
 
 priv fn parse_maxp(mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } {
     let tbl = find_ttf_table(tt, "maxp") ?? fail .TtfMissingTable
-    s.seek((tbl.offset + 4).to_i64(), .SeekSet)?
+    core_mem_stream_seek(mut s, (tbl.offset + 4).to_i64(), .SeekSet)?
     tt.num_glyphs = read_u16_be(mut s)?
 }
 
 priv fn parse_hhea(mut fd: FontDef, mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } {
     let tbl = find_ttf_table(tt, "hhea") ?? fail .TtfMissingTable
-    s.seek((tbl.offset + 4).to_i64(), .SeekSet)?
+    core_mem_stream_seek(mut s, (tbl.offset + 4).to_i64(), .SeekSet)?
     let upem = tt.header.units_per_em.to_i32()
     let raw_asc = read_i16_be(mut s)?
     let raw_desc = read_i16_be(mut s)?
     fd.ascent = (raw_asc.to_i32() * 1000 / upem).to_i16()
     fd.descent = (raw_desc.to_i32() * 1000 / upem).to_i16()
 
-    s.seek((tbl.offset + 34).to_i64(), .SeekSet)?
+    core_mem_stream_seek(mut s, (tbl.offset + 34).to_i64(), .SeekSet)?
     tt.num_h_metric = read_u16_be(mut s)?
 }
 
 priv fn parse_cmap_format0(mut tt: TTFontDefAttr, mut s: MemStream, offset: u32) fails { Error } {
-    s.seek(offset.to_i64(), .SeekSet)?
+    core_mem_stream_seek(mut s, offset.to_i64(), .SeekSet)?
     tt.cmap.format = read_u16_be(mut s)?
     tt.cmap.length = read_u16_be(mut s)?
     tt.cmap.language = read_u16_be(mut s)?
@@ -303,7 +297,7 @@ priv fn parse_cmap_format0(mut tt: TTFontDefAttr, mut s: MemStream, offset: u32)
 }
 
 priv fn parse_cmap_format4(mut tt: TTFontDefAttr, mut s: MemStream, offset: u32) fails { Error } {
-    s.seek(offset.to_i64(), .SeekSet)?
+    core_mem_stream_seek(mut s, offset.to_i64(), .SeekSet)?
     tt.cmap.format = read_u16_be(mut s)?
     tt.cmap.length = read_u16_be(mut s)?
     tt.cmap.language = read_u16_be(mut s)?
@@ -341,7 +335,7 @@ priv fn parse_cmap_format4(mut tt: TTFontDefAttr, mut s: MemStream, offset: u32)
     }
     tt.cmap.id_range_offset = move id_range_offset
 
-    let num_read = s.tell() - offset.to_u64()
+    let num_read = core_mem_stream_tell(s) - offset.to_u64()
     let rem_bytes = if tt.cmap.length.to_u64() > num_read {
         tt.cmap.length.to_u64() - num_read
     } else {
@@ -357,7 +351,7 @@ priv fn parse_cmap_format4(mut tt: TTFontDefAttr, mut s: MemStream, offset: u32)
 
 priv fn parse_cmap(mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } {
     let tbl = find_ttf_table(tt, "cmap") ?? fail .TtfMissingTable
-    s.seek(tbl.offset.to_i64(), .SeekSet)?
+    core_mem_stream_seek(mut s, tbl.offset.to_i64(), .SeekSet)?
 
     let version = read_u16_be(mut s)?
     if version != 0 {
@@ -373,9 +367,9 @@ priv fn parse_cmap(mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } {
         let platform_id = read_u16_be(mut s)?
         let encoding_id = read_u16_be(mut s)?
         let off = read_u32_be(mut s)?
-        let save_pos = s.tell()
+        let save_pos = core_mem_stream_tell(s)
 
-        s.seek((tbl.offset + off).to_i64(), .SeekSet)?
+        core_mem_stream_seek(mut s, (tbl.offset + off).to_i64(), .SeekSet)?
         let fmt = read_u16_be(mut s)?
 
         if platform_id == 3 && encoding_id == 1 && fmt == 4 {
@@ -392,7 +386,7 @@ priv fn parse_cmap(mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } {
             byte_offset = off
             found_byte = true
         }
-        s.seek(save_pos.to_i64(), .SeekSet)?
+        core_mem_stream_seek(mut s, save_pos.to_i64(), .SeekSet)?
     }
 
     if found_ms {
@@ -406,7 +400,7 @@ priv fn parse_cmap(mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } {
 
 priv fn parse_hmtx(mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } {
     let tbl = find_ttf_table(tt, "hmtx") ?? fail .TtfMissingTable
-    s.seek(tbl.offset.to_i64(), .SeekSet)?
+    core_mem_stream_seek(mut s, tbl.offset.to_i64(), .SeekSet)?
     if tt.num_h_metric > tt.num_glyphs {
         fail .TtfInvalidFormat
     }
@@ -429,7 +423,7 @@ priv fn parse_hmtx(mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } {
 
 priv fn parse_loca(mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } {
     let tbl = find_ttf_table(tt, "loca") ?? fail .TtfMissingTable
-    s.seek(tbl.offset.to_i64(), .SeekSet)?
+    core_mem_stream_seek(mut s, tbl.offset.to_i64(), .SeekSet)?
     let ng = tt.num_glyphs.to_u64()
     let offsets: Vec<u32> = Vec.with_capacity(ng + 1)
     if tt.header.index_to_loc_format == 0 {
@@ -450,7 +444,7 @@ priv fn parse_loca(mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } {
 }
 
 priv fn read_ascii_name(mut s: MemStream, offset: u32, len: u64) -> str fails { Error } {
-    s.seek(offset.to_i64(), .SeekSet)?
+    core_mem_stream_seek(mut s, offset.to_i64(), .SeekSet)?
     let clamped = if len > LIMIT_MAX_NAME_LEN { LIMIT_MAX_NAME_LEN } else { len }
     let buf: Vec<u8> = Vec.filled(clamped, 0)
     read_exact(mut s, mut buf.items.slice_mut(0, clamped))?
@@ -461,7 +455,7 @@ priv fn read_ascii_name(mut s: MemStream, offset: u32, len: u64) -> str fails { 
 }
 
 priv fn read_unicode_name(mut s: MemStream, offset: u32, len: u64) -> str fails { Error } {
-    s.seek(offset.to_i64(), .SeekSet)?
+    core_mem_stream_seek(mut s, offset.to_i64(), .SeekSet)?
     let max_b = LIMIT_MAX_NAME_LEN * 2
     let rlen = if len > max_b { max_b } else { len }
     let raw: Vec<u8> = Vec.filled(rlen, 0)
@@ -496,7 +490,7 @@ priv fn strip_spaces(s: str) -> str fails { Error } {
 
 priv fn parse_name(mut fd: FontDef, mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } {
     let tbl = find_ttf_table(tt, "name") ?? fail .TtfMissingTable
-    s.seek(tbl.offset.to_i64(), .SeekSet)?
+    core_mem_stream_seek(mut s, tbl.offset.to_i64(), .SeekSet)?
 
     tt.name_tbl.format = read_u16_be(mut s)?
     tt.name_tbl.count = read_u16_be(mut s)?
@@ -584,16 +578,16 @@ priv fn parse_name(mut fd: FontDef, mut tt: TTFontDefAttr, mut s: MemStream) fai
 
 priv fn parse_os2(mut fd: FontDef, mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } {
     let tbl = find_ttf_table(tt, "OS/2") ?? fail .TtfMissingTable
-    s.seek(tbl.offset.to_i64(), .SeekSet)?
+    core_mem_stream_seek(mut s, tbl.offset.to_i64(), .SeekSet)?
     let version = read_u16_be(mut s)?
 
-    s.seek((tbl.offset + 8).to_i64(), .SeekSet)?
+    core_mem_stream_seek(mut s, (tbl.offset + 8).to_i64(), .SeekSet)?
     tt.fs_type = read_u16_be(mut s)?
     if (tt.fs_type & (0x0002 | 0x0100 | 0x0200)) != 0 && tt.embedding {
         fail .TtfCannotEmbeddingFont
     }
 
-    s.seek((tbl.offset + 30).to_i64(), .SeekSet)?
+    core_mem_stream_seek(mut s, (tbl.offset + 30).to_i64(), .SeekSet)?
     let sfc: [u8; 2] = [0, 0]
     read_exact(mut s, mut sfc)?
     tt.sfamilyclass = sfc
@@ -612,7 +606,7 @@ priv fn parse_os2(mut fd: FontDef, mut tt: TTFontDefAttr, mut s: MemStream) fail
     }
 
     if version > 0 {
-        s.seek(36, .SeekCur)?
+        core_mem_stream_seek(mut s, 36, .SeekCur)?
         tt.code_page_range1 = read_u32_be(mut s)?
         tt.code_page_range2 = read_u32_be(mut s)?
     }
@@ -634,7 +628,7 @@ priv fn load_tt_at_offset(
     }
 
     tt.embedding = embedding
-    stream.seek(offset.to_i64(), .SeekSet)?
+    core_mem_stream_seek(mut stream, offset.to_i64(), .SeekSet)?
     load_ttf_table(mut tt, mut stream)?
     parse_head(mut fd, mut tt, mut stream)?
     parse_maxp(mut tt, mut stream)?
@@ -655,8 +649,8 @@ priv fn load_tt_at_offset(
     // even for non-embedded definitions (libharu frees it only after this phase).
     tt.stream = .Some(move stream)
     fd.tt = .Some(move tt)
-    fd.cap_height = fd.tt_get_char_bbox(0x0048).top.to_i32().to_u16() // 'H'
-    fd.x_height = fd.tt_get_char_bbox(0x0078).top.to_i32().to_u16()   // 'x'
+    fd.cap_height = core_font_def_tt_get_char_bbox(mut fd, 0x0048).top.to_i32().to_u16() // 'H'
+    fd.x_height = core_font_def_tt_get_char_bbox(mut fd, 0x0078).top.to_i32().to_u16()   // 'x'
 
     if fd.tt is .Some(tt_r) {
         let upem = tt_r.header.units_per_em.to_i32()
@@ -676,38 +670,35 @@ priv fn load_tt_at_offset(
 }
 
 /// Loads a TrueType font definition from a stream (`HPDF_TTFontDef_Load`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.load_tt(move stream: MemStream, embedding: bool) -> FontDef fails { Error } {
-    let fd = FontDef.new_tt()
+priv fn core_font_def_load_tt(move stream: MemStream, embedding: bool) -> FontDef fails { Error } {
+    let fd = core_font_def_new_tt()
     load_tt_at_offset(mut fd, move stream, embedding, 0)?
     fd
 }
 
 /// Loads a TrueType font definition at `index` from a `.ttc` collection stream (`HPDF_TTFontDef_Load2`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.load_tt2(move stream: MemStream, index: u32, embedding: bool) -> FontDef fails { Error } {
-    stream.seek(0, .SeekSet)?
+priv fn core_font_def_load_tt2(move stream: MemStream, index: u32, embedding: bool) -> FontDef fails { Error } {
+    core_mem_stream_seek(mut stream, 0, .SeekSet)?
     let tag: [u8; 4] = [0, 0, 0, 0]
     read_exact(mut stream, mut tag)?
     if !tag_matches(tag, "ttcf") {
         fail .InvalidTtcFile
     }
-    stream.seek(8, .SeekSet)?
+    core_mem_stream_seek(mut stream, 8, .SeekSet)?
     let num_fonts = read_u32_be(mut stream)?
     if index >= num_fonts {
         fail .InvalidTtcIndex
     }
-    stream.seek((12 + index * 4).to_i64(), .SeekSet)?
+    core_mem_stream_seek(mut stream, (12 + index * 4).to_i64(), .SeekSet)?
     let offset = read_u32_be(mut stream)?
 
-    let fd = FontDef.new_tt()
+    let fd = core_font_def_new_tt()
     load_tt_at_offset(mut fd, move stream, embedding, offset)?
     fd
 }
 
 /// Looks up the glyph ID for UCS-2 `unicode` (`HPDF_TTFontDef_GetGlyphid`, pure).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.tt_get_glyph_id(fd: FontDef, unicode: u16) -> u16 {
+priv fn core_font_def_tt_get_glyph_id(fd: FontDef, unicode: u16) -> u16 {
     let .Some(tt) = fd.tt else { return 0 }
     if tt.cmap.format == 0 {
         if tt.cmap.glyph_id_array.is_empty() {
@@ -726,13 +717,22 @@ pub fn FontDef.tt_get_glyph_id(fd: FontDef, unicode: u16) -> u16 {
     if seg_count == 0 {
         return 0
     }
-    let seg_idx = for i in 0..seg_count {
-        if unicode <= tt.cmap.end_count[i] {
-            break i
+    // Format 4 endCode arrays are sorted; binary search the first segment
+    // whose end_count is >= unicode (same result as upstream linear scan).
+    let lo: u64 = 0
+    let hi = seg_count
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if tt.cmap.end_count[mid] < unicode {
+            lo = mid + 1
+        } else {
+            hi = mid
         }
-    } else {
+    }
+    if lo >= seg_count {
         return 0
     }
+    let seg_idx = lo
     if tt.cmap.start_count[seg_idx] > unicode {
         return 0
     }
@@ -753,10 +753,9 @@ pub fn FontDef.tt_get_glyph_id(fd: FontDef, unicode: u16) -> u16 {
 }
 
 /// Pure advance-width lookup in 1000-unit em space without mutating glyph usage flags.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.tt_get_char_width_pure(fd: FontDef, unicode: u16) -> i16 {
+priv fn core_font_def_tt_get_char_width_pure(fd: FontDef, unicode: u16) -> i16 {
     let .Some(tt) = fd.tt else { return fd.missing_width }
-    let gid = fd.tt_get_glyph_id(unicode)
+    let gid = core_font_def_tt_get_glyph_id(fd, unicode)
     if gid >= tt.num_glyphs || gid.to_u64() >= tt.h_metric.len() {
         return fd.missing_width
     }
@@ -830,9 +829,8 @@ priv fn check_composite_glyph(mut tt: TTFontDefAttr, data: [u8], gid: u16) {
 }
 
 /// Marks the glyph for `unicode` (and any composite sub-glyphs) as used for TTF subsetting.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.tt_mark_unicode_used(mut fd: FontDef, unicode: u16) {
-    let gid = fd.tt_get_glyph_id(unicode)
+priv fn core_font_def_tt_mark_unicode_used(mut fd: FontDef, unicode: u16) {
+    let gid = core_font_def_tt_get_glyph_id(fd, unicode)
     let taken_tt = std.mem.replace(mut fd.tt, .None)
     match move taken_tt {
         .Some(tt) => {
@@ -841,7 +839,7 @@ pub fn FontDef.tt_mark_unicode_used(mut fd: FontDef, unicode: u16) {
                     tt.glyph_tbl.flgs[gid.to_u64()] = 1
                     if tt.embedding {
                         if tt.stream is .Some(s) {
-                            check_composite_glyph(mut tt, s.view_of(), gid)
+                            check_composite_glyph(mut tt, core_mem_stream_view_of(s), gid)
                         }
                     }
                 }
@@ -853,15 +851,13 @@ pub fn FontDef.tt_mark_unicode_used(mut fd: FontDef, unicode: u16) {
 }
 
 /// Marks `unicode` used and returns its width (`HPDF_TTFontDef_GetCharWidth`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.tt_get_char_width(mut fd: FontDef, unicode: u16) -> i16 {
-    fd.tt_mark_unicode_used(unicode)
-    fd.tt_get_char_width_pure(unicode)
+priv fn core_font_def_tt_get_char_width(mut fd: FontDef, unicode: u16) -> i16 {
+    core_font_def_tt_mark_unicode_used(mut fd, unicode)
+    core_font_def_tt_get_char_width_pure(fd, unicode)
 }
 
 /// Returns advance width for a glyph ID (`HPDF_TTFontDef_GetGidWidth`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.tt_get_gid_width(fd: FontDef, gid: u16) -> i16 {
+priv fn core_font_def_tt_get_gid_width(fd: FontDef, gid: u16) -> i16 {
     let .Some(tt) = fd.tt else { return fd.missing_width }
     if gid >= tt.num_glyphs || gid.to_u64() >= tt.h_metric.len() {
         return fd.missing_width
@@ -874,9 +870,8 @@ pub fn FontDef.tt_get_gid_width(fd: FontDef, gid: u16) -> i16 {
 }
 
 /// Reads the glyph bounding box for `unicode` scaled to 1000-unit em space (`HPDF_TTFontDef_GetCharBBox`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.tt_get_char_bbox(mut fd: FontDef, unicode: u16) -> Rect {
-    let gid = fd.tt_get_glyph_id(unicode)
+priv fn core_font_def_tt_get_char_bbox(mut fd: FontDef, unicode: u16) -> Rect {
+    let gid = core_font_def_tt_get_glyph_id(fd, unicode)
     if gid == 0 {
         return Rect.new(0.0, 0.0, 0.0, 0.0)
     }
@@ -895,7 +890,7 @@ pub fn FontDef.tt_get_char_bbox(mut fd: FontDef, unicode: u16) -> Rect {
             let m: u32 = if tt.header.index_to_loc_format == 0 { 2 } else { 1 }
             let off = tt.glyph_tbl.base_offset + tt.glyph_tbl.offsets[gid.to_u64()] * m + 2
             let upem = tt.header.units_per_em.to_i32()
-            let bbox = if (try s.seek(off.to_i64(), .SeekSet)).is_ok() && upem > 0 {
+            let bbox = if (try core_mem_stream_seek(mut s, off.to_i64(), .SeekSet)).is_ok() && upem > 0 {
                 let x0 = (try read_i16_be(mut s)).unwrap_or(0).to_i32()
                 let y0 = (try read_i16_be(mut s)).unwrap_or(0).to_i32()
                 let x1 = (try read_i16_be(mut s)).unwrap_or(0).to_i32()
@@ -919,8 +914,7 @@ pub fn FontDef.tt_get_char_bbox(mut fd: FontDef, unicode: u16) -> Rect {
 }
 
 /// Sets the 6-character subset prefix tag (`ABCDEF+FontName`, `HPDF_TTFontDef_SetTagName`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.tt_set_tag_name(mut fd: FontDef, tag: str) {
+priv fn core_font_def_tt_set_tag_name(mut fd: FontDef, tag: str) {
     let tb: [u8] = tag
     if tb.len() != TTF_FONT_TAG_LEN {
         return
@@ -958,29 +952,29 @@ priv fn recreate_glyf(
     mut dst: MemStream,
     mut new_offsets: [u32]
 ) fails { Error } {
-    let start_offset = dst.len().to_u32()
+    let start_offset = core_mem_stream_len(dst).to_u32()
     let save_offset: u32 = 0
     let ng = tt.num_glyphs.to_u64()
     for i in 0..ng {
         if tt.glyph_tbl.flgs[i] == 1 {
             let off = tt.glyph_tbl.offsets[i]
             let len = tt.glyph_tbl.offsets[i + 1] - off
-            new_offsets[i] = dst.len().to_u32() - start_offset
+            new_offsets[i] = core_mem_stream_len(dst).to_u32() - start_offset
             if tt.header.index_to_loc_format == 0 {
                 new_offsets[i] = new_offsets[i] / 2
                 len *= 2
                 off *= 2
             }
             off += tt.glyph_tbl.base_offset
-            src.seek(off.to_i64(), .SeekSet)?
+            core_mem_stream_seek(mut src, off.to_i64(), .SeekSet)?
             let rem = len.to_u64()
-            let src_view = src.view_of()
-            let spos = src.tell()
+            let src_view = core_mem_stream_view_of(src)
+            let spos = core_mem_stream_tell(src)
             if spos + rem > src_view.len() {
                 fail .StreamEof
             }
-            dst.write(src_view[spos..(spos + rem)])
-            save_offset = dst.len().to_u32() - start_offset
+            core_mem_stream_write(mut dst, src_view[spos..(spos + rem)])
+            save_offset = core_mem_stream_len(dst).to_u32() - start_offset
             if tt.header.index_to_loc_format == 0 {
                 save_offset /= 2
             }
@@ -992,22 +986,22 @@ priv fn recreate_glyf(
 }
 
 priv fn recreate_name(tt: TTFontDefAttr, tbl: TtfTable, mut src: MemStream, mut dst: MemStream) fails { Error } {
-    let tmp = MemStream.new()
+    let tmp = core_mem_stream_new()
     write_u16_be(mut dst, tt.name_tbl.format)
     write_u16_be(mut dst, tt.name_tbl.count)
     write_u16_be(mut dst, tt.name_tbl.string_offset)
 
-    let src_view = src.view_of()
+    let src_view = core_mem_stream_view_of(src)
     for i in 0..tt.name_tbl.name_records.len() {
         let rec = tt.name_tbl.name_records[i]
         let name_len = rec.length
-        let rec_offset = tmp.len().to_u16()
+        let rec_offset = core_mem_stream_len(tmp).to_u16()
         if rec.name_id == 1 || rec.name_id == 4 {
             if rec.platform_id == 0 || rec.platform_id == 3 {
-                tmp.write(tt.tag_name2)
+                core_mem_stream_write(mut tmp, tt.tag_name2)
                 name_len += 14
             } else {
-                tmp.write(tt.tag_name)
+                core_mem_stream_write(mut tmp, tt.tag_name)
                 name_len += 7
             }
         }
@@ -1023,21 +1017,21 @@ priv fn recreate_name(tt: TTFontDefAttr, tbl: TtfTable, mut src: MemStream, mut 
         if off + orig_len > src_view.len() {
             fail .StreamEof
         }
-        tmp.write(src_view[off..(off + orig_len)])
+        core_mem_stream_write(mut tmp, src_view[off..(off + orig_len)])
     }
-    dst.write(tmp.view_of())
+    core_mem_stream_write(mut dst, core_mem_stream_view_of(tmp))
 }
 
 priv fn write_ttf_header(tt: TTFontDefAttr, mut dst: MemStream) -> u64 {
-    dst.write(tt.header.version_number)
+    core_mem_stream_write(mut dst, tt.header.version_number)
     write_u32_be(mut dst, tt.header.font_revision)
-    let csum_pos = dst.len()
+    let csum_pos = core_mem_stream_len(dst)
     write_u32_be(mut dst, 0)
     write_u32_be(mut dst, tt.header.magic_number)
     write_u16_be(mut dst, tt.header.flags)
     write_u16_be(mut dst, tt.header.units_per_em)
-    dst.write(tt.header.created)
-    dst.write(tt.header.modified)
+    core_mem_stream_write(mut dst, tt.header.created)
+    core_mem_stream_write(mut dst, tt.header.modified)
     write_i16_be(mut dst, tt.header.x_min)
     write_i16_be(mut dst, tt.header.y_min)
     write_i16_be(mut dst, tt.header.x_max)
@@ -1074,8 +1068,7 @@ priv fn ttf_calc_checksum_adj(all_sum: u32) -> u32 {
 }
 
 /// Writes the subsetted TrueType font file into `out_stream` (`HPDF_TTFontDef_SaveFontData`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn FontDef.tt_save_font_data(mut fd: FontDef, mut out_stream: MemStream) fails { Error } {
+priv fn core_font_def_tt_save_font_data(mut fd: FontDef, mut out_stream: MemStream) fails { Error } {
     let taken_tt = std.mem.replace(mut fd.tt, .None)
     let tt = match move taken_tt {
         .Some(v) => v,
@@ -1100,7 +1093,7 @@ pub fn FontDef.tt_save_font_data(mut fd: FontDef, mut out_stream: MemStream) fai
     write_u16_be(mut out_stream, tt.offset_tbl.entry_selector)
     write_u16_be(mut out_stream, tt.offset_tbl.range_shift)
 
-    let tmp_stream = MemStream.new()
+    let tmp_stream = core_mem_stream_new()
     let offset_base: u32 = (12 + 16 * REQUIRED_TAGS_COUNT).to_u32()
     let ng = tt.num_glyphs.to_u64()
     let new_offsets: Vec<u32> = Vec.filled(ng + 1, 0)
@@ -1119,7 +1112,7 @@ pub fn FontDef.tt_save_font_data(mut fd: FontDef, mut out_stream: MemStream) fai
             length: 0,
         }
 
-        let new_offset = tmp_stream.len().to_u32()
+        let new_offset = core_mem_stream_len(tmp_stream).to_u32()
         if tag_str == "head" {
             csum_pos = write_ttf_header(tt, mut tmp_stream)
         } else if tag_str == "glyf" {
@@ -1162,41 +1155,41 @@ pub fn FontDef.tt_save_font_data(mut fd: FontDef, mut out_stream: MemStream) fai
         } else if tbl.length > 0 {
             let off = tbl.offset.to_u64()
             let tlen = tbl.length.to_u64()
-            let sv = src.view_of()
+            let sv = core_mem_stream_view_of(src)
             if off + tlen > sv.len() {
                 fail .StreamEof
             }
-            tmp_stream.write(sv[off..(off + tlen)])
+            core_mem_stream_write(mut tmp_stream, sv[off..(off + tlen)])
         }
 
-        let actual_len = tmp_stream.len().to_u32() - new_offset
+        let actual_len = core_mem_stream_len(tmp_stream).to_u32() - new_offset
         rec_offsets[i] = new_offset
         rec_lengths[i] = actual_len
 
         let rem = actual_len % 4
         if rem != 0 {
             for _p in 0..(4 - rem) {
-                tmp_stream.write_byte(0)
+                core_mem_stream_write_byte(mut tmp_stream, 0)
             }
         }
     }
 
-    let tmp_view = tmp_stream.view_of()
+    let tmp_view = core_mem_stream_view_of(tmp_stream)
     for i in 0..REQUIRED_TAGS_COUNT {
         let tag_bytes: [u8] = REQUIRED_TAGS[i]
-        out_stream.write(tag_bytes[0..4])
+        core_mem_stream_write(mut out_stream, tag_bytes[0..4])
         let csum = ttf_sum_u32_be(tmp_view, rec_offsets[i].to_u64(), rec_lengths[i].to_u64())
         write_u32_be(mut out_stream, csum)
         write_u32_be(mut out_stream, rec_offsets[i] + offset_base)
         write_u32_be(mut out_stream, rec_lengths[i])
     }
 
-    let whole_sum = ttf_sum_u32_be(tmp_view, 0, tmp_stream.len())
+    let whole_sum = ttf_sum_u32_be(tmp_view, 0, core_mem_stream_len(tmp_stream))
     let adj = ttf_calc_checksum_adj(whole_sum)
     tmp_stream.buf.put_u32_be(csum_pos, adj)
 
-    tt.length1 = tmp_stream.len().to_u32() + offset_base
-    out_stream.write(tmp_stream.view_of())
+    tt.length1 = core_mem_stream_len(tmp_stream).to_u32() + offset_base
+    core_mem_stream_write(mut out_stream, core_mem_stream_view_of(tmp_stream))
 
     tt.stream = .Some(move src)
     fd.tt = .Some(move tt)
@@ -1324,7 +1317,7 @@ priv fn make_test_ttf(fs_type: u16) -> MemStream {
     tables_data.push(("post", std.bytes.Bytes.into_vec(move post)))
 
     let n = tables_data.len()
-    let out = MemStream.new()
+    let out = core_mem_stream_new()
     write_u32_be(mut out, 0x00010000)
     write_u16_be(mut out, n.to_u16())
     write_u16_be(mut out, 128)
@@ -1334,7 +1327,7 @@ priv fn make_test_ttf(fs_type: u16) -> MemStream {
     let cur_off: u32 = (12 + 16 * n).to_u32()
     for i in 0..n {
         let tb = std.bytes.of_str(tables_data[i].0)
-        out.write(tb.view_of()[0..4])
+        core_mem_stream_write(mut out, tb.view_of()[0..4])
         write_u32_be(mut out, 0)
         write_u32_be(mut out, cur_off)
         let tlen = tables_data[i].1.len().to_u32()
@@ -1344,10 +1337,10 @@ priv fn make_test_ttf(fs_type: u16) -> MemStream {
     }
     for i in 0..n {
         let d = tables_data[i].1.view_of()
-        out.write(d)
+        core_mem_stream_write(mut out, d)
         let pad = (4 - (d.len() % 4)) % 4
         for _p in 0..pad {
-            out.write_byte(0)
+            core_mem_stream_write_byte(mut out, 0)
         }
     }
     out
@@ -1355,8 +1348,8 @@ priv fn make_test_ttf(fs_type: u16) -> MemStream {
 
 test "fontdef_tt parse, metrics, cmap4, subsetting and errors" {
     let s = make_test_ttf(0)
-    let fd = FontDef.load_tt(move s, true)?
-    assert fd.validate()
+    let fd = core_font_def_load_tt(move s, true)?
+    assert core_font_def_validate(fd)
     assert fd.def_type == .TrueType
     assert fd.base_font == "MiniTTF"
     assert fd.ascent == 750
@@ -1365,34 +1358,34 @@ test "fontdef_tt parse, metrics, cmap4, subsetting and errors" {
     assert fd.x_height == 520
     assert fd.missing_width == 500
 
-    assert fd.tt_get_glyph_id(0x0041) == 3 // 'A'
-    assert fd.tt_get_glyph_id(0x0048) == 1 // 'H'
-    assert fd.tt_get_glyph_id(0x0078) == 2 // 'x'
-    assert fd.tt_get_glyph_id(0x005A) == 0 // 'Z' not in cmap
-    assert fd.tt_get_char_width(0x0041) == 667
-    assert fd.tt_get_gid_width(1) == 722
+    assert core_font_def_tt_get_glyph_id(fd, 0x0041) == 3 // 'A'
+    assert core_font_def_tt_get_glyph_id(fd, 0x0048) == 1 // 'H'
+    assert core_font_def_tt_get_glyph_id(fd, 0x0078) == 2 // 'x'
+    assert core_font_def_tt_get_glyph_id(fd, 0x005A) == 0 // 'Z' not in cmap
+    assert core_font_def_tt_get_char_width(mut fd, 0x0041) == 667
+    assert core_font_def_tt_get_gid_width(fd, 1) == 722
 
-    fd.tt_set_tag_name("HPDFAA")
+    core_font_def_tt_set_tag_name(mut fd, "HPDFAA")
     if fd.tt is .Some(tt) {
         assert tt.base_font == "HPDFAA+MiniTTF"
     } else {
         assert false
     }
 
-    let subset = MemStream.new()
-    fd.tt_save_font_data(mut subset)?
-    assert subset.len() > 200
+    let subset = core_mem_stream_new()
+    core_font_def_tt_save_font_data(mut fd, mut subset)?
+    assert core_mem_stream_len(subset) > 200
     // Subset TTF can be parsed back cleanly
-    let fd2 = FontDef.load_tt(move subset, false)?
-    assert fd2.tt_get_char_width_pure(0x0041) == 667
+    let fd2 = core_font_def_load_tt(move subset, false)?
+    assert core_font_def_tt_get_char_width_pure(fd2, 0x0041) == 667
 
     // Embedding restriction error
     let restricted = make_test_ttf(0x0002)
-    assert (try FontDef.load_tt(move restricted, true)).err() == .Some(.TtfCannotEmbeddingFont)
+    assert (try core_font_def_load_tt(move restricted, true)).err() == .Some(.TtfCannotEmbeddingFont)
     // Non-embedding allows fs_type 0x0002 and still computes cap/x-height metrics
     let non_embed = make_test_ttf(0x0002)
-    let fd_ne = FontDef.load_tt(move non_embed, false)?
-    assert fd_ne.validate()
+    let fd_ne = core_font_def_load_tt(move non_embed, false)?
+    assert core_font_def_validate(fd_ne)
     assert fd_ne.cap_height == 720
     assert fd_ne.x_height == 520
     assert fd_ne.missing_width == 500
@@ -1403,20 +1396,20 @@ test "fontdef_tt parse, metrics, cmap4, subsetting and errors" {
     }
 
     // Invalid format / TTC errors & valid TTC collection loading
-    let bad = MemStream.from_bytes(std.bytes.of_str("NOTATTF").view_of())
-    assert (try FontDef.load_tt(move bad, false)).err() == .Some(.StreamEof)
-    let bad_ttc = MemStream.from_bytes(std.bytes.of_str("ABCD000011112222").view_of())
-    assert (try FontDef.load_tt2(move bad_ttc, 0, false)).err() == .Some(.InvalidTtcFile)
+    let bad = core_mem_stream_from_bytes(std.bytes.of_str("NOTATTF").view_of())
+    assert (try core_font_def_load_tt(move bad, false)).err() == .Some(.StreamEof)
+    let bad_ttc = core_mem_stream_from_bytes(std.bytes.of_str("ABCD000011112222").view_of())
+    assert (try core_font_def_load_tt2(move bad_ttc, 0, false)).err() == .Some(.InvalidTtcFile)
 
     // Valid TTC wrapping our test TTF at index 0 with shifted table offsets
-    let ttc_hdr = MemStream.new()
-    ttc_hdr.write_str("ttcf")
+    let ttc_hdr = core_mem_stream_new()
+    core_mem_stream_write_str(mut ttc_hdr, "ttcf")
     write_u32_be(mut ttc_hdr, 0x00010000)
     write_u32_be(mut ttc_hdr, 1) // numFonts = 1
     write_u32_be(mut ttc_hdr, 16) // offset of font 0
     // Adjust table offsets of s by +16 so they remain absolute from file start
     let s_raw = make_test_ttf(0)
-    let s_bytes = s_raw.view_of()
+    let s_bytes = core_mem_stream_view_of(s_raw)
     let s_buf = std.bytes.Bytes.from_vec(s_bytes.to_vec())
     let n_tbl = ((s_bytes[4].to_u64() << 8) | s_bytes[5].to_u64())
     for ti in 0..n_tbl {
@@ -1425,32 +1418,32 @@ test "fontdef_tt parse, metrics, cmap4, subsetting and errors" {
                    (s_bytes[off_pos + 2].to_u32() << 8) | s_bytes[off_pos + 3].to_u32()
         s_buf.put_u32_be(off_pos, orig + 16)
     }
-    ttc_hdr.write(s_buf.view_of())
-    let fd_ttc = FontDef.load_tt2(move ttc_hdr, 0, false)?
+    core_mem_stream_write(mut ttc_hdr, s_buf.view_of())
+    let fd_ttc = core_font_def_load_tt2(move ttc_hdr, 0, false)?
     assert fd_ttc.base_font == "MiniTTF"
 
-    let ttc_oob = MemStream.new()
-    ttc_oob.write_str("ttcf")
+    let ttc_oob = core_mem_stream_new()
+    core_mem_stream_write_str(mut ttc_oob, "ttcf")
     write_u32_be(mut ttc_oob, 0x00010000)
     write_u32_be(mut ttc_oob, 1)
     write_u32_be(mut ttc_oob, 16)
-    assert (try FontDef.load_tt2(move ttc_oob, 1, false)).err() == .Some(.InvalidTtcIndex)
+    assert (try core_font_def_load_tt2(move ttc_oob, 1, false)).err() == .Some(.InvalidTtcIndex)
 }
 
 test "fontdef_tt real upstream PenguinAttack TTF" {
     provide { std.sys.Host } {
         let p = "upstream/libharu/demo/ttfont/PenguinAttack.ttf"
         if std.sys.Fs.exists(p)? {
-            let s = MemStream.load_from_file(p)?
-            let fd = FontDef.load_tt(move s, true)?
-            assert fd.validate()
+            let s = core_mem_stream_load_from_file(p)?
+            let fd = core_font_def_load_tt(move s, true)?
+            assert core_font_def_validate(fd)
             assert !fd.base_font.is_empty()
-            assert fd.tt_get_glyph_id(0x0041) > 0
-            assert fd.tt_get_char_width(0x0041) > 0
-            fd.tt_set_tag_name("HPDFAA")
-            let sub = MemStream.new()
-            fd.tt_save_font_data(mut sub)?
-            assert sub.len() > 0
+            assert core_font_def_tt_get_glyph_id(fd, 0x0041) > 0
+            assert core_font_def_tt_get_char_width(mut fd, 0x0041) > 0
+            core_font_def_tt_set_tag_name(mut fd, "HPDFAA")
+            let sub = core_mem_stream_new()
+            core_font_def_tt_save_font_data(mut fd, mut sub)?
+            assert core_mem_stream_len(sub) > 0
         }
     }
 }

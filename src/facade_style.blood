@@ -107,7 +107,9 @@ pub enum FontSpec {
     CjkCustom { lang: CjkLanguage, font_name: str, encoding: str },
     TtfFile { path: str, embedding: bool },
     TtfFile2 { path: str, index: u32, embedding: bool },
+    TtfFileEncoded { path: str, embedding: bool, encoding: str },
     TtfMemory { data: Vec<u8>, embedding: bool },
+    TtfMemoryEncoded { data: Vec<u8>, embedding: bool, encoding: str },
     Type1File { afm: str, pfb: Option<str> },
     Named { name: str, encoding: Option<str> },
 }
@@ -189,9 +191,22 @@ pub fn FontSpec.from_file2(path: str, index: u32, embedding: bool) -> FontSpec {
     .TtfFile2 { path: path.clone(), index: index, embedding: embedding }
 }
 
+/// Loads a TrueType font from disk with an explicit PDF encoding (for example
+/// `WinAnsiEncoding` when single-byte metrics are desired instead of UTF-8).
+pub fn FontSpec.from_file_encoded(path: str, embedding: bool, encoding: str) -> FontSpec {
+    .TtfFileEncoded { path: path.clone(), embedding: embedding, encoding: encoding.clone() }
+}
+
 /// Loads a TrueType font from an in-memory buffer.
 pub fn FontSpec.from_memory(bytes: [u8], embedding: bool) -> FontSpec {
     .TtfMemory { data: bytes.to_vec(), embedding: embedding }
+}
+
+/// Loads a TrueType font from memory with an explicit PDF encoding.
+pub fn FontSpec.from_memory_encoded(bytes: [u8], embedding: bool, encoding: str) -> FontSpec {
+    .TtfMemoryEncoded {
+        data: bytes.to_vec(), embedding: embedding, encoding: encoding.clone()
+    }
 }
 
 /// Loads a Type1 font from an `.afm` file and optional `.pfb` file.
@@ -221,6 +236,31 @@ priv fn bytes_checksum(data: [u8]) -> u64 {
     h
 }
 
+/// Fast integer slot for the fixed Base14/CJK presets (0 for parameterized specs).
+priv fn FontSpec.simple_slot(spec: FontSpec) -> u64 {
+    match spec {
+        .Helvetica => 1,
+        .HelveticaBold => 2,
+        .HelveticaOblique => 3,
+        .HelveticaBoldOblique => 4,
+        .TimesRoman => 5,
+        .TimesBold => 6,
+        .TimesItalic => 7,
+        .TimesBoldItalic => 8,
+        .Courier => 9,
+        .CourierBold => 10,
+        .CourierOblique => 11,
+        .CourierBoldOblique => 12,
+        .Symbol => 13,
+        .ZapfDingbats => 14,
+        .CjkJp | .CjkJpGothic => 15,
+        .CjkKr => 16,
+        .CjkCns => 17,
+        .CjkCnt => 18,
+        _ => 0,
+    }
+}
+
 /// Stable cache key for a `FontSpec`.
 pub fn FontSpec.key(spec: FontSpec) -> str {
     match spec {
@@ -248,10 +288,16 @@ pub fn FontSpec.key(spec: FontSpec) -> str {
         }
         .TtfFile { path, embedding } => "ttf:${path}:${embedding}",
         .TtfFile2 { path, index, embedding } => "ttc:${path}:${index}:${embedding}",
+        .TtfFileEncoded { path, embedding, encoding } => "ttfe:${path}:${embedding}:${encoding}",
         .TtfMemory { data, embedding } => {
             let len = data.len()
             let sum = bytes_checksum(data.view_of())
             "ttfmem:${len}:${sum}:${embedding}"
+        }
+        .TtfMemoryEncoded { data, embedding, encoding } => {
+            let len = data.len()
+            let sum = bytes_checksum(data.view_of())
+            "ttfmem:${len}:${sum}:${embedding}:${encoding}"
         }
         .Type1File { afm, pfb } => {
             let aux = match pfb {
@@ -270,14 +316,221 @@ pub fn FontSpec.key(spec: FontSpec) -> str {
     }
 }
 
+/// Unicode entry used by the cached single-byte reverse lookup table.
+@derive(Copy, Show)
+priv struct EncodePair {
+    pub unicode: u16,
+    pub code: u16,
+}
+
+/// Which conversion strategy a cached font uses for facade `str` input.
+@derive(Copy, Eq, Show)
+priv enum EncodeMode {
+    Raw,
+    Basic,
+    Cjk,
+}
+
+/// Per-font reverse encoding cache (Unicode scalar -> encoder byte code).
+/// Built once when the font is resolved so hot text paths avoid scanning the
+/// 256-entry basic tables or the multi-thousand-entry CJK tables per glyph.
+priv struct FontEncodeCache {
+    pub mode: EncodeMode,
+    pub ascii: Vec<u16>,
+    pub pairs: Vec<EncodePair>,
+    pub cjk: Vec<u16>,
+    /// True when printable ASCII bytes map 1:1 so raw `str` bytes can be
+    /// passed straight to the core text operators without a copy.
+    pub ascii_identity: bool,
+}
+
+/// Single-byte reverse entry already present in `pairs`.
+priv fn encode_pairs_contains(pairs: Vec<EncodePair>, unicode: u16) -> bool {
+    for i in 0..pairs.len() {
+        if pairs[i].unicode == unicode {
+            return true
+        }
+    }
+    false
+}
+
+/// Builds the cached encoder tables for `font`.
+priv fn font_encode_cache_build(font: Font) -> FontEncodeCache {
+    if font.font_type is .Type0Tt | .Type0Cid {
+        if font.encoder.is_utf8 {
+            return FontEncodeCache {
+                mode: .Raw, ascii: Vec.new(), pairs: Vec.new(), cjk: Vec.new(),
+                ascii_identity: true
+            }
+        }
+        if font.encoder.cmap is .Some(cm) {
+            if cm.builtin != .Custom {
+                let map: Vec<u16> = Vec.filled(65536, 0xFFFF)
+                cjk_builtin_fill_reverse_map(cm.builtin, mut map)
+                return FontEncodeCache {
+                    mode: .Cjk, ascii: Vec.new(), pairs: Vec.new(), cjk: move map,
+                    ascii_identity: true
+                }
+            }
+        }
+        return FontEncodeCache {
+            mode: .Raw, ascii: Vec.new(), pairs: Vec.new(), cjk: Vec.new(),
+            ascii_identity: true
+        }
+    }
+    if font.encoder.basic is .Some(b) {
+        let ascii: Vec<u16> = Vec.filled(128, 0xFFFF)
+        let pairs: Vec<EncodePair> = Vec.with_capacity(128)
+        let lo = b.first_char.to_u64()
+        let hi = b.last_char.to_u64()
+        let i = lo
+        while i <= hi {
+            let code = i.to_u8()
+            let u = if b.builtin_id != .Custom {
+                basic_builtin_unicode(b.builtin_id, code)
+            } else if i < b.unicode_map.len() {
+                b.unicode_map[i]
+            } else {
+                0
+            }
+            if u < 128 {
+                if ascii[u.to_u64()] == 0xFFFF {
+                    ascii[u.to_u64()] = code.to_u16()
+                }
+            } else if !encode_pairs_contains(pairs, u) {
+                pairs.push(EncodePair { unicode: u, code: code.to_u16() })
+            }
+            i += 1
+        }
+        // Insertion sort (<= 255 entries) by Unicode scalar for binary search.
+        let k = 1
+        while k < pairs.len() {
+            let cur = pairs[k]
+            let j = k
+            while j > 0 && pairs[j - 1].unicode > cur.unicode {
+                pairs[j] = pairs[j - 1]
+                j -= 1
+            }
+            pairs[j] = cur
+            k += 1
+        }
+        let ascii_identity = for ch in 0x20u64..=0x7Eu64 {
+            if ascii[ch] != ch.to_u16() {
+                break false
+            }
+        } else {
+            true
+        }
+        return FontEncodeCache {
+            mode: .Basic, ascii: move ascii, pairs: move pairs, cjk: Vec.new(),
+            ascii_identity: ascii_identity
+        }
+    }
+    FontEncodeCache {
+        mode: .Raw, ascii: Vec.new(), pairs: Vec.new(), cjk: Vec.new(),
+        ascii_identity: true
+    }
+}
+
+/// Looks up a non-ASCII scalar in the sorted single-byte reverse table.
+priv fn encode_pairs_lookup(pairs: Vec<EncodePair>, unicode: u16) -> Option<u16> {
+    let lo: u64 = 0
+    let hi = pairs.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let u = pairs[mid].unicode
+        if unicode < u {
+            hi = mid
+        } else if unicode > u {
+            lo = mid + 1
+        } else {
+            return .Some(pairs[mid].code)
+        }
+    }
+    .None
+}
+
+/// Encodes UTF-8 `text` into the byte sequence expected by `font`, using its
+/// precomputed `cache` tables.
+priv fn encode_text_with_cache(
+    font: Font,
+    cache: FontEncodeCache,
+    text: str
+) -> Vec<u8> {
+    if cache.mode == .Raw {
+        return std.bytes.of_str(text)
+    }
+    let raw_bytes: [u8] = text
+    if cache.mode == .Cjk {
+        let out = std.bytes.Bytes.with_capacity(text.len() * 2)
+        let at: u64 = 0
+        while at < raw_bytes.len() {
+            let b = raw_bytes[at]
+            if b < 0x80 {
+                out.push_byte(b)
+                at += 1
+            } else {
+                let dec = std.text.decode_char(text, at)
+                let cp: u32 = dec.c
+                at += dec.len
+                if cp <= 0xFFFF {
+                    let code = cache.cjk[cp.to_u64()]
+                    if code != 0xFFFF {
+                        if code > 0xFF {
+                            out.push_byte(((code >> 8) & 0xFF).to_u8())
+                        }
+                        out.push_byte((code & 0xFF).to_u8())
+                    } else {
+                        out.push_byte(0x3F)
+                    }
+                } else {
+                    out.push_byte(0x3F)
+                }
+            }
+        }
+        return std.bytes.Bytes.into_vec(move out)
+    }
+    // Basic single-byte encoding with cached Unicode -> code tables.
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let at: u64 = 0
+    while at < raw_bytes.len() {
+        let b = raw_bytes[at]
+        if b < 0x80 {
+            let c = cache.ascii[b.to_u64()]
+            if c == 0xFFFF {
+                out.push_byte(0x3F)
+            } else {
+                out.push_byte(c.to_u8())
+            }
+            at += 1
+        } else {
+            let dec = std.text.decode_char(text, at)
+            let cp: u32 = dec.c
+            at += dec.len
+            if cp <= 0xFFFF {
+                if encode_pairs_lookup(cache.pairs, cp.to_u16()) is .Some(c) {
+                    out.push_byte((c & 0xFF).to_u8())
+                } else {
+                    out.push_byte(0x3F)
+                }
+            } else {
+                out.push_byte(0x3F)
+            }
+        }
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
 /// Cached resolved font registered inside a `Pdf`/`PdfPage` state.
-pub struct FontCacheEntry {
+priv struct FontCacheEntry {
     pub key: str,
     pub font: Font,
+    pub encode: FontEncodeCache,
+    pub slot: u64,
 }
 
 /// Per-document font cache and lazy CJK/UTF-8 registration flags.
-pub struct FontRegistry {
+priv struct FontRegistry {
     pub entries: Vec<FontCacheEntry>,
     pub utf_ready: bool,
     pub jp_ready: bool,
@@ -287,7 +540,7 @@ pub struct FontRegistry {
 }
 
 /// Creates an empty font registry.
-pub fn FontRegistry.new() -> FontRegistry {
+priv fn font_registry_new() -> FontRegistry {
     FontRegistry {
         entries: Vec.new(),
         utf_ready: false,
@@ -300,7 +553,7 @@ pub fn FontRegistry.new() -> FontRegistry {
 
 priv fn ensure_utf_registered(mut doc: Document, mut reg: FontRegistry) fails { PdfError } {
     if !reg.utf_ready {
-        unwrap_core(try doc.use_utf_encodings(), "registrar codificación UTF-8")?
+        unwrap_core(try core_document_use_utf_encodings(mut doc), "registrar codificación UTF-8")?
         reg.utf_ready = true
     }
 }
@@ -313,29 +566,29 @@ priv fn ensure_language_registered(
     match lang {
         .Jp => {
             if !reg.jp_ready {
-                unwrap_core(try doc.use_jp_fonts(), "registrar fuentes JP")?
-                unwrap_core(try doc.use_jp_encodings(), "registrar encodings JP")?
+                unwrap_core(try core_document_use_jp_fonts(mut doc), "registrar fuentes JP")?
+                unwrap_core(try core_document_use_jp_encodings(mut doc), "registrar encodings JP")?
                 reg.jp_ready = true
             }
         }
         .Kr => {
             if !reg.kr_ready {
-                unwrap_core(try doc.use_kr_fonts(), "registrar fuentes KR")?
-                unwrap_core(try doc.use_kr_encodings(), "registrar encodings KR")?
+                unwrap_core(try core_document_use_kr_fonts(mut doc), "registrar fuentes KR")?
+                unwrap_core(try core_document_use_kr_encodings(mut doc), "registrar encodings KR")?
                 reg.kr_ready = true
             }
         }
         .Cns => {
             if !reg.cns_ready {
-                unwrap_core(try doc.use_cns_fonts(), "registrar fuentes CNS")?
-                unwrap_core(try doc.use_cns_encodings(), "registrar encodings CNS")?
+                unwrap_core(try core_document_use_cns_fonts(mut doc), "registrar fuentes CNS")?
+                unwrap_core(try core_document_use_cns_encodings(mut doc), "registrar encodings CNS")?
                 reg.cns_ready = true
             }
         }
         .Cnt => {
             if !reg.cnt_ready {
-                unwrap_core(try doc.use_cnt_fonts(), "registrar fuentes CNT")?
-                unwrap_core(try doc.use_cnt_encodings(), "registrar encodings CNT")?
+                unwrap_core(try core_document_use_cnt_fonts(mut doc), "registrar fuentes CNT")?
+                unwrap_core(try core_document_use_cnt_encodings(mut doc), "registrar encodings CNT")?
                 reg.cnt_ready = true
             }
         }
@@ -349,70 +602,70 @@ priv fn resolve_font_value(
 ) -> Font needs { std.sys.Fs } fails { PdfError } {
     match spec {
         .Helvetica => {
-            unwrap_core(try doc.get_font(FONT_HELVETICA, .Some(ENCODING_WIN_ANSI)), "fuente Helvetica")?
+            unwrap_core(try core_document_get_font(mut doc, FONT_HELVETICA, .Some(ENCODING_WIN_ANSI)), "fuente Helvetica")?
         }
         .HelveticaBold => {
-            unwrap_core(try doc.get_font(FONT_HELVETICA_BOLD, .Some(ENCODING_WIN_ANSI)), "fuente Helvetica-Bold")?
+            unwrap_core(try core_document_get_font(mut doc, FONT_HELVETICA_BOLD, .Some(ENCODING_WIN_ANSI)), "fuente Helvetica-Bold")?
         }
         .HelveticaOblique => {
-            unwrap_core(try doc.get_font(FONT_HELVETICA_OBLIQUE, .Some(ENCODING_WIN_ANSI)), "fuente Helvetica-Oblique")?
+            unwrap_core(try core_document_get_font(mut doc, FONT_HELVETICA_OBLIQUE, .Some(ENCODING_WIN_ANSI)), "fuente Helvetica-Oblique")?
         }
         .HelveticaBoldOblique => {
-            unwrap_core(try doc.get_font(FONT_HELVETICA_BOLD_OBLIQUE, .Some(ENCODING_WIN_ANSI)), "fuente Helvetica-BoldOblique")?
+            unwrap_core(try core_document_get_font(mut doc, FONT_HELVETICA_BOLD_OBLIQUE, .Some(ENCODING_WIN_ANSI)), "fuente Helvetica-BoldOblique")?
         }
         .TimesRoman => {
-            unwrap_core(try doc.get_font(FONT_TIMES_ROMAN, .Some(ENCODING_WIN_ANSI)), "fuente Times-Roman")?
+            unwrap_core(try core_document_get_font(mut doc, FONT_TIMES_ROMAN, .Some(ENCODING_WIN_ANSI)), "fuente Times-Roman")?
         }
         .TimesBold => {
-            unwrap_core(try doc.get_font(FONT_TIMES_BOLD, .Some(ENCODING_WIN_ANSI)), "fuente Times-Bold")?
+            unwrap_core(try core_document_get_font(mut doc, FONT_TIMES_BOLD, .Some(ENCODING_WIN_ANSI)), "fuente Times-Bold")?
         }
         .TimesItalic => {
-            unwrap_core(try doc.get_font(FONT_TIMES_ITALIC, .Some(ENCODING_WIN_ANSI)), "fuente Times-Italic")?
+            unwrap_core(try core_document_get_font(mut doc, FONT_TIMES_ITALIC, .Some(ENCODING_WIN_ANSI)), "fuente Times-Italic")?
         }
         .TimesBoldItalic => {
-            unwrap_core(try doc.get_font(FONT_TIMES_BOLD_ITALIC, .Some(ENCODING_WIN_ANSI)), "fuente Times-BoldItalic")?
+            unwrap_core(try core_document_get_font(mut doc, FONT_TIMES_BOLD_ITALIC, .Some(ENCODING_WIN_ANSI)), "fuente Times-BoldItalic")?
         }
         .Courier => {
-            unwrap_core(try doc.get_font(FONT_COURIER, .Some(ENCODING_WIN_ANSI)), "fuente Courier")?
+            unwrap_core(try core_document_get_font(mut doc, FONT_COURIER, .Some(ENCODING_WIN_ANSI)), "fuente Courier")?
         }
         .CourierBold => {
-            unwrap_core(try doc.get_font(FONT_COURIER_BOLD, .Some(ENCODING_WIN_ANSI)), "fuente Courier-Bold")?
+            unwrap_core(try core_document_get_font(mut doc, FONT_COURIER_BOLD, .Some(ENCODING_WIN_ANSI)), "fuente Courier-Bold")?
         }
         .CourierOblique => {
-            unwrap_core(try doc.get_font(FONT_COURIER_OBLIQUE, .Some(ENCODING_WIN_ANSI)), "fuente Courier-Oblique")?
+            unwrap_core(try core_document_get_font(mut doc, FONT_COURIER_OBLIQUE, .Some(ENCODING_WIN_ANSI)), "fuente Courier-Oblique")?
         }
         .CourierBoldOblique => {
-            unwrap_core(try doc.get_font(FONT_COURIER_BOLD_OBLIQUE, .Some(ENCODING_WIN_ANSI)), "fuente Courier-BoldOblique")?
+            unwrap_core(try core_document_get_font(mut doc, FONT_COURIER_BOLD_OBLIQUE, .Some(ENCODING_WIN_ANSI)), "fuente Courier-BoldOblique")?
         }
-        .Symbol => unwrap_core(try doc.get_font(FONT_SYMBOL, .None), "fuente Symbol")?,
+        .Symbol => unwrap_core(try core_document_get_font(mut doc, FONT_SYMBOL, .None), "fuente Symbol")?,
         .ZapfDingbats => {
-            unwrap_core(try doc.get_font(FONT_ZAPF_DINGBATS, .None), "fuente ZapfDingbats")?
+            unwrap_core(try core_document_get_font(mut doc, FONT_ZAPF_DINGBATS, .None), "fuente ZapfDingbats")?
         }
         .CjkJp | .CjkJpGothic => {
             ensure_language_registered(mut doc, mut reg, .Jp)?
             unwrap_core(
-                try doc.get_font(FONT_MS_GOTHIC, .Some(ENCODING_90MS_RKSJ_H)),
+                try core_document_get_font(mut doc, FONT_MS_GOTHIC, .Some(ENCODING_90MS_RKSJ_H)),
                 "fuente japonesa MS-Gothic",
             )?
         }
         .CjkKr => {
             ensure_language_registered(mut doc, mut reg, .Kr)?
             unwrap_core(
-                try doc.get_font(FONT_BATANG, .Some(ENCODING_KSCMS_UHC_H)),
+                try core_document_get_font(mut doc, FONT_BATANG, .Some(ENCODING_KSCMS_UHC_H)),
                 "fuente coreana Batang",
             )?
         }
         .CjkCns => {
             ensure_language_registered(mut doc, mut reg, .Cns)?
             unwrap_core(
-                try doc.get_font(FONT_SIMSUN, .Some(ENCODING_GBK_EUC_H)),
+                try core_document_get_font(mut doc, FONT_SIMSUN, .Some(ENCODING_GBK_EUC_H)),
                 "fuente china SimSun",
             )?
         }
         .CjkCnt => {
             ensure_language_registered(mut doc, mut reg, .Cnt)?
             unwrap_core(
-                try doc.get_font(FONT_MINGLIU, .Some(ENCODING_ETEN_B5_H)),
+                try core_document_get_font(mut doc, FONT_MINGLIU, .Some(ENCODING_ETEN_B5_H)),
                 "fuente china MingLiU",
             )?
         }
@@ -420,48 +673,128 @@ priv fn resolve_font_value(
             ensure_language_registered(mut doc, mut reg, lang)?
             let owned_name = font_name.clone()
             let owned_enc = encoding.clone()
-            unwrap_core(try doc.get_font(owned_name, .Some(owned_enc)), "fuente CJK")?
+            unwrap_core(try core_document_get_font(mut doc, owned_name, .Some(owned_enc)), "fuente CJK")?
         }
         .TtfFile { path, embedding } => {
             ensure_utf_registered(mut doc, mut reg)?
-            let name = unwrap_core(try doc.load_ttfont_from_file(path, embedding), path)?
-            unwrap_core(try doc.get_font(name, .Some(ENCODING_UTF8)), "instanciar TTF")?
+            let name = unwrap_core(try core_document_load_ttfont_from_file(mut doc, path, embedding), path)?
+            unwrap_core(try core_document_get_font(mut doc, name, .Some(ENCODING_UTF8)), "instanciar TTF")?
         }
         .TtfFile2 { path, index, embedding } => {
             ensure_utf_registered(mut doc, mut reg)?
-            let name = unwrap_core(try doc.load_ttfont_from_file2(path, index, embedding), path)?
-            unwrap_core(try doc.get_font(name, .Some(ENCODING_UTF8)), "instanciar TTC")?
+            let name = unwrap_core(try core_document_load_ttfont_from_file2(mut doc, path, index, embedding), path)?
+            unwrap_core(try core_document_get_font(mut doc, name, .Some(ENCODING_UTF8)), "instanciar TTC")?
+        }
+        .TtfFileEncoded { path, embedding, encoding } => {
+            if encoding == ENCODING_UTF8 {
+                ensure_utf_registered(mut doc, mut reg)?
+            }
+            let name = unwrap_core(try core_document_load_ttfont_from_file(mut doc, path, embedding), path)?
+            let enc = encoding.clone()
+            unwrap_core(try core_document_get_font(mut doc, name, .Some(enc)), "instanciar TTF con encoding")?
         }
         .TtfMemory { data, embedding } => {
             ensure_utf_registered(mut doc, mut reg)?
-            let name = unwrap_core(try doc.load_ttfont_from_memory(data.view_of(), embedding), "TTF en memoria")?
-            unwrap_core(try doc.get_font(name, .Some(ENCODING_UTF8)), "instanciar TTF en memoria")?
+            let name = unwrap_core(try core_document_load_ttfont_from_memory(mut doc, data.view_of(), embedding), "TTF en memoria")?
+            unwrap_core(try core_document_get_font(mut doc, name, .Some(ENCODING_UTF8)), "instanciar TTF en memoria")?
+        }
+        .TtfMemoryEncoded { data, embedding, encoding } => {
+            if encoding == ENCODING_UTF8 {
+                ensure_utf_registered(mut doc, mut reg)?
+            }
+            let name = unwrap_core(try core_document_load_ttfont_from_memory(mut doc, data.view_of(), embedding), "TTF en memoria")?
+            let enc = encoding.clone()
+            unwrap_core(try core_document_get_font(mut doc, name, .Some(enc)), "instanciar TTF en memoria con encoding")?
         }
         .Type1File { afm, pfb } => {
-            let name = unwrap_core(try doc.load_type1_font_from_file(afm, pfb), afm)?
-            unwrap_core(try doc.get_font(name, .Some(ENCODING_WIN_ANSI)), "instanciar Type1")?
+            let name = unwrap_core(try core_document_load_type1_font_from_file(mut doc, afm, pfb), afm)?
+            unwrap_core(try core_document_get_font(mut doc, name, .Some(ENCODING_WIN_ANSI)), "instanciar Type1")?
         }
         .Named { name, encoding } => {
-            unwrap_core(try doc.get_font(name, encoding), "fuente nombrada")?
+            unwrap_core(try core_document_get_font(mut doc, name, encoding), "fuente nombrada")?
         }
     }
 }
 
 /// Resolves `spec` to a cached `Font` index, loading/registering it on first use.
-pub fn FontRegistry.resolve(
+priv fn font_registry_resolve(
     mut reg: FontRegistry,
     mut doc: Document,
     spec: FontSpec
 ) -> u64 needs { std.sys.Fs } fails { PdfError } {
+    let slot = spec.simple_slot()
+    if slot > 0 {
+        for i in 0..reg.entries.len() {
+            if reg.entries[i].slot == slot {
+                return i
+            }
+        }
+        let key = spec.key()
+        let font = resolve_font_value(mut doc, mut reg, spec)?
+        let encode = font_encode_cache_build(font)
+        reg.entries.push(FontCacheEntry {
+            key: key, font: move font, encode: move encode, slot: slot
+        })
+        return reg.entries.len() - 1
+    }
     let key = spec.key()
     for i in 0..reg.entries.len() {
-        if reg.entries[i].key == key {
+        if reg.entries[i].slot == 0 && reg.entries[i].key == key {
             return i
         }
     }
     let font = resolve_font_value(mut doc, mut reg, spec)?
-    reg.entries.push(FontCacheEntry { key: key, font: move font })
+    let encode = font_encode_cache_build(font)
+    reg.entries.push(FontCacheEntry {
+        key: key, font: move font, encode: move encode, slot: 0
+    })
     reg.entries.len() - 1
+}
+
+/// Encodes `text` for cached registry font `font_idx`.
+priv fn font_registry_encode(reg: FontRegistry, font_idx: u64, text: str) -> Vec<u8> {
+    encode_text_with_cache(reg.entries[font_idx].font, reg.entries[font_idx].encode, text)
+}
+
+/// Encodes `text` for an active page font, reusing the registry cache when the
+/// font was resolved through the facade (fallback keeps core callers working).
+priv fn font_registry_encode_font(reg: FontRegistry, font: Font, text: str) -> Vec<u8> {
+    for i in 0..reg.entries.len() {
+        if reg.entries[i].font.self_ref == font.self_ref {
+            return encode_text_with_cache(reg.entries[i].font, reg.entries[i].encode, text)
+        }
+    }
+    // Fallback for fonts registered directly through the core API.
+    if (font.font_type is .Type0Tt | .Type0Cid) && font.encoder.is_utf8 {
+        return std.bytes.of_str(text)
+    }
+    if font.encoder.basic is .Some(b) {
+        let out = std.bytes.Bytes.with_capacity(text.len())
+        let at: u64 = 0
+        while at < text.len() {
+            let dec = std.text.decode_char(text, at)
+            let cp: u32 = dec.c
+            at += dec.len
+            let code: u8 = for i in b.first_char.to_u64()..=b.last_char.to_u64() {
+                let u = if b.builtin_id != .Custom {
+                    basic_builtin_unicode(b.builtin_id, i.to_u8())
+                } else if i < b.unicode_map.len() {
+                    b.unicode_map[i]
+                } else {
+                    0
+                }
+                if u.to_u32() == cp {
+                    break i.to_u8()
+                }
+            } else {
+                0x3F
+            }
+            out.push_byte(code)
+            at += dec.len
+        }
+        return std.bytes.Bytes.into_vec(move out)
+    }
+    std.bytes.of_str(text)
 }
 
 // --- Text style ---
@@ -835,8 +1168,8 @@ pub enum Compression {
     All,
 }
 
-/// Converts a facade compression option into core `COMP_*` bits.
-pub fn Compression.bits(mode: Compression) -> u32 {
+/// Converts a facade compression option into internal `COMP_*` bits.
+priv fn compression_bits(mode: Compression) -> u32 {
     match mode {
         .None => COMP_NONE,
         .Text => COMP_TEXT,

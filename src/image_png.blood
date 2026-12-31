@@ -1,8 +1,3 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Native pure-Blood PNG decoder and PDF image builder porting the observable
@@ -29,8 +24,7 @@ priv struct PngChunks {
 }
 
 /// Result of loading a PNG image into `Xref` (main image plus optional `SMask`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct PngLoadResult {
+priv struct PngLoadResult {
     pub image: Image,
     pub smask: Option<Image>,
 }
@@ -351,13 +345,13 @@ priv fn add_palette_colorspace(mut img: Image, plte: [u8]) fails { Error } {
         fail .CannotGetPallet
     }
     let num_pl = (plte.len() / 3).to_i32()
-    let arr = PdfArray.new()
-    arr.add_name("Indexed")?
-    arr.add_name(COL_RGB)?
-    arr.add_number(num_pl - 1)?
-    let bin = PdfObj.binary(plte)?
-    arr.add(move bin)?
-    img.dict.add("ColorSpace", .Array(move arr))?
+    let arr = core_pdf_array_new()
+    core_pdf_array_add_name(mut arr, "Indexed")?
+    core_pdf_array_add_name(mut arr, COL_RGB)?
+    core_pdf_array_add_number(mut arr, num_pl - 1)?
+    let bin = core_pdf_obj_binary(plte)?
+    core_pdf_array_add(mut arr, move bin)?
+    core_pdf_dict_add(mut img.dict, "ColorSpace", .Array(move arr))?
 }
 
 priv fn build_smask_image(
@@ -368,12 +362,12 @@ priv fn build_smask_image(
     smask_bytes: [u8],
     comp_image: bool
 ) -> Image fails { Error } {
-    let smask = Image.new_dict_stream(smask_ref, doc_id)?
-    smask.dict.add_number("Width", width.to_i32())?
-    smask.dict.add_number("Height", height.to_i32())?
-    smask.dict.add_name("ColorSpace", COL_GRAY)?
-    smask.dict.add_number("BitsPerComponent", 8)?
-    smask.dict.stream = .Some(MemStream.from_bytes(smask_bytes))
+    let smask = core_image_new_dict_stream(smask_ref, doc_id)?
+    core_pdf_dict_add_number(mut smask.dict, "Width", width.to_i32())?
+    core_pdf_dict_add_number(mut smask.dict, "Height", height.to_i32())?
+    core_pdf_dict_add_name(mut smask.dict, "ColorSpace", COL_GRAY)?
+    core_pdf_dict_add_number(mut smask.dict, "BitsPerComponent", 8)?
+    smask.dict.stream = .Some(core_mem_stream_from_bytes(smask_bytes))
     if comp_image {
         smask.dict.filter = STREAM_FILTER_FLATE_DECODE
     }
@@ -441,8 +435,7 @@ priv fn extract_rgb_trns_smask(pixels: [u8], trns: [u8], orig_16: bool) -> Vec<u
 /// - Supports `delayed_loading` for non-alpha/non-tRNS PNGs (`LoadPngImageFromFile2`).
 /// - Separates alpha channels (`color_type` 4/6) and `tRNS` into a `DeviceGray` `/SMask`.
 /// - Strips 16-bit samples down to 8-bit (`BitsPerComponent 8`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn load_png_image_from_mem_with_xref(
+priv fn load_png_image_from_mem_with_xref(
     mut xref: Xref,
     doc_id: u64,
     data: [u8],
@@ -451,8 +444,8 @@ pub fn load_png_image_from_mem_with_xref(
 ) -> PngLoadResult fails { Error } {
     let comp_image = (compression_mode & COMP_IMAGE) != 0
     let chunks = parse_png_chunks(data)?
-    let img_ref = xref.reserve()?
-    let image = Image.new_dict_stream(img_ref, doc_id)?
+    let img_ref = core_xref_reserve(mut xref)?
+    let image = core_image_new_dict_stream(img_ref, doc_id)?
     if comp_image {
         image.dict.filter = STREAM_FILTER_FLATE_DECODE
     }
@@ -470,14 +463,14 @@ pub fn load_png_image_from_mem_with_xref(
         if chunks.color_type == 3 {
             add_palette_colorspace(mut image, chunks.plte.view_of())?
         } else if chunks.color_type == 0 {
-            image.dict.add_name("ColorSpace", COL_GRAY)?
+            core_pdf_dict_add_name(mut image.dict, "ColorSpace", COL_GRAY)?
         } else {
-            image.dict.add_name("ColorSpace", COL_RGB)?
+            core_pdf_dict_add_name(mut image.dict, "ColorSpace", COL_RGB)?
         }
-        image.dict.add_number("Width", w.to_i32())?
-        image.dict.add_number("Height", h.to_i32())?
-        image.dict.add_number("BitsPerComponent", eff_depth.to_i32())?
-        image.dict.stream = .Some(MemStream.new())
+        core_pdf_dict_add_number(mut image.dict, "Width", w.to_i32())?
+        core_pdf_dict_add_number(mut image.dict, "Height", h.to_i32())?
+        core_pdf_dict_add_number(mut image.dict, "BitsPerComponent", eff_depth.to_i32())?
+        image.dict.stream = .Some(core_mem_stream_new())
         image.delayed_loading = true
         image.delayed_raw_png = data.to_vec()
         image.delayed_comp_image = comp_image
@@ -489,7 +482,7 @@ pub fn load_png_image_from_mem_with_xref(
     let (pixels, eff_depth) = decode_png_pixels(chunks)?
 
     if has_trns_palette {
-        let smask_ref = xref.reserve()?
+        let smask_ref = core_xref_reserve(mut xref)?
         let smask_bytes = extract_palette_trns_smask(
             pixels.view_of(),
             w.to_u64(),
@@ -499,16 +492,16 @@ pub fn load_png_image_from_mem_with_xref(
         )
         let smask = build_smask_image(smask_ref, doc_id, w, h, smask_bytes.view_of(), comp_image)?
         add_palette_colorspace(mut image, chunks.plte.view_of())?
-        image.dict.add_number("Width", w.to_i32())?
-        image.dict.add_number("Height", h.to_i32())?
-        image.dict.add_number("BitsPerComponent", eff_depth.to_i32())?
-        image.dict.add_ref("SMask", smask_ref.id, smask_ref.gen)?
-        image.dict.stream = .Some(MemStream.from_bytes(pixels.view_of()))
+        core_pdf_dict_add_number(mut image.dict, "Width", w.to_i32())?
+        core_pdf_dict_add_number(mut image.dict, "Height", h.to_i32())?
+        core_pdf_dict_add_number(mut image.dict, "BitsPerComponent", eff_depth.to_i32())?
+        core_pdf_dict_add_ref(mut image.dict, "SMask", smask_ref.id, smask_ref.gen)?
+        image.dict.stream = .Some(core_mem_stream_from_bytes(pixels.view_of()))
         return PngLoadResult { image: move image, smask: .Some(move smask) }
     }
 
     if has_alpha {
-        let smask_ref = xref.reserve()?
+        let smask_ref = core_xref_reserve(mut xref)?
         let px_count = w.to_u64() * h.to_u64()
         let smask_bytes: Vec<u8> = Vec.with_capacity(px_count)
         let color_bytes = if chunks.color_type == 4 {
@@ -517,7 +510,7 @@ pub fn load_png_image_from_mem_with_xref(
                 cb.push(pixels[i * 2])
                 smask_bytes.push(pixels[i * 2 + 1])
             }
-            image.dict.add_name("ColorSpace", COL_GRAY)?
+            core_pdf_dict_add_name(mut image.dict, "ColorSpace", COL_GRAY)?
             cb
         } else {
             let cb: Vec<u8> = Vec.with_capacity(px_count * 3)
@@ -527,29 +520,29 @@ pub fn load_png_image_from_mem_with_xref(
                 cb.push(pixels[i * 4 + 2])
                 smask_bytes.push(pixels[i * 4 + 3])
             }
-            image.dict.add_name("ColorSpace", COL_RGB)?
+            core_pdf_dict_add_name(mut image.dict, "ColorSpace", COL_RGB)?
             cb
         }
         let smask = build_smask_image(smask_ref, doc_id, w, h, smask_bytes.view_of(), comp_image)?
-        image.dict.add_number("Width", w.to_i32())?
-        image.dict.add_number("Height", h.to_i32())?
-        image.dict.add_number("BitsPerComponent", eff_depth.to_i32())?
-        image.dict.add_ref("SMask", smask_ref.id, smask_ref.gen)?
-        image.dict.stream = .Some(MemStream.from_bytes(color_bytes.view_of()))
+        core_pdf_dict_add_number(mut image.dict, "Width", w.to_i32())?
+        core_pdf_dict_add_number(mut image.dict, "Height", h.to_i32())?
+        core_pdf_dict_add_number(mut image.dict, "BitsPerComponent", eff_depth.to_i32())?
+        core_pdf_dict_add_ref(mut image.dict, "SMask", smask_ref.id, smask_ref.gen)?
+        image.dict.stream = .Some(core_mem_stream_from_bytes(color_bytes.view_of()))
         return PngLoadResult { image: move image, smask: .Some(move smask) }
     }
 
     if chunks.color_type == 3 {
         add_palette_colorspace(mut image, chunks.plte.view_of())?
     } else if chunks.color_type == 0 {
-        image.dict.add_name("ColorSpace", COL_GRAY)?
+        core_pdf_dict_add_name(mut image.dict, "ColorSpace", COL_GRAY)?
     } else {
-        image.dict.add_name("ColorSpace", COL_RGB)?
+        core_pdf_dict_add_name(mut image.dict, "ColorSpace", COL_RGB)?
     }
-    image.dict.add_number("Width", w.to_i32())?
-    image.dict.add_number("Height", h.to_i32())?
-    image.dict.add_number("BitsPerComponent", eff_depth.to_i32())?
-    image.dict.stream = .Some(MemStream.from_bytes(pixels.view_of()))
+    core_pdf_dict_add_number(mut image.dict, "Width", w.to_i32())?
+    core_pdf_dict_add_number(mut image.dict, "Height", h.to_i32())?
+    core_pdf_dict_add_number(mut image.dict, "BitsPerComponent", eff_depth.to_i32())?
+    image.dict.stream = .Some(core_mem_stream_from_bytes(pixels.view_of()))
 
     if has_trns_gray_rgb {
         let smask_bytes = if chunks.color_type == 0 {
@@ -558,9 +551,9 @@ pub fn load_png_image_from_mem_with_xref(
             extract_rgb_trns_smask(pixels.view_of(), chunks.trns.view_of(), orig_16)
         }
         if smask_bytes.len() == w.to_u64() * h.to_u64() {
-            let smask_ref = xref.reserve()?
+            let smask_ref = core_xref_reserve(mut xref)?
             let smask = build_smask_image(smask_ref, doc_id, w, h, smask_bytes.view_of(), comp_image)?
-            image.dict.add_ref("SMask", smask_ref.id, smask_ref.gen)?
+            core_pdf_dict_add_ref(mut image.dict, "SMask", smask_ref.id, smask_ref.gen)?
             return PngLoadResult { image: move image, smask: .Some(move smask) }
         }
     }
@@ -569,7 +562,7 @@ pub fn load_png_image_from_mem_with_xref(
 }
 
 priv fn get_hidden_file_name(image: Image) -> str fails { Error } {
-    if image.dict.get_view("_FILE_NAME") is .Some(v) {
+    if core_pdf_dict_get_view(image.dict, "_FILE_NAME") is .Some(v) {
         if v is .String(b) {
             let s = std.text.from_utf8_slice(b.view_of()) catch {
                 Malformed { .. } => fail .InvalidPngImage
@@ -582,15 +575,14 @@ priv fn get_hidden_file_name(image: Image) -> str fails { Error } {
 
 /// Materializes a delayed-loading PNG (`LoadPngImageFromFile2`) from raw PNG bytes
 /// after verifying the hidden `_FILE_NAME` entry still exists (`PngBeforeWrite`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn png_before_write_bytes(mut image: Image, png_bytes: [u8]) fails { Error } {
+priv fn png_before_write_bytes(mut image: Image, png_bytes: [u8]) fails { Error } {
     if !image.delayed_loading {
         return
     }
     let _fname = get_hidden_file_name(image)?
     let chunks = parse_png_chunks(png_bytes)?
     let (pixels, _eff_depth) = decode_png_pixels(chunks)?
-    image.dict.stream = .Some(MemStream.from_bytes(pixels.view_of()))
+    image.dict.stream = .Some(core_mem_stream_from_bytes(pixels.view_of()))
     if image.delayed_comp_image {
         image.dict.filter = STREAM_FILTER_FLATE_DECODE
     }
@@ -599,20 +591,18 @@ pub fn png_before_write_bytes(mut image: Image, png_bytes: [u8]) fails { Error }
 
 /// Materializes a delayed-loading PNG (`LoadPngImageFromFile2`) by reading `_FILE_NAME`
 /// directly from disk/MemFs (`HPDF_FileReader_New` in `PngBeforeWrite`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn png_before_write_from_fs(mut image: Image) needs { std.sys.Fs } fails { Error } {
+priv fn png_before_write_from_fs(mut image: Image) needs { std.sys.Fs } fails { Error } {
     if !image.delayed_loading {
         return
     }
     let fname = get_hidden_file_name(image)?
-    let ms = MemStream.load_from_file(fname)?
-    png_before_write_bytes(mut image, ms.view_of())?
+    let ms = core_mem_stream_load_from_file(fname)?
+    png_before_write_bytes(mut image, core_mem_stream_view_of(ms))?
 }
 
 /// Materializes a delayed-loading PNG from its raw PNG cache when writing via `get_contents`
 /// / `save_to_stream` (which do not hold the `std.sys.Fs` capability).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn png_before_write_from_cache(mut image: Image) fails { Error } {
+priv fn png_before_write_from_cache(mut image: Image) fails { Error } {
     if !image.delayed_loading || image.delayed_materialized {
         return
     }
@@ -621,13 +611,12 @@ pub fn png_before_write_from_cache(mut image: Image) fails { Error } {
 }
 
 /// Releases the decoded pixel buffer after serialization (`PngAfterWrite`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn png_after_write(mut image: Image) {
+priv fn png_after_write(mut image: Image) {
     if !image.delayed_loading {
         return
     }
     if image.dict.stream.is_some() {
-        image.dict.stream = .Some(MemStream.new())
+        image.dict.stream = .Some(core_mem_stream_new())
     }
     image.delayed_materialized = false
 }
@@ -679,7 +668,7 @@ priv fn make_test_png(
 }
 
 test "image_png synthetic Gray, RGB, RGBA, Palette+tRNS, 16bit and filters" {
-    let xref = Xref.new(0)
+    let xref = core_xref_new(0)
 
     // 2x2 RGBA with Sub filter (1) on row 0 and Up filter (2) on row 1
     let rgba_scan: [u8; 18] = [
@@ -688,16 +677,16 @@ test "image_png synthetic Gray, RGB, RGBA, Palette+tRNS, 16bit and filters" {
     ]
     let rgba_png = make_test_png(2, 2, 8, 6, 0, [], [], rgba_scan)
     let res_rgba = load_png_image_from_mem_with_xref(mut xref, 1, rgba_png.view_of(), false, COMP_IMAGE)?
-    assert res_rgba.image.validate()
-    assert res_rgba.image.get_width() == 2 && res_rgba.image.get_height() == 2
-    assert res_rgba.image.get_color_space() == .Some("DeviceRGB")
-    assert res_rgba.image.get_bits_per_component() == 8
+    assert core_image_validate(res_rgba.image)
+    assert core_image_get_width(res_rgba.image) == 2 && core_image_get_height(res_rgba.image) == 2
+    assert core_image_get_color_space(res_rgba.image) == .Some("DeviceRGB")
+    assert core_image_get_bits_per_component(res_rgba.image) == 8
     assert res_rgba.image.dict.filter == STREAM_FILTER_FLATE_DECODE
     if res_rgba.smask is .Some(sm) {
-        assert sm.get_color_space() == .Some("DeviceGray")
+        assert core_image_get_color_space(sm) == .Some("DeviceGray")
         assert sm.dict.filter == STREAM_FILTER_FLATE_DECODE
         if sm.dict.stream is .Some(smst) {
-            let av = smst.view_of()
+            let av = core_mem_stream_view_of(smst)
             assert av.len() == 4
             assert av[0] == 200 && av[1] == 200
             assert av[2] == 72 && av[3] == 250
@@ -714,10 +703,10 @@ test "image_png synthetic Gray, RGB, RGBA, Palette+tRNS, 16bit and filters" {
     let pal_scan: [u8; 6] = [0, 0, 1, 0, 2, 1]
     let pal_png = make_test_png(2, 2, 8, 3, 0, plte, trns, pal_scan)
     let res_pal = load_png_image_from_mem_with_xref(mut xref, 1, pal_png.view_of(), false, COMP_NONE)?
-    assert res_pal.image.get_color_space() == .Some("Indexed")
+    assert core_image_get_color_space(res_pal.image) == .Some("Indexed")
     if res_pal.smask is .Some(sm2) {
         if sm2.dict.stream is .Some(st2) {
-            let v2 = st2.view_of()
+            let v2 = core_mem_stream_view_of(st2)
             assert v2[0] == 0 && v2[1] == 128 && v2[2] == 255 && v2[3] == 128
         } else {
             assert false
@@ -733,10 +722,10 @@ test "image_png synthetic Gray, RGB, RGBA, Palette+tRNS, 16bit and filters" {
     ]
     let ga16_png = make_test_png(1, 2, 16, 4, 0, [], [], ga16_scan)
     let res_ga16 = load_png_image_from_mem_with_xref(mut xref, 1, ga16_png.view_of(), false, COMP_NONE)?
-    assert res_ga16.image.get_bits_per_component() == 8
-    assert res_ga16.image.get_color_space() == .Some("DeviceGray")
+    assert core_image_get_bits_per_component(res_ga16.image) == 8
+    assert core_image_get_color_space(res_ga16.image) == .Some("DeviceGray")
     if res_ga16.image.dict.stream is .Some(gst) {
-        let gv = gst.view_of()
+        let gv = core_mem_stream_view_of(gst)
         assert gv.len() == 2 && gv[0] == 0xAB && gv[1] == 0xCD
     } else {
         assert false
@@ -744,7 +733,7 @@ test "image_png synthetic Gray, RGB, RGBA, Palette+tRNS, 16bit and filters" {
 }
 
 test "image_png Adam7 interlaced, delayed File2, and error handling" {
-    let xref = Xref.new(0)
+    let xref = core_xref_new(0)
 
     // 2x2 8-bit Grayscale Adam7 interlaced:
     // Pass 1 (0,0 step 8,8): 1x1 -> (0,0) = 0x10
@@ -762,7 +751,7 @@ test "image_png Adam7 interlaced, delayed File2, and error handling" {
     let inter_png = make_test_png(2, 2, 8, 0, 1, [], [], adam7_scan)
     let res_a7 = load_png_image_from_mem_with_xref(mut xref, 1, inter_png.view_of(), false, COMP_NONE)?
     if res_a7.image.dict.stream is .Some(ast) {
-        let av = ast.view_of()
+        let av = core_mem_stream_view_of(ast)
         assert av.len() == 4
         assert av[0] == 0x10 && av[1] == 0x20 && av[2] == 0x30 && av[3] == 0x40
     } else {
@@ -773,22 +762,22 @@ test "image_png Adam7 interlaced, delayed File2, and error handling" {
     let delayed = load_png_image_from_mem_with_xref(mut xref, 1, inter_png.view_of(), true, COMP_IMAGE)?
     assert delayed.image.delayed_loading
     if delayed.image.dict.stream is .Some(dst0) {
-        assert dst0.is_empty()
+        assert core_mem_stream_is_empty(dst0)
     } else {
         assert false
     }
     assert (try png_before_write_from_cache(mut delayed.image)).err() == .Some(.MissingFileNameEntry)
-    let fn_obj = PdfObj.string_from_str("/mem/test.png")?
-    delayed.image.dict.add_hidden("_FILE_NAME", move fn_obj)?
+    let fn_obj = core_pdf_obj_string_from_str("/mem/test.png")?
+    core_pdf_dict_add_hidden(mut delayed.image.dict, "_FILE_NAME", move fn_obj)?
     png_before_write_from_cache(mut delayed.image)?
     if delayed.image.dict.stream is .Some(dst1) {
-        assert dst1.len() == 4
+        assert core_mem_stream_len(dst1) == 4
     } else {
         assert false
     }
     png_after_write(mut delayed.image)
     if delayed.image.dict.stream is .Some(dst2) {
-        assert dst2.is_empty()
+        assert core_mem_stream_is_empty(dst2)
     } else {
         assert false
     }
@@ -805,7 +794,7 @@ test "image_png Adam7 interlaced, delayed File2, and error handling" {
 
 test "image_png loads all 16 real pngsuite fixtures from upstream" {
     provide { std.sys.Host } {
-        let xref = Xref.new(0)
+        let xref = core_xref_new(0)
         let files: [str; 16] = [
             "upstream/libharu/demo/pngsuite/basn0g01.png",
             "upstream/libharu/demo/pngsuite/basn0g02.png",
@@ -825,10 +814,10 @@ test "image_png loads all 16 real pngsuite fixtures from upstream" {
             "upstream/libharu/demo/pngsuite/maskimage.png",
         ]
         for i in 0..files.len() {
-            let ms = MemStream.load_from_file(files[i])?
-            let res = load_png_image_from_mem_with_xref(mut xref, 1, ms.view_of(), false, COMP_IMAGE)?
-            assert res.image.validate()
-            assert res.image.get_width() == 32 && res.image.get_height() == 32
+            let ms = core_mem_stream_load_from_file(files[i])?
+            let res = load_png_image_from_mem_with_xref(mut xref, 1, core_mem_stream_view_of(ms), false, COMP_IMAGE)?
+            assert core_image_validate(res.image)
+            assert core_image_get_width(res.image) == 32 && core_image_get_height(res.image) == 32
         }
     }
 }

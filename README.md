@@ -1,17 +1,15 @@
 # bpdf — PDF en Blood puro con fachada amigable
 
 `bpdf` es un portado completo de `libharu` 2.4.6 a Blood puro (`deps: []`, solo
-la biblioteca estándar `std`). Sobre el núcleo de bajo nivel se ofrece una
-**API amigable** para generar informes, facturas, constancias y reportes sin
-tocar estructuras internas.
+la biblioteca estándar `std`). Su única API pública es la **fachada amigable**
+(`src/facade*.blood`) para generar informes, facturas, constancias, gráficos,
+anotaciones, cifrado, PDF/A, CJK y 3D/U3D sin tocar estructuras internas.
 
-- **Núcleo (`lib.blood` + `src/*.blood`)**: fidelidad 1:1 con `libharu`
-  (~821 funciones públicas: `new_document`, `add_page`, `page_text_out`,
-  `load_png_image_from_file`, anotaciones, formularios, cifrado, PDF/A, CJK,
-  U3D, etc.).
-- **Fachada (`src/facade*.blood`)**: `Pdf`, `PdfPage`, `TextStyle`, `FontSpec`,
-  `Color`, `Table`, `Metadata`, `EncryptionSpec`, `PdfError`, etc. Delega en el
-  núcleo y cachea fuentes por documento.
+- **Fachada pública (`src/facade*.blood`)**: `Pdf`, `PdfPage`, `TextStyle`,
+  `FontSpec`, `Color`, `Table`, `Metadata`, `EncryptionSpec`, `Rect`, `Point`,
+  `PdfError`, etc. Delega en el núcleo interno y cachea fuentes por documento.
+- **Núcleo interno privado (`lib.blood` + `src/*.blood`)**: implementación
+  privada portada 1:1 desde `libharu` (no exportada fuera del paquete).
 
 ## Inicio rápido (10 líneas)
 
@@ -52,8 +50,8 @@ Orientación: `begin_page_oriented(size, .Landscape)` o `begin_landscape_page(si
 Márgenes: `set_margins(Margins.all(40.0))`, `set_margins_sides(l, b, r, t)`,
 `content_rect()`.
 
-> Nota de nombres: la fachada usa `PaperSize` en lugar de `PageSize` porque el
-> núcleo ya exporta `bpdf.PageSize`. Los variantes siguen `UpperCamel` de Blood
+> Nota de nombres: la fachada usa `PaperSize` para evitar ambigüedad con el
+> `PageSize` interno. Los variantes siguen `UpperCamel` de Blood
 > (`.All`, `.Helvetica`, `.Landscape`). El patrón `begin_page`/`finish` sustituye
 > al hipotético cierre `Pdf.page(size, { |p| ... })` porque en Blood un tipo de
 > cierre no puede fijar un error concreto y el cierre necesitaría argumentos de
@@ -91,14 +89,14 @@ p.text_right(Rect.new(72.0, 460.0, 520.0, 500.0), "A la derecha", TextStyle.defa
 | TTF colección | `FontSpec.from_file2("fuente.ttc", 0, true)` |
 | TTF memoria | `FontSpec.from_memory(bytes, true)` |
 | Type1 | `FontSpec.type1("foo.afm", .Some("foo.pfb"))` |
-| Nombre libre | `FontSpec.named("Helvetica", .Some(ENCODING_WIN_ANSI))` |
+| Nombre libre | `FontSpec.named("Helvetica", .Some("WinAnsiEncoding"))` |
 | CJK | `FontSpec.jp()`, `.kr()`, `.cns()`, `.cnt()`, o `.cjk(lang, nombre, encoding)` |
 
-Las fuentes se resuelven y cachean por documento (`FontRegistry`). Los textos
+Las fuentes se resuelven y cachean por documento en la fachada. Los textos
 se pasan como `str` UTF-8: la fachada los convierte a WinAnsi/encoding
 single-byte, a UTF-8 CMap para TTF, o a bytes CMap (SJIS/GBK/Big5…) para CJK.
-Los `use_*_fonts`/`use_*_encodings` se registran de forma perezosa la primera
-vez que se usa cada familia CJK.
+Las fuentes y tablas de codificación CJK se registran de forma perezosa la
+primera vez que se usa cada familia.
 
 Métricas: `p.text_width(text, style)` y `p.measure_text(text, style, width, wordwrap)`.
 
@@ -268,65 +266,33 @@ pdf.add_icc_profile_file("upstream/libharu/demo/pdf_a/device_rgb.icc", 3, "sRGB"
 
 ## Errores
 
-La fachada convierte errores del núcleo en `PdfError` legible:
+La fachada convierte errores internos en `PdfError` legible:
 
 ```blood
 let res: Result<ImageId, PdfError> = try p.load_image_file("no/existe.png")
 match res {
     .Ok(id) => { /* usar id */ }
-    .Err(e) => std.sys.Stdio.eprintln(PdfError.message(e))?,
+    .Err(e) => std.sys.Stdio.eprintln(PdfError.message(e)),
 }
 ```
 
 Variantes: `Io`, `FontNotFound`, `ImageDecodeFailed`, `PathOutOfRange`,
-`LayoutOverflow`, `InvalidArgument` y `Core` (preserva el `Error` original).
-`PdfError.from_error(error, contexto)` clasifica el error y
-`PdfError.message(e)` devuelve un mensaje en español.
+`LayoutOverflow`, `InvalidArgument` y `Core { code, detail, context }`.
+`PdfError.message(e)` devuelve un mensaje descriptivo en español.
 
-## Equivalencias fachada ↔ núcleo
+## Cobertura de la fachada
 
-| Quiero hacer… | Fachada amigable | Núcleo (`libharu` portado) |
-|---|---|---|
-| Crear documento | `Pdf.new()` | `new_document()` / `Document.new()` |
-| Comprimir | `.compression(.All)` | `set_compression_mode(mut doc, COMP_ALL)` |
-| Metadatos | `.metadata(Metadata { .. })` | `set_info_attr(mut doc, .Title, ...)` |
-| Añadir página | `pdf.begin_page(.A4)` / `pdf.add_page(.A4)` | `add_page(mut doc)` + `doc.pages_tree.pages[idx]` |
-| Tamaño/orientación | `begin_page_oriented(.Letter, .Landscape)` | `page_set_size(mut page, .Letter, .Landscape)` |
-| Texto simple | `p.text(x, y, txt, TextStyle.default())` | `page_begin_text`, `get_font`, `page_set_font_and_size`, `page_text_out`, `page_end_text` |
-| Párrafo con ajuste | `p.paragraph(rect, txt, style)` | `page_text_rect(...)` dentro de `BT`/`ET` |
-| Medir texto | `p.text_width(txt, style)` | `page_text_width` tras fijar fuente |
-| Fuente TTF embebida | `FontSpec.from_file(path, true)` | `load_ttfont_from_file` + `get_font(..., UTF-8)` |
-| Fuente CJK | `FontSpec.jp()` | `use_jp_fonts`, `use_jp_encodings`, `get_font(FONT_MS_*...)` |
-| Color/rectángulo | `p.fill_rect(rect, Color.rgb(...))` | `page_set_rgb_fill`, `page_rectangle`, `page_fill` |
-| Línea/círculo | `p.line(...)`, `p.circle(...)` | `page_move_to`, `page_line_to`, `page_circle`, `page_stroke` |
-| Imagen archivo | `p.image_file(path, x, y, w, h, .Contain)` | `load_png/jpeg_image_from_file` + `page_draw_image` |
-| Guardar | `pdf.save_to_file(path)` | `save_to_file(mut doc, path)` |
-| Bytes | `pdf.to_bytes()` | `get_contents(mut doc)` |
-| Marcador | `p.bookmark("Título")` | `page_create_destination`, `create_outline`, `outline_set_destination` |
-| Enlace URI/página | `p.link_uri`, `p.link_page` | `page_create_uri_link_annot`, `page_create_link_annot` |
-| Adjunto | `pdf.attach_bytes(name, data)` | `attach_file_from_mem` |
-| Cifrado | `pdf.encrypt(EncryptionSpec { .. })` | `set_password`, `set_permission`, `set_encryption_mode` |
-| PDF/A | `pdf.set_pdfa(.A3b)` + ICC | `set_pdfa_conformance`, `load_icc_profile_from_file`, `append_output_intents` |
-| Tabla | `p.table(x, y, table)` | composición manual con rectángulos y `page_text_rect` |
-
-La fachada cubre **todas las acciones del port de libharu**: configuración de
-documento (versión, layout, modo, preferencias, metadatos, gestión de páginas),
-estado gráfico extendido, operadores avanzados de página/texto/color,
-introspección de fuentes y encoders, imágenes/máscaras/XObjects, cifrado
-granular, PDF/A e ICC, etiquetas de página, destinos/OpenAction, marcadores,
-adjuntos con metadatos, **todas las anotaciones** (texto, FreeText, línea,
-widget, enlace, marcado, popup, sello, proyección, cuadrado, círculo y 3D),
-shadings Type-4, JavaScript, U3D/PRC, vistas/nodos 3D, mediciones 3DC/PD3 y
-ExData.
-
-El código heredado del port de libharu (`lib.blood` y `src/*.blood` que no son
-`facade*.blood`) queda **marcado como deprecado** en sus declaraciones y
-cabeceras de archivo. Blood 0.0.28 no dispone todavía de atributo
-`@deprecated`, por lo que la marca es documental (`/// Deprecated: ...`); la
-API heredada permanece pública únicamente porque la fachada y los tests
-originales delegan en sus métodos internos. El código nuevo debe usar solo la
-fachada; la retirada/ocultación física del núcleo queda planificada para una
-fase posterior.
+La fachada (`src/facade*.blood`) es la **única API pública** del paquete y
+cubre todas las acciones del port de `libharu`: configuración de documento
+(versión, layout, modo, preferencias, metadatos, gestión de páginas), estado
+gráfico extendido, operadores avanzados de página/texto/color, introspección de
+fuentes y encoders, imágenes/máscaras/XObjects, cifrado granular, PDF/A e ICC,
+etiquetas de página, destinos/OpenAction, marcadores, adjuntos con metadatos,
+**todas las anotaciones** (texto, FreeText, línea, widget, enlace, marcado,
+popup, sello, proyección, cuadrado, círculo y 3D), shadings Type-4,
+JavaScript, U3D/PRC, vistas/nodos 3D, mediciones 3DC/PD3 y ExData. El código
+portado de `libharu` en `lib.blood`, `src/*.blood` y `src/cjk/*.blood`
+permanece encapsulado como implementación interna `priv`.
 
 ## Ejemplos compilables
 
@@ -356,22 +322,25 @@ Pruebas externas usadas por los tests de integración (se omiten si no existen):
 
 ### Rendimiento
 
-La fachada delega en el núcleo y cachea fuentes por `Pdf`/`PdfPage`; no añade
-dependencias ni copias de fuentes/encoders por página. El benchmark existente
-del núcleo se puede ejecutar con:
+La fachada delega en el núcleo y cachea fuentes por `Pdf`/`PdfPage`, incluidas
+tablas inversas de codificación para evitar búsquedas lineales por glifo; no
+añade dependencias ni copias de fuentes/encoders por página. El benchmark usa
+la API pública amigable (`Pdf`, `PdfPage`, `TextStyle`, `FontSpec`) y se puede
+ejecutar con:
 
 ```bash
 bash bench/build_bench.sh /tmp/opencode/bpdf-bench
 python3 bench/run_compare.py /tmp/opencode/bpdf-bench 100 3 7
 ```
 
-El núcleo no fue modificado por la fachada, por lo que los escenarios del
-benchmark conservan su rendimiento.
+El núcleo conserva las rutas rápidas directas y la fachada evita reescribir
+operadores de estado redundantes, manteniendo el rendimiento frente a libharu.
 
 ## Estructura
 
-- `lib.blood` — API pública del núcleo portado (compatibilidad libharu).
-- `src/facade_error.blood` — `PdfError` y conversión desde el núcleo.
+- `src/facade_geometry.blood` — tipos geométricos públicos (`Point`, `Rect`,
+  `Point3D`, `TransMatrix`, `Matrix3D`).
+- `src/facade_error.blood` — `PdfError` y adaptación interna de errores.
 - `src/facade_style.blood` — `Color`, `TextStyle`, `FontSpec`, `Metadata`,
   `PaperSize`, `Margins`, `ImageFit`, `EncryptionSpec`, specs y opciones.
 - `src/facade_page.blood` — `PdfPage`, `PageId`, `ImageId`, texto, formas,
@@ -383,5 +352,5 @@ benchmark conservan su rendimiento.
   fuentes/encoders, cifrado, PDF/A, destinos, adjuntos, shading y helpers.
 - `src/facade_annotations.blood` — todas las anotaciones con `AnnotationId`.
 - `src/facade_u3d.blood` — JavaScript, U3D/PRC, vistas, nodos, mediciones y ExData.
-- `src/facade_tests.blood` — pruebas de integración de la fachada.
-- `src/facade*.blood` no modifica ni reemplaza los archivos del port original.
+- `src/facade_tests.blood` — pruebas de integración de la fachada y auditoría de API pública.
+- `lib.blood`, `src/*.blood` (no `facade*.blood`) y `src/cjk/*.blood` — núcleo interno privado (`priv`) portado desde `libharu`, usado exclusivamente por la fachada y los tests internos.

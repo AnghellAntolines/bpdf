@@ -1,15 +1,9 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 /// Error codes ported from `include/hpdf_error.h` and `src/hpdf_error.c`.
 /// Used with Blood's `fails { Error }` effect.
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum Error {
+priv enum Error {
     ArrayCountErr,
     ArrayItemNotFound,
     ArrayItemUnexpectedType,
@@ -122,8 +116,7 @@ pub enum Error {
 }
 
 /// Returns the numeric libharu error code (`0x1001`..`0x1088`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Error.code(e: Error) -> u32 {
+priv fn Error.code(e: Error) -> u32 {
     match e {
             .ArrayCountErr => 0x1001,
             .ArrayItemNotFound => 0x1002,
@@ -238,8 +231,7 @@ pub fn Error.code(e: Error) -> u32 {
 }
 
 /// Converts a numeric libharu error code back to `Error`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Error.from_code(code: u32) -> Option<Error> {
+priv fn Error.from_code(code: u32) -> Option<Error> {
         match code {
             0x1001 => .Some(.ArrayCountErr),
             0x1002 => .Some(.ArrayItemNotFound),
@@ -356,42 +348,57 @@ pub fn Error.from_code(code: u32) -> Option<Error> {
 
 /// Optional error state tracking the last error and detail code (analogous to `HPDF_Error_Rec`).
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct ErrorState {
+priv struct ErrorState {
     pub error: Option<Error>,
     pub detail_no: u32,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn ErrorState.new() -> ErrorState {
+priv fn ErrorState.new() -> ErrorState {
     ErrorState { error: .None, detail_no: 0 }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn ErrorState.set(mut s: ErrorState, err: Error, detail: u32) {
+priv fn ErrorState.set(mut s: ErrorState, err: Error, detail: u32) {
     s.error = .Some(err)
     s.detail_no = detail
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn ErrorState.reset(mut s: ErrorState) {
+priv fn ErrorState.reset(mut s: ErrorState) {
     s.error = .None
     s.detail_no = 0
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn ErrorState.code(s: ErrorState) -> u32 {
+priv fn ErrorState.code(s: ErrorState) -> u32 {
     match s.error {
         .Some(e) => e.code(),
         .None => 0,
     }
 }
 
-fn check_positive(n: i32) -> i32 fails { Error } {
+priv fn check_positive(n: i32) -> i32 fails { Error } {
     if n < 0 {
         fail .InvalidParameter
     }
     n
+}
+
+
+priv fn core_error_code(e: Error) -> u32 {
+    Error.code(e)
+}
+
+
+priv fn core_error_state_code(s: ErrorState) -> u32 {
+    ErrorState.code(s)
+}
+
+
+priv fn core_error_state_reset(mut s: ErrorState) {
+    ErrorState.reset(mut s)
+}
+
+
+priv fn core_error_state_new() -> ErrorState {
+    ErrorState.new()
 }
 
 test "error codes round-trip" {

@@ -1,14 +1,9 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Extended graphics state (`/ExtGState`) ported from `src/hpdf_ext_gstate.c` and
 // `include/hpdf_ext_gstate.h`.
 
-fn blend_mode_name(bmode: BlendMode) -> str {
+priv fn blend_mode_name(bmode: BlendMode) -> str {
     match bmode {
         .Normal => "Normal",
         .Multiply => "Multiply",
@@ -27,18 +22,16 @@ fn blend_mode_name(bmode: BlendMode) -> str {
 
 /// PDF `/ExtGState` dictionary controlling stroke/fill alpha and blend mode.
 /// Becomes read-only once bound to a page via `gs`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct ExtGState {
+priv struct ExtGState {
     pub self_ref: ObjRef,
     pub dict: PdfDict,
     pub read_only: bool,
 }
 
 /// Creates a new `/ExtGState` dictionary bound to `self_ref`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn ExtGState.new(self_ref: ObjRef) -> ExtGState fails { Error } {
-    let dict = PdfDict.new()
-    dict.add_name("Type", "ExtGState")?
+priv fn ExtGState.new(self_ref: ObjRef) -> ExtGState fails { Error } {
+    let dict = core_pdf_dict_new()
+    core_pdf_dict_add_name(mut dict, "Type", "ExtGState")?
     ExtGState {
         self_ref: self_ref,
         dict: move dict,
@@ -47,9 +40,8 @@ pub fn ExtGState.new(self_ref: ObjRef) -> ExtGState fails { Error } {
 }
 
 /// Validates that the dictionary represents an `/ExtGState`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn ExtGState.validate(eg: ExtGState) -> bool {
-    if eg.dict.get_view("Type") is .Some(v) {
+priv fn ExtGState.validate(eg: ExtGState) -> bool {
+    if core_pdf_dict_get_view(eg.dict, "Type") is .Some(v) {
         if v is .Name(s) {
             return s == "ExtGState"
         }
@@ -57,7 +49,7 @@ pub fn ExtGState.validate(eg: ExtGState) -> bool {
     false
 }
 
-fn check_mutable(eg: ExtGState) fails { Error } {
+priv fn check_mutable(eg: ExtGState) fails { Error } {
     if !eg.validate() {
         fail .InvalidObject
     }
@@ -67,46 +59,76 @@ fn check_mutable(eg: ExtGState) fails { Error } {
 }
 
 /// Marks this extended graphics state as read-only (after binding via `gs`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn ExtGState.mark_read_only(mut eg: ExtGState) {
+priv fn ExtGState.mark_read_only(mut eg: ExtGState) {
     eg.read_only = true
 }
 
 /// Sets stroking alpha (`CA`) in `[0.0, 1.0]`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn ExtGState.set_alpha_stroke(mut eg: ExtGState, value: f32) fails { Error } {
+priv fn ExtGState.set_alpha_stroke(mut eg: ExtGState, value: f32) fails { Error } {
     check_mutable(eg)?
     if value < 0.0 || value > 1.0 {
         fail .ExtGstateOutOfRange
     }
-    eg.dict.add_real("CA", value)?
+    core_pdf_dict_add_real(mut eg.dict, "CA", value)?
 }
 
 /// Sets non-stroking (fill) alpha (`ca`) in `[0.0, 1.0]`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn ExtGState.set_alpha_fill(mut eg: ExtGState, value: f32) fails { Error } {
+priv fn ExtGState.set_alpha_fill(mut eg: ExtGState, value: f32) fails { Error } {
     check_mutable(eg)?
     if value < 0.0 || value > 1.0 {
         fail .ExtGstateOutOfRange
     }
-    eg.dict.add_real("ca", value)?
+    core_pdf_dict_add_real(mut eg.dict, "ca", value)?
 }
 
 /// Sets the PDF blend mode (`BM`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn ExtGState.set_blend_mode(mut eg: ExtGState, bmode: BlendMode) fails { Error } {
+priv fn ExtGState.set_blend_mode(mut eg: ExtGState, bmode: BlendMode) fails { Error } {
     check_mutable(eg)?
-    eg.dict.add_name("BM", blend_mode_name(bmode))?
+    core_pdf_dict_add_name(mut eg.dict, "BM", blend_mode_name(bmode))?
 }
 
 /// Registers the `/ExtGState` dictionary into `xref` at `eg.self_ref`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn ExtGState.write_to_xref(eg: ExtGState, mut xref: Xref) fails { Error } {
-    xref.set_obj(eg.self_ref, .Dict(eg.dict.clone()))?
+priv fn ExtGState.write_to_xref(eg: ExtGState, mut xref: Xref) fails { Error } {
+    core_xref_set_obj(mut xref, eg.self_ref, .Dict(eg.dict.clone()))?
+}
+
+
+priv fn core_ext_gstate_set_alpha_fill(mut eg: ExtGState, value: f32) fails { Error } {
+    ExtGState.set_alpha_fill(mut eg, value)?
+}
+
+
+priv fn core_ext_gstate_set_alpha_stroke(mut eg: ExtGState, value: f32) fails { Error } {
+    ExtGState.set_alpha_stroke(mut eg, value)?
+}
+
+
+priv fn core_ext_gstate_set_blend_mode(mut eg: ExtGState, bmode: BlendMode) fails { Error } {
+    ExtGState.set_blend_mode(mut eg, bmode)?
+}
+
+
+priv fn core_ext_gstate_validate(eg: ExtGState) -> bool {
+    ExtGState.validate(eg)
+}
+
+
+priv fn core_ext_gstate_write_to_xref(eg: ExtGState, mut xref: Xref) fails { Error } {
+    ExtGState.write_to_xref(eg, mut xref)?
+}
+
+
+priv fn core_ext_gstate_mark_read_only(mut eg: ExtGState) {
+    ExtGState.mark_read_only(mut eg)
+}
+
+
+priv fn core_ext_gstate_new(self_ref: ObjRef) -> ExtGState fails { Error } {
+    ExtGState.new(self_ref)?
 }
 
 test "ext_gstate alpha, blend mode, read-only and serialization" {
-    let eg = ExtGState.new(ObjRef.new(6, 0))?
+    let eg = ExtGState.new(core_obj_ref_new(6, 0))?
     assert eg.validate()
     eg.set_alpha_stroke(0.5)?
     eg.set_alpha_fill(0.25)?
@@ -115,8 +137,8 @@ test "ext_gstate alpha, blend mode, read-only and serialization" {
     assert (try eg.set_alpha_stroke(-0.1)) == .Err(.ExtGstateOutOfRange)
     assert (try eg.set_alpha_fill(1.5)) == .Err(.ExtGstateOutOfRange)
 
-    let ms = MemStream.new()
-    eg.dict.write(mut ms)?
+    let ms = core_mem_stream_new()
+    core_pdf_dict_write(eg.dict, mut ms)?
     let text = ms.buf.to_str()?
     assert text.contains("/Type /ExtGState")
     assert text.contains("/CA 0.5")

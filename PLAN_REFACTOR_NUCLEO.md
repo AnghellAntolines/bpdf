@@ -1,6 +1,6 @@
 # Plan de refactor: retirar marcas de deprecación y hacer privado el núcleo libharu
 
-**Estado:** pendiente — ejecutar en un prompt posterior.
+**Estado:** completado.
 
 **Objetivo:** dejar la fachada `src/facade*.blood` como **única superficie pública**
 de `bpdf` y convertir todo el código portado de `libharu` en implementación

@@ -508,7 +508,7 @@ test "facade equivalence core vs friendly output text and structure" {
         page_end_text(mut doc.pages_tree.pages[pc])?
         let core_path = dir.join("core_eq.pdf")?
         save_to_file(mut doc, core_path)?
-        doc.free_doc()?
+        core_document_free_doc(mut doc)?
 
         // Facade version.
         let pdf = Pdf.new().compression(.All).metadata(Metadata {
@@ -1089,6 +1089,266 @@ test "facade complete U3D 3D views measurements and javascript" {
         if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
             let info = facade_test_pdfinfo(path)?
             assert info.contains("Pages:")
+        }
+    }
+}
+
+priv fn is_ident_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+priv fn has_ident_word(hay: str, ident: str) -> bool {
+    if ident.is_empty() || hay.len() < ident.len() {
+        return false
+    }
+    let from: u64 = 0
+    while from + ident.len() <= hay.len() {
+        let found = try hay.find_from(ident, from)
+        match found {
+            .Err(_) => return false,
+            .Ok(pos) => {
+                let left_ok = pos == 0 || !is_ident_byte(hay.byte(pos - 1))
+                let end = pos + ident.len()
+                let right_ok = end == hay.len() || !is_ident_byte(hay.byte(end))
+                if left_ok && right_ok {
+                    return true
+                }
+                from = pos + 1
+            }
+        }
+    }
+    false
+}
+
+priv fn strip_line_comment(line: str) -> str {
+    match try line.find("//") {
+        .Ok(pos) => line[0..pos].clone(),
+        .Err(_) => line.clone(),
+    }
+}
+
+priv fn line_has_top_level_pub_or_bare(line: str) -> bool {
+    line.starts_with("pub ")
+        || line.starts_with("fn ")
+        || line.starts_with("struct ")
+        || line.starts_with("enum ")
+        || line.starts_with("const ")
+}
+
+priv fn collect_pub_sig_text(lines: Vec<str>, start: u64) -> str {
+    let acc = ""
+    let first = strip_line_comment(lines[start]).trim()
+    if first.starts_with("pub const ") {
+        return first
+    }
+    let is_type = first.starts_with("pub struct ") || first.starts_with("pub enum ")
+    let depth: i64 = 0
+    let idx = start
+    while idx < lines.len() {
+        let part = strip_line_comment(lines[idx])
+        if !is_type && part.contains("{") {
+            let trimmed = part.trim()
+            if !trimmed.contains("needs {") && !trimmed.contains("fails {") {
+                acc.push(" ")
+                let pos = (try part.find("{")).ok() ?? part.len()
+                acc.push(part[0..pos])
+                break
+            }
+        }
+        if is_type {
+            let trimmed = part.trim()
+            if idx > start && trimmed.starts_with("priv ") {
+                for k in 0..part.len() {
+                    let ch = part.byte(k)
+                    if ch == '{' { depth += 1 }
+                    else if ch == '}' { depth -= 1 }
+                }
+                if depth <= 0 {
+                    break
+                }
+                idx += 1
+                continue
+            }
+            acc.push(" ")
+            acc.push(part)
+            for k in 0..part.len() {
+                let ch = part.byte(k)
+                if ch == '{' { depth += 1 }
+                else if ch == '}' { depth -= 1 }
+            }
+            if depth <= 0 && idx > start {
+                break
+            }
+            if depth == 0 && part.contains("{") && part.contains("}") {
+                break
+            }
+        } else {
+            acc.push(" ")
+            acc.push(part)
+            if part.trim().ends_with("{") {
+                break
+            }
+        }
+        idx += 1
+    }
+    acc
+}
+
+test "facade advanced text encoding and deferred footer idempotence" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-facade-regress-")?
+        defer dir.close_quiet()
+
+        // show_text_array / show_text_with_advance must encode with the active
+        // font (WinAnsi accents + UTF-8 CJK) and record glyph usage.
+        let pdf = Pdf.new().compression(.None)
+        let p = pdf.begin_page(.A4)?
+        p.begin_text(TextStyle.default().font(FontSpec.helvetica()).size(12.0))?
+        p.show_text_array([
+            TextRun.Text("Café "), TextRun.Kern(-20.0), TextRun.Text("Array")
+        ])?
+        p.show_text_with_advance("España Advance", 20.0)?
+        p.end_text()?
+        p.next_page()?
+        p.begin_text(TextStyle.default().font(FontSpec.jp()).size(14.0))?
+        p.show_text_array([
+            TextRun.Text("日本語"), TextRun.Kern(-10.0), TextRun.Text("テスト")
+        ])?
+        p.show_text_with_advance("世界", 15.0)?
+        p.end_text()?
+        let pdf = p.finish()
+        let path = dir.join("adv_text.pdf")?
+        pdf.save_to_file(path)?
+        assert facade_test_gs_ok(path)
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let txt = facade_test_pdftotext(path)?
+            assert txt.contains("Café")
+            assert txt.contains("Array")
+            assert txt.contains("España Advance")
+            assert txt.contains("日本語")
+            assert txt.contains("テスト")
+            assert txt.contains("世界")
+        }
+
+        // Explicit single-byte TTF encoding (feature parity with libharu's
+        // LoadTTFontFromFile + GetFont(name, "WinAnsiEncoding")).
+        let pdf_ttf = Pdf.new().compression(.All)
+        let pttf = pdf_ttf.begin_page(.A4)?
+        let ttf_bytes = std.sys.Fs.read("upstream/libharu/demo/ttfont/PenguinAttack.ttf")?
+        pttf.text(50.0, 760.0, "TTF WinAnsi Encoded", TextStyle.default()
+            .font(FontSpec.from_file_encoded(
+                "upstream/libharu/demo/ttfont/PenguinAttack.ttf", true, "WinAnsiEncoding"
+            )).size(14.0))?
+        pttf.text(50.0, 730.0, "TTF Memory Encoded", TextStyle.default()
+            .font(FontSpec.from_memory_encoded(ttf_bytes.view_of(), true, "WinAnsiEncoding"))
+            .size(14.0))?
+        let pdf_ttf = pttf.finish()
+        let ttf_path = dir.join("ttf_encoded.pdf")?
+        pdf_ttf.save_to_file(ttf_path)?
+        assert facade_test_gs_ok(ttf_path)
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let txt_ttf = facade_test_pdftotext(ttf_path)?
+            assert txt_ttf.contains("TTF WinAnsi Encoded")
+            assert txt_ttf.contains("TTF Memory Encoded")
+        }
+
+        // Deferred page-number footer must not duplicate already-footed pages
+        // when a new page is appended and the document is saved again.
+        let pdf2 = Pdf.new().compression(.None)
+        let p2 = pdf2.begin_page(.A4)?
+        p2.footer_page_numbers(TextStyle.default().size(9.0))
+        p2.text(50.0, 750.0, "First page", TextStyle.default().size(12.0))?
+        let pdf2 = p2.finish()
+        let path2 = dir.join("footers.pdf")?
+        pdf2.save_to_file(path2)?
+        let p3 = pdf2.begin_page(.A4)?
+        p3.text(50.0, 750.0, "Second page", TextStyle.default().size(12.0))?
+        let pdf2 = p3.finish()
+        pdf2.save_to_file(path2)?
+        assert facade_test_gs_ok(path2)
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let txt2 = facade_test_pdftotext(path2)?
+            let footer_parts = txt2.split("Página")
+            assert footer_parts.len() == 3
+        }
+    }
+}
+
+test "facade public surface exports no internal core symbols or deprecation markers" {
+    provide { std.sys.Host } {
+        let core_paths: Vec<str> = ["lib.blood"]
+        let src_entries = std.sys.Fs.list("src")?
+        for i in 0..src_entries.len() {
+            let name = src_entries[i].name
+            if name.ends_with(".blood") && !name.starts_with("facade") {
+                core_paths.push("src/${name}")
+            }
+        }
+        let cjk_entries = std.sys.Fs.list("src/cjk")?
+        for i in 0..cjk_entries.len() {
+            let name = cjk_entries[i].name
+            if name.ends_with(".blood") {
+                core_paths.push("src/cjk/${name}")
+            }
+        }
+        assert core_paths.len() >= 45
+
+        for i in 0..core_paths.len() {
+            let txt = std.sys.Fs.read_text(core_paths[i])?
+            assert !txt.contains("Deprecated:")
+            assert !txt.contains("DEPRECATED (legacy")
+            let lines = txt.lines()
+            for l in 0..lines.len() {
+                let line = lines[l]
+                assert !line_has_top_level_pub_or_bare(line)
+            }
+        }
+
+        let forbidden_types: [str; 36] = [
+            "Document", "Page", "Font", "FontDef", "Encoder", "Image", "XObject",
+            "PdfDict", "PdfArray", "PdfObj", "ObjRef", "Xref", "MemStream", "Error",
+            "Catalog", "Info", "PagesTree", "GState", "ExtGState", "Destination",
+            "Outline", "Annotation", "Shading", "ExData", "IccProfile", "U3D",
+            "View3D", "Node3D", "Measure3D", "EmbeddedFile", "EncryptDict",
+            "Encrypt", "FacadeState", "FontRegistry", "FontCacheEntry", "PageSize",
+        ]
+        let facade_paths: Vec<str> = []
+        for i in 0..src_entries.len() {
+            let name = src_entries[i].name
+            if name.ends_with(".blood") && name.starts_with("facade") && name != "facade_tests.blood" {
+                facade_paths.push("src/${name}")
+            }
+        }
+        assert facade_paths.len() == 9
+
+        let all_facade_text = ""
+        for i in 0..facade_paths.len() {
+            let txt = std.sys.Fs.read_text(facade_paths[i])?
+            all_facade_text.push("\n")
+            all_facade_text.push(txt)
+            let lines = txt.lines()
+            for l in 0..lines.len() {
+                if lines[l].starts_with("pub ") {
+                    let sig = collect_pub_sig_text(lines, l)
+                    for t in 0..forbidden_types.len() {
+                        assert !has_ident_word(sig, forbidden_types[t])
+                    }
+                }
+            }
+        }
+
+        let required_public: [str; 25] = [
+            "pub struct Pdf", "pub struct PdfPage", "pub struct PageId", "pub struct ImageId",
+            "pub struct AnnotationId", "pub struct DestinationId", "pub struct ShadingId",
+            "pub struct AttachmentId", "pub struct IccProfileId", "pub struct OutputIntentId",
+            "pub struct JavaScriptId", "pub struct U3dId", "pub struct View3dId",
+            "pub struct Measure3dId", "pub struct ExDataId", "pub struct StreamId",
+            "pub struct XObjectId", "pub enum PdfError", "pub struct Rect", "pub struct Point",
+            "pub struct Point3D", "pub struct Matrix3D", "pub struct TransMatrix",
+            "pub struct Table", "pub struct TableColumn",
+        ]
+        for i in 0..required_public.len() {
+            assert all_facade_text.contains(required_public[i])
         }
     }
 }

@@ -1,23 +1,16 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Main PDF Document orchestrator ported from `src/hpdf_doc.c` and `include/hpdf_doc.h`.
 
 /// OutputIntent entry registered in `Document`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct OutputIntentEntry {
+priv struct OutputIntentEntry {
     pub self_ref: ObjRef,
     pub doc_id: u64,
     pub dict: PdfDict,
 }
 
 /// Main PDF document handle (`HPDF_Doc_Rec`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct Document {
+priv struct Document {
     pub doc_id: u64,
     pub pdf_version: PdfVer,
     pub catalog: Catalog,
@@ -65,15 +58,15 @@ pub struct Document {
 
 priv fn init_fresh_state(mut doc: Document) fails { Error } {
     doc.doc_id = std.sync.next_unique_id()
-    doc.xref = Xref.new(0)
-    let catalog_ref = doc.xref.reserve()?
-    let root_pages_ref = doc.xref.reserve()?
-    let info_ref = doc.xref.reserve()?
+    doc.xref = core_xref_new(0)
+    let catalog_ref = core_xref_reserve(mut doc.xref)?
+    let root_pages_ref = core_xref_reserve(mut doc.xref)?
+    let info_ref = core_xref_reserve(mut doc.xref)?
 
-    doc.catalog = Catalog.new(catalog_ref, root_pages_ref)?
-    doc.pages_tree = PagesTree.new(root_pages_ref)?
-    doc.info = Info.new(info_ref)
-    doc.info.set_attr(.Producer, "Haru Free PDF Library ${VERSION_TEXT}")?
+    doc.catalog = core_catalog_new(catalog_ref, root_pages_ref)?
+    doc.pages_tree = core_pages_tree_new(root_pages_ref)?
+    doc.info = core_info_new(info_ref)
+    core_info_set_attr(mut doc.info, .Producer, "Haru Free PDF Library ${VERSION_TEXT}")?
 
     doc.pdf_version = .V13
     doc.cur_pages_idx = 0
@@ -85,16 +78,16 @@ priv fn init_fresh_state(mut doc: Document) fails { Error } {
     doc.fonts.clear()
     doc.font_def_indices.clear()
     for i in 0..doc.fontdefs.len() {
-        doc.fontdefs[i].cleanup()
+        core_font_def_cleanup(mut doc.fontdefs[i])
     }
     doc.cur_encoder_idx = .None
     doc.ttfont_tag = [0, 0, 0, 0, 0, 0]
     doc.compression_mode = COMP_NONE
-    doc.stream.clear()
-    doc.error.reset()
+    core_mem_stream_clear(mut doc.stream)
+    core_error_state_reset(mut doc.error)
     doc.pdfa_type = .NonPdfA
     doc.destinations.clear()
-    doc.outlines = OutlineTree.new()
+    doc.outlines = core_outline_tree_new()
     doc.annotations.clear()
     doc.shadings.clear()
     doc.exdatas.clear()
@@ -116,17 +109,16 @@ priv fn init_fresh_state(mut doc: Document) fails { Error } {
 }
 
 /// Creates and initializes a new blank PDF document (default PDF-1.3, Producer set).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.new() -> Document fails { Error } {
-    let xref = Xref.new(0)
-    let catalog_ref = xref.reserve()?
-    let root_pages_ref = xref.reserve()?
-    let info_ref = xref.reserve()?
+priv fn Document.new() -> Document fails { Error } {
+    let xref = core_xref_new(0)
+    let catalog_ref = core_xref_reserve(mut xref)?
+    let root_pages_ref = core_xref_reserve(mut xref)?
+    let info_ref = core_xref_reserve(mut xref)?
 
-    let catalog = Catalog.new(catalog_ref, root_pages_ref)?
-    let pages_tree = PagesTree.new(root_pages_ref)?
-    let info = Info.new(info_ref)
-    info.set_attr(.Producer, "Haru Free PDF Library ${VERSION_TEXT}")?
+    let catalog = core_catalog_new(catalog_ref, root_pages_ref)?
+    let pages_tree = core_pages_tree_new(root_pages_ref)?
+    let info = core_info_new(info_ref)
+    core_info_set_attr(mut info, .Producer, "Haru Free PDF Library ${VERSION_TEXT}")?
 
     Document {
         doc_id: std.sync.next_unique_id(),
@@ -148,11 +140,11 @@ pub fn Document.new() -> Document fails { Error } {
         ttfont_tag: [0, 0, 0, 0, 0, 0],
         compression_mode: COMP_NONE,
         xref: move xref,
-        stream: MemStream.new(),
-        error: ErrorState.new(),
+        stream: core_mem_stream_new(),
+        error: core_error_state_new(),
         pdfa_type: .NonPdfA,
         destinations: Vec.new(),
-        outlines: OutlineTree.new(),
+        outlines: core_outline_tree_new(),
         annotations: Vec.new(),
         shadings: Vec.new(),
         exdatas: Vec.new(),
@@ -175,16 +167,14 @@ pub fn Document.new() -> Document fails { Error } {
 }
 
 /// Returns true if `doc` is structurally valid.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.validate(doc: Document) -> bool {
+priv fn Document.validate(doc: Document) -> bool {
     doc.valid
 }
 
 /// Returns true if the handle is valid, has an active document (not freed with
 /// `free_doc`), the catalog is valid and there is no pending error.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.has_doc(doc: Document) -> bool {
-    doc.valid && doc.doc_open && doc.catalog.validate() && doc.error.error.is_none()
+priv fn Document.has_doc(doc: Document) -> bool {
+    doc.valid && doc.doc_open && core_catalog_validate(doc.catalog) && doc.error.error.is_none()
 }
 
 priv fn ensure_doc(doc: Document) fails { Error } {
@@ -195,8 +185,7 @@ priv fn ensure_doc(doc: Document) fails { Error } {
 
 /// Resets the current document and initializes a fresh empty document (`HPDF_NewDoc`).
 /// The compression mode is preserved across `new_doc`, matching libharu.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.new_doc(mut doc: Document) fails { Error } {
+priv fn Document.new_doc(mut doc: Document) fails { Error } {
     if !doc.valid {
         fail .DocInvalidObject
     }
@@ -207,8 +196,7 @@ pub fn Document.new_doc(mut doc: Document) fails { Error } {
 
 /// Frees the active document while keeping the handle valid (`HPDF_FreeDoc`).
 /// After this call `has_doc` is false until `new_doc` is called again.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.free_doc(mut doc: Document) fails { Error } {
+priv fn Document.free_doc(mut doc: Document) fails { Error } {
     if !doc.valid {
         return
     }
@@ -219,8 +207,7 @@ pub fn Document.free_doc(mut doc: Document) fails { Error } {
 }
 
 /// Frees the active document and resets compression/fontdef/encoder state (`HPDF_FreeDocAll`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.free_doc_all(mut doc: Document) fails { Error } {
+priv fn Document.free_doc_all(mut doc: Document) fails { Error } {
     if !doc.valid {
         return
     }
@@ -232,8 +219,7 @@ pub fn Document.free_doc_all(mut doc: Document) fails { Error } {
 }
 
 /// Marks the document handle as closed/invalidated (`HPDF_Free`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.close(mut doc: Document) {
+priv fn Document.close(mut doc: Document) {
     doc.ext_gstates.clear()
     doc.images.clear()
     doc.fonts.clear()
@@ -242,7 +228,7 @@ pub fn Document.close(mut doc: Document) {
     doc.encoders.clear()
     doc.cur_encoder_idx = .None
     doc.destinations.clear()
-    doc.outlines = OutlineTree.new()
+    doc.outlines = core_outline_tree_new()
     doc.annotations.clear()
     doc.shadings.clear()
     doc.exdatas.clear()
@@ -259,8 +245,8 @@ pub fn Document.close(mut doc: Document) {
     doc.metadata_ref = .None
     doc.icc_profiles.clear()
     doc.output_intents.clear()
-    doc.stream.clear()
-    doc.error.reset()
+    core_mem_stream_clear(mut doc.stream)
+    core_error_state_reset(mut doc.error)
     doc.compression_mode = COMP_NONE
     doc.doc_open = false
     doc.valid = false
@@ -268,38 +254,33 @@ pub fn Document.close(mut doc: Document) {
 
 // --- Error state helpers ---
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_error(doc: Document) -> u32 {
+priv fn Document.get_error(doc: Document) -> u32 {
     if !doc.valid {
-        return Error.InvalidDocument.code()
+        return core_error_code(Error.InvalidDocument)
     }
-    doc.error.code()
+    core_error_state_code(doc.error)
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_error_detail(doc: Document) -> u32 {
+priv fn Document.get_error_detail(doc: Document) -> u32 {
     if !doc.valid {
         return 0
     }
     doc.error.detail_no
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.reset_error(mut doc: Document) {
+priv fn Document.reset_error(mut doc: Document) {
     if doc.valid {
-        doc.error.reset()
+        core_error_state_reset(mut doc.error)
     }
 }
 
 // --- PDF version & compression ---
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_pdf_version(doc: Document) -> PdfVer {
+priv fn Document.get_pdf_version(doc: Document) -> PdfVer {
     doc.pdf_version
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_pdf_version(mut doc: Document, ver: PdfVer) {
+priv fn Document.set_pdf_version(mut doc: Document, ver: PdfVer) {
     doc.pdf_version = ver
 }
 
@@ -324,8 +305,7 @@ priv fn version_rank(v: PdfVer) -> u32 {
 }
 
 /// Sets compression bitmask (`COMP_NONE`, `COMP_TEXT`, `COMP_IMAGE`, `COMP_METADATA`, `COMP_ALL`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_compression_mode(mut doc: Document, mode: u32) fails { Error } {
+priv fn Document.set_compression_mode(mut doc: Document, mode: u32) fails { Error } {
     if !doc.valid {
         fail .InvalidDocument
     }
@@ -339,8 +319,7 @@ pub fn Document.set_compression_mode(mut doc: Document, mode: u32) fails { Error
 
 /// Configures automatic sub-`/Pages` grouping (`page_per_pages` pages per node).
 /// Must be called before adding any page.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_pages_configuration(mut doc: Document, page_per_pages: u32) fails { Error } {
+priv fn Document.set_pages_configuration(mut doc: Document, page_per_pages: u32) fails { Error } {
     ensure_doc(doc)?
     if doc.cur_page_idx.is_some() {
         fail .InvalidDocumentState
@@ -357,22 +336,19 @@ pub fn Document.set_pages_configuration(mut doc: Document, page_per_pages: u32) 
 }
 
 /// Adds a child `/Pages` node under `parent_idx` and sets it as the current `/Pages` node.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.add_pages_to(mut doc: Document, parent_idx: u64) -> u64 fails { Error } {
+priv fn Document.add_pages_to(mut doc: Document, parent_idx: u64) -> u64 fails { Error } {
     ensure_doc(doc)?
-    let node_ref = doc.xref.reserve()?
-    let idx = doc.pages_tree.add_pages_node(parent_idx, node_ref)?
+    let node_ref = core_xref_reserve(mut doc.xref)?
+    let idx = core_pages_tree_add_pages_node(mut doc.pages_tree, parent_idx, node_ref)?
     doc.cur_pages_idx = idx
     idx
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_current_pages_idx(doc: Document) -> u64 {
+priv fn Document.get_current_pages_idx(doc: Document) -> u64 {
     doc.cur_pages_idx
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_current_pages_idx(mut doc: Document, pages_idx: u64) fails { Error } {
+priv fn Document.set_current_pages_idx(mut doc: Document, pages_idx: u64) fails { Error } {
     ensure_doc(doc)?
     if pages_idx >= doc.pages_tree.nodes.len() {
         fail .InvalidPages
@@ -380,32 +356,28 @@ pub fn Document.set_current_pages_idx(mut doc: Document, pages_idx: u64) fails {
     doc.cur_pages_idx = pages_idx
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_current_page_idx(doc: Document) -> Option<u64> {
+priv fn Document.get_current_page_idx(doc: Document) -> Option<u64> {
     if !doc.has_doc() {
         return .None
     }
     doc.cur_page_idx
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_current_page_idx(mut doc: Document, page_idx: u64) fails { Error } {
+priv fn Document.set_current_page_idx(mut doc: Document, page_idx: u64) fails { Error } {
     ensure_doc(doc)?
-    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+    if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
         fail .InvalidPage
     }
     doc.cur_page_idx = .Some(page_idx)
 }
 
 /// Returns the total number of active pages in the document.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_count(doc: Document) -> u64 {
+priv fn Document.page_count(doc: Document) -> u64 {
     doc.pages_tree.page_order.len()
 }
 
 /// Returns the `page_idx` at logical 0-based `order_index` (`HPDF_GetPageByIndex`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_page_by_index(doc: Document, order_index: u64) -> u64 fails { Error } {
+priv fn Document.get_page_by_index(doc: Document, order_index: u64) -> u64 fails { Error } {
     ensure_doc(doc)?
     if order_index >= doc.pages_tree.page_order.len() {
         fail .InvalidPageIndex
@@ -415,50 +387,47 @@ pub fn Document.get_page_by_index(doc: Document, order_index: u64) -> u64 fails 
 
 /// Appends a new blank A4 page to the current `/Pages` node and makes it the current page.
 /// Returns its stable `page_idx` for indexing `doc.pages_tree.pages[page_idx]`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.add_page(mut doc: Document) -> u64 fails { Error } {
+priv fn Document.add_page(mut doc: Document) -> u64 fails { Error } {
     ensure_doc(doc)?
     if doc.page_per_pages > 0 && doc.cur_page_num >= doc.page_per_pages {
         let _ = doc.add_pages_to(0)?
         doc.cur_page_num = 0
     }
 
-    let page_ref = doc.xref.reserve()?
-    let contents_ref = doc.xref.reserve()?
-    let page = Page.new(page_ref, contents_ref)?
+    let page_ref = core_xref_reserve(mut doc.xref)?
+    let contents_ref = core_xref_reserve(mut doc.xref)?
+    let page = core_page_new(page_ref, contents_ref)?
     if (doc.compression_mode & COMP_TEXT) != 0 {
-        page.set_filter(STREAM_FILTER_FLATE_DECODE)
+        core_page_set_filter(mut page, STREAM_FILTER_FLATE_DECODE)
     }
 
-    let page_idx = doc.pages_tree.add_page(doc.cur_pages_idx, move page)?
+    let page_idx = core_pages_tree_add_page(mut doc.pages_tree, doc.cur_pages_idx, move page)?
     doc.cur_page_idx = .Some(page_idx)
     doc.cur_page_num += 1
     page_idx
 }
 
 /// Inserts a new blank page immediately before `target_page_idx`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.insert_page(mut doc: Document, target_page_idx: u64) -> u64 fails { Error } {
+priv fn Document.insert_page(mut doc: Document, target_page_idx: u64) -> u64 fails { Error } {
     ensure_doc(doc)?
-    if target_page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[target_page_idx].validate() {
+    if target_page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[target_page_idx]) {
         fail .InvalidPage
     }
 
-    let page_ref = doc.xref.reserve()?
-    let contents_ref = doc.xref.reserve()?
-    let page = Page.new(page_ref, contents_ref)?
+    let page_ref = core_xref_reserve(mut doc.xref)?
+    let contents_ref = core_xref_reserve(mut doc.xref)?
+    let page = core_page_new(page_ref, contents_ref)?
     if (doc.compression_mode & COMP_TEXT) != 0 {
-        page.set_filter(STREAM_FILTER_FLATE_DECODE)
+        core_page_set_filter(mut page, STREAM_FILTER_FLATE_DECODE)
     }
 
-    doc.pages_tree.insert_page_before(target_page_idx, move page)?
+    core_pages_tree_insert_page_before(mut doc.pages_tree, target_page_idx, move page)?
 }
 
 /// Removes `page_idx` from the document page tree.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.remove_page(mut doc: Document, page_idx: u64) fails { Error } {
+priv fn Document.remove_page(mut doc: Document, page_idx: u64) fails { Error } {
     ensure_doc(doc)?
-    doc.pages_tree.remove_page(page_idx)?
+    core_pages_tree_remove_page(mut doc.pages_tree, page_idx)?
     if doc.cur_page_idx is .Some(cur) {
         if cur == page_idx {
             if doc.pages_tree.page_order.is_empty() {
@@ -472,29 +441,26 @@ pub fn Document.remove_page(mut doc: Document, page_idx: u64) fails { Error } {
 }
 
 /// Returns a read-only view of page `page_idx`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_view(doc: Document, page_idx: u64) -> view Page fails { Error } {
+priv fn Document.page_view(doc: Document, page_idx: u64) -> view Page fails { Error } {
     ensure_doc(doc)?
-    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+    if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
         fail .InvalidPage
     }
     doc.pages_tree.pages[page_idx]
 }
 
 /// Starts a new content stream on `page_idx` and returns the sealed previous stream's `ObjRef`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_new_content_stream(mut doc: Document, page_idx: u64) -> ObjRef fails { Error } {
+priv fn Document.page_new_content_stream(mut doc: Document, page_idx: u64) -> ObjRef fails { Error } {
     ensure_doc(doc)?
     if page_idx >= doc.pages_tree.pages.len() {
         fail .InvalidPage
     }
-    let next_ref = doc.xref.reserve()?
-    doc.pages_tree.pages[page_idx].new_content_stream(next_ref)?
+    let next_ref = core_xref_reserve(mut doc.xref)?
+    core_page_new_content_stream(mut doc.pages_tree.pages[page_idx], next_ref)?
 }
 
 /// Inserts a previously created shared content stream `shared_ref` into `page_idx`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_insert_shared_content_stream(
+priv fn Document.page_insert_shared_content_stream(
     mut doc: Document,
     page_idx: u64,
     shared_ref: ObjRef
@@ -503,28 +469,26 @@ pub fn Document.page_insert_shared_content_stream(
     if page_idx >= doc.pages_tree.pages.len() {
         fail .InvalidPage
     }
-    let next_ref = doc.xref.reserve()?
-    doc.pages_tree.pages[page_idx].insert_shared_content_stream(shared_ref, next_ref)?
+    let next_ref = core_xref_reserve(mut doc.xref)?
+    core_page_insert_shared_content_stream(mut doc.pages_tree.pages[page_idx], shared_ref, next_ref)?
 }
 
 // --- Extended Graphics State ---
 
 /// Creates a new `/ExtGState` object in the document (bumps version to at least PDF-1.4)
 /// and returns its `eg_idx`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.create_ext_gstate(mut doc: Document) -> u64 fails { Error } {
+priv fn Document.create_ext_gstate(mut doc: Document) -> u64 fails { Error } {
     ensure_doc(doc)?
     bump_pdf_version(mut doc, .V14)
-    let eg_ref = doc.xref.reserve()?
-    let eg = ExtGState.new(eg_ref)?
+    let eg_ref = core_xref_reserve(mut doc.xref)?
+    let eg = core_ext_gstate_new(eg_ref)?
     let idx = doc.ext_gstates.len()
     doc.ext_gstates.push(move eg)
     idx
 }
 
 /// Applies `ext_gstates[eg_idx]` to `pages_tree.pages[page_idx]` and marks it read-only.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_set_ext_gstate(mut doc: Document, page_idx: u64, eg_idx: u64) fails { Error } {
+priv fn Document.page_set_ext_gstate(mut doc: Document, page_idx: u64, eg_idx: u64) fails { Error } {
     ensure_doc(doc)?
     if page_idx >= doc.pages_tree.pages.len() {
         fail .InvalidPage
@@ -532,14 +496,13 @@ pub fn Document.page_set_ext_gstate(mut doc: Document, page_idx: u64, eg_idx: u6
     if eg_idx >= doc.ext_gstates.len() {
         fail .InvalidExtGstate
     }
-    doc.pages_tree.pages[page_idx].set_ext_gstate(mut doc.ext_gstates[eg_idx])?
+    core_page_set_ext_gstate(mut doc.pages_tree.pages[page_idx], mut doc.ext_gstates[eg_idx])?
 }
 
 /// Creates a form XObject painted as a solid white rectangle, registers it in
 /// the document xref and returns its indirect reference (F2 helper around
 /// `HPDF_Page_CreateXObjectAsWhiteRect`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.create_xobject_as_white_rect(
+priv fn Document.create_xobject_as_white_rect(
     mut doc: Document,
     left: f32,
     bottom: f32,
@@ -547,9 +510,9 @@ pub fn Document.create_xobject_as_white_rect(
     top: f32
 ) -> ObjRef fails { Error } {
     ensure_doc(doc)?
-    let xref_ref = doc.xref.reserve()?
+    let xref_ref = core_xref_reserve(mut doc.xref)?
     let xobj = create_xobject_as_white_rect(xref_ref, Rect.new(left, bottom, right, top))?
-    doc.xref.set_obj(xref_ref, .Dict(move xobj))?
+    core_xref_set_obj(mut doc.xref, xref_ref, .Dict(move xobj))?
     xref_ref
 }
 
@@ -557,8 +520,7 @@ pub fn Document.create_xobject_as_white_rect(
 
 /// Loads a PNG image from a memory buffer (`HPDF_LoadPngImageFromMem`), returning its
 /// index in `doc.images`. Applies `COMP_IMAGE` FlateDecode to the image and any `SMask`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.load_png_image_from_mem(mut doc: Document, buffer: [u8]) -> u64 fails { Error } {
+priv fn Document.load_png_image_from_mem(mut doc: Document, buffer: [u8]) -> u64 fails { Error } {
     ensure_doc(doc)?
     let res = load_png_image_from_mem_with_xref(
         mut doc.xref,
@@ -575,34 +537,32 @@ pub fn Document.load_png_image_from_mem(mut doc: Document, buffer: [u8]) -> u64 
 }
 
 /// Loads a PNG image from a file path (`HPDF_LoadPngImageFromFile`), returning its index in `doc.images`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.load_png_image_from_file(
+priv fn Document.load_png_image_from_file(
     mut doc: Document,
     filename: str
 ) -> u64 needs { std.sys.Fs } fails { Error } {
     ensure_doc(doc)?
-    let ms = MemStream.load_from_file(filename)?
-    doc.load_png_image_from_mem(ms.view_of())?
+    let ms = core_mem_stream_load_from_file(filename)?
+    doc.load_png_image_from_mem(core_mem_stream_view_of(ms))?
 }
 
 /// Loads a PNG image with delayed pixel decoding and hidden `_FILE_NAME` entry
 /// (`HPDF_LoadPngImageFromFile2`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.load_png_image_from_file2(
+priv fn Document.load_png_image_from_file2(
     mut doc: Document,
     filename: str
 ) -> u64 needs { std.sys.Fs } fails { Error } {
     ensure_doc(doc)?
-    let ms = MemStream.load_from_file(filename)?
+    let ms = core_mem_stream_load_from_file(filename)?
     let res = load_png_image_from_mem_with_xref(
         mut doc.xref,
         doc.doc_id,
-        ms.view_of(),
+        core_mem_stream_view_of(ms),
         true,
         doc.compression_mode,
     )?
-    let fname_obj = PdfObj.string_from_str(filename)?
-    res.image.dict.add_hidden("_FILE_NAME", move fname_obj)?
+    let fname_obj = core_pdf_obj_string_from_str(filename)?
+    core_pdf_dict_add_hidden(mut res.image.dict, "_FILE_NAME", move fname_obj)?
     if res.smask is .Some(sm) {
         doc.images.push(move sm)
     }
@@ -611,32 +571,29 @@ pub fn Document.load_png_image_from_file2(
 }
 
 /// Loads a JPEG image from a file path (`HPDF_LoadJpegImageFromFile`), returning its index in `doc.images`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.load_jpeg_image_from_file(
+priv fn Document.load_jpeg_image_from_file(
     mut doc: Document,
     filename: str
 ) -> u64 needs { std.sys.Fs } fails { Error } {
     ensure_doc(doc)?
-    let ms = MemStream.load_from_file(filename)?
-    let img_ref = doc.xref.reserve()?
-    let img = Image.load_jpeg_from_stream(img_ref, doc.doc_id, ms)?
+    let ms = core_mem_stream_load_from_file(filename)?
+    let img_ref = core_xref_reserve(mut doc.xref)?
+    let img = core_image_load_jpeg_from_stream(img_ref, doc.doc_id, ms)?
     doc.images.push(move img)
     doc.images.len() - 1
 }
 
 /// Loads a JPEG image from a memory buffer (`HPDF_LoadJpegImageFromMem`), returning its index in `doc.images`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.load_jpeg_image_from_mem(mut doc: Document, buffer: [u8]) -> u64 fails { Error } {
+priv fn Document.load_jpeg_image_from_mem(mut doc: Document, buffer: [u8]) -> u64 fails { Error } {
     ensure_doc(doc)?
-    let img_ref = doc.xref.reserve()?
-    let img = Image.load_jpeg_from_mem(img_ref, doc.doc_id, buffer)?
+    let img_ref = core_xref_reserve(mut doc.xref)?
+    let img = core_image_load_jpeg_from_mem(img_ref, doc.doc_id, buffer)?
     doc.images.push(move img)
     doc.images.len() - 1
 }
 
 /// Loads an 8-bpc raw pixel image from a file (`HPDF_LoadRawImageFromFile`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.load_raw_image_from_file(
+priv fn Document.load_raw_image_from_file(
     mut doc: Document,
     filename: str,
     width: u32,
@@ -644,9 +601,9 @@ pub fn Document.load_raw_image_from_file(
     color_space: ColorSpace
 ) -> u64 needs { std.sys.Fs } fails { Error } {
     ensure_doc(doc)?
-    let ms = MemStream.load_from_file(filename)?
-    let img_ref = doc.xref.reserve()?
-    let img = Image.load_raw_from_stream(img_ref, doc.doc_id, ms, width, height, color_space)?
+    let ms = core_mem_stream_load_from_file(filename)?
+    let img_ref = core_xref_reserve(mut doc.xref)?
+    let img = core_image_load_raw_from_stream(img_ref, doc.doc_id, ms, width, height, color_space)?
     if (doc.compression_mode & COMP_IMAGE) != 0 {
         img.dict.filter = STREAM_FILTER_FLATE_DECODE
     }
@@ -655,8 +612,7 @@ pub fn Document.load_raw_image_from_file(
 }
 
 /// Loads a 1-bit CCITT Group 4 image from memory (`HPDF_Image_LoadRaw1BitImageFromMem`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.load_raw1bit_image_from_mem(
+priv fn Document.load_raw1bit_image_from_mem(
     mut doc: Document,
     buf: [u8],
     width: u32,
@@ -666,8 +622,8 @@ pub fn Document.load_raw1bit_image_from_mem(
     top_is_first: bool
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
-    let img_ref = doc.xref.reserve()?
-    let img = Image.load_1bit_from_mem(
+    let img_ref = core_xref_reserve(mut doc.xref)?
+    let img = core_image_load_1bit_from_mem(
         img_ref,
         doc.doc_id,
         buf,
@@ -685,8 +641,7 @@ pub fn Document.load_raw1bit_image_from_mem(
 /// Loads a raw 1/2/4/8-bpc image from memory (`HPDF_LoadRawImageFromMem`).
 /// When `color_space == .DeviceGray && bits_per_component == 1`, delegates to CCITT 1-bit encoding
 /// matching libharu.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.load_raw_image_from_mem(
+priv fn Document.load_raw_image_from_mem(
     mut doc: Document,
     buf: [u8],
     width: u32,
@@ -705,8 +660,8 @@ pub fn Document.load_raw_image_from_mem(
             true,
         )?
     }
-    let img_ref = doc.xref.reserve()?
-    let img = Image.load_raw_from_mem(
+    let img_ref = core_xref_reserve(mut doc.xref)?
+    let img = core_image_load_raw_from_mem(
         img_ref,
         doc.doc_id,
         buf,
@@ -723,8 +678,7 @@ pub fn Document.load_raw_image_from_mem(
 }
 
 /// Attaches `doc.images[smask_idx]` as `/SMask` on `doc.images[image_idx]` (`HPDF_Image_AddSMask`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.image_add_smask(
+priv fn Document.image_add_smask(
     mut doc: Document,
     image_idx: u64,
     smask_idx: u64
@@ -733,28 +687,27 @@ pub fn Document.image_add_smask(
     if image_idx >= doc.images.len() || smask_idx >= doc.images.len() {
         fail .InvalidImage
     }
-    if !doc.images[smask_idx].validate() {
+    if !core_image_validate(doc.images[smask_idx]) {
         fail .InvalidImage
     }
-    if doc.images[smask_idx].get_color_space() != .Some(COL_GRAY) {
+    if core_image_get_color_space(doc.images[smask_idx]) != .Some(COL_GRAY) {
         fail .InvalidColorSpace
     }
     let smask_ref = doc.images[smask_idx].self_ref
-    if !doc.images[image_idx].validate() {
+    if !core_image_validate(doc.images[image_idx]) {
         fail .InvalidImage
     }
-    if doc.images[image_idx].dict.get_view("SMask") is .Some(sm) {
+    if core_pdf_dict_get_view(doc.images[image_idx].dict, "SMask") is .Some(sm) {
         if sm is .Boolean(_) {
             fail .InvalidOperation
         }
     }
-    doc.images[image_idx].dict.add_ref("SMask", smask_ref.id, smask_ref.gen)?
+    core_pdf_dict_add_ref(mut doc.images[image_idx].dict, "SMask", smask_ref.id, smask_ref.gen)?
 }
 
 /// Marks `doc.images[mask_idx]` as `/ImageMask true` and attaches it as `/Mask` on
 /// `doc.images[image_idx]` (`HPDF_Image_SetMaskImage`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.image_set_mask_image(
+priv fn Document.image_set_mask_image(
     mut doc: Document,
     image_idx: u64,
     mask_idx: u64
@@ -763,29 +716,28 @@ pub fn Document.image_set_mask_image(
     if image_idx >= doc.images.len() || mask_idx >= doc.images.len() {
         fail .InvalidImage
     }
-    if !doc.images[image_idx].validate() {
+    if !core_image_validate(doc.images[image_idx]) {
         fail .InvalidImage
     }
-    doc.images[mask_idx].set_mask(true)?
+    core_image_set_mask(mut doc.images[mask_idx], true)?
     let mask_ref = doc.images[mask_idx].self_ref
-    doc.images[image_idx].dict.add_ref("Mask", mask_ref.id, mask_ref.gen)?
+    core_pdf_dict_add_ref(mut doc.images[image_idx].dict, "Mask", mask_ref.id, mask_ref.gen)?
 }
 
 /// Creates a Form `XObject` displaying `image` inside `rect` (`HPDF_Page_CreateXObjectFromImage`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.create_xobject_from_image(
+priv fn Document.create_xobject_from_image(
     mut doc: Document,
     rect: Rect,
     image: Image,
     zoom: bool
 ) -> XObject fails { Error } {
     ensure_doc(doc)?
-    if !image.validate() || (image.doc_id != 0 && image.doc_id != doc.doc_id) {
+    if !core_image_validate(image) || (image.doc_id != 0 && image.doc_id != doc.doc_id) {
         fail .InvalidImage
     }
-    let xref_ref = doc.xref.reserve()?
+    let xref_ref = core_xref_reserve(mut doc.xref)?
     let xobj = create_xobject_from_image(xref_ref, rect, image, zoom)?
-    doc.xref.set_obj(xref_ref, .Dict(move xobj))?
+    core_xref_set_obj(mut doc.xref, xref_ref, .Dict(move xobj))?
     XObject {
         self_ref: xref_ref,
         doc_id: doc.doc_id,
@@ -796,8 +748,7 @@ pub fn Document.create_xobject_from_image(
 
 /// Creates a Form `XObject` displaying `doc.images[image_idx]` inside `rect`
 /// (`HPDF_Page_CreateXObjectFromImage`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_xobject_from_image(
+priv fn Document.page_create_xobject_from_image(
     mut doc: Document,
     page_idx: u64,
     rect: Rect,
@@ -805,15 +756,15 @@ pub fn Document.page_create_xobject_from_image(
     zoom: bool
 ) -> XObject fails { Error } {
     ensure_doc(doc)?
-    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+    if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
         fail .InvalidPage
     }
-    if image_idx >= doc.images.len() || !doc.images[image_idx].validate() {
+    if image_idx >= doc.images.len() || !core_image_validate(doc.images[image_idx]) {
         fail .InvalidImage
     }
-    let xref_ref = doc.xref.reserve()?
+    let xref_ref = core_xref_reserve(mut doc.xref)?
     let xobj = create_xobject_from_image(xref_ref, rect, doc.images[image_idx], zoom)?
-    doc.xref.set_obj(xref_ref, .Dict(move xobj))?
+    core_xref_set_obj(mut doc.xref, xref_ref, .Dict(move xobj))?
     XObject {
         self_ref: xref_ref,
         doc_id: doc.doc_id,
@@ -823,8 +774,7 @@ pub fn Document.page_create_xobject_from_image(
 }
 
 /// Executes a validated `XObject` on `doc.pages_tree.pages[page_idx]` (`HPDF_Page_ExecuteXObject`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_execute_xobject(
+priv fn Document.page_execute_xobject(
     mut doc: Document,
     page_idx: u64,
     xobj: XObject
@@ -833,18 +783,17 @@ pub fn Document.page_execute_xobject(
     if page_idx >= doc.pages_tree.pages.len() {
         fail .InvalidPage
     }
-    if !xobj.validate() {
+    if !core_x_object_validate(xobj) {
         fail .InvalidObject
     }
     if xobj.doc_id != 0 && xobj.doc_id != doc.doc_id {
         fail .PageInvalidXobject
     }
-    doc.pages_tree.pages[page_idx].execute_xobject(xobj)?
+    core_page_execute_xobject(mut doc.pages_tree.pages[page_idx], xobj)?
 }
 
 /// Executes `doc.images[image_idx]` on `doc.pages_tree.pages[page_idx]` via `Do`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_execute_image(
+priv fn Document.page_execute_image(
     mut doc: Document,
     page_idx: u64,
     image_idx: u64
@@ -856,13 +805,12 @@ pub fn Document.page_execute_image(
     if image_idx >= doc.images.len() {
         fail .InvalidObject
     }
-    let xobj = doc.images[image_idx].as_xobject()
-    doc.pages_tree.pages[page_idx].execute_xobject(xobj)?
+    let xobj = core_image_as_xobject(doc.images[image_idx])
+    core_page_execute_xobject(mut doc.pages_tree.pages[page_idx], xobj)?
 }
 
 /// Draws `doc.images[image_idx]` on `doc.pages_tree.pages[page_idx]` (`HPDF_Page_DrawImage`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_draw_image(
+priv fn Document.page_draw_image(
     mut doc: Document,
     page_idx: u64,
     image_idx: u64,
@@ -875,21 +823,20 @@ pub fn Document.page_draw_image(
     if page_idx >= doc.pages_tree.pages.len() {
         fail .InvalidPage
     }
-    if image_idx >= doc.images.len() || !doc.images[image_idx].validate() {
+    if image_idx >= doc.images.len() || !core_image_validate(doc.images[image_idx]) {
         fail .InvalidImage
     }
-    let xobj = doc.images[image_idx].as_xobject()
-    doc.pages_tree.pages[page_idx].gsave()?
-    doc.pages_tree.pages[page_idx].concat(width, 0.0, 0.0, height, x, y)?
-    doc.pages_tree.pages[page_idx].execute_xobject(xobj)?
-    doc.pages_tree.pages[page_idx].grestore()?
+    let xobj = core_image_as_xobject(doc.images[image_idx])
+    core_page_gsave(mut doc.pages_tree.pages[page_idx])?
+    core_page_concat(mut doc.pages_tree.pages[page_idx], width, 0.0, 0.0, height, x, y)?
+    core_page_execute_xobject(mut doc.pages_tree.pages[page_idx], xobj)?
+    core_page_grestore(mut doc.pages_tree.pages[page_idx])?
 }
 
 // --- Fonts & Encoders ---
 
 /// Searches loaded/registered `FontDef` definitions in `doc` by `base_font` name (`HPDF_Doc_FindFontDef`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.find_font_def_idx(doc: Document, font_name: str) -> Option<u64> {
+priv fn Document.find_font_def_idx(doc: Document, font_name: str) -> Option<u64> {
     for i in 0..doc.fontdefs.len() {
         if doc.fontdefs[i].base_font == font_name {
             return .Some(i)
@@ -899,10 +846,9 @@ pub fn Document.find_font_def_idx(doc: Document, font_name: str) -> Option<u64> 
 }
 
 /// Registers an initialized `FontDef` into `doc` (`HPDF_Doc_RegisterFontDef`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.register_font_def(mut doc: Document, move fontdef: FontDef) -> u64 fails { Error } {
+priv fn Document.register_font_def(mut doc: Document, move fontdef: FontDef) -> u64 fails { Error } {
     ensure_doc(doc)?
-    if !fontdef.validate() {
+    if !core_font_def_validate(fontdef) {
         fail .InvalidObject
     }
     if doc.find_font_def_idx(fontdef.base_font).is_some() {
@@ -914,36 +860,33 @@ pub fn Document.register_font_def(mut doc: Document, move fontdef: FontDef) -> u
 
 /// Looks up or creates a Base14 `FontDef` index in `doc` (`HPDF_GetFontDef`), lazily
 /// initializing `.Uninitialized` CID font definitions.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_font_def_idx(mut doc: Document, font_name: str) -> u64 fails { Error } {
+priv fn Document.get_font_def_idx(mut doc: Document, font_name: str) -> u64 fails { Error } {
     ensure_doc(doc)?
     if doc.find_font_def_idx(font_name) is .Some(idx) {
         if doc.fontdefs[idx].def_type == .Uninitialized {
-            doc.fontdefs[idx].ensure_initialized()?
+            core_font_def_ensure_initialized(mut doc.fontdefs[idx])?
         }
         return idx
     }
-    let def = FontDef.new_base14(font_name)?
+    let def = core_font_def_new_base14(font_name)?
     doc.fontdefs.push(move def)
     doc.fontdefs.len() - 1
 }
 
 /// Returns a copy of the `FontDef` named `font_name` (`HPDF_GetFontDef`), keeping
 /// embedded font streams and parsed TTF tables available to the caller.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_font_def(mut doc: Document, font_name: str) -> FontDef fails { Error } {
+priv fn Document.get_font_def(mut doc: Document, font_name: str) -> FontDef fails { Error } {
     let idx = doc.get_font_def_idx(font_name)?
     doc.fontdefs[idx].clone()
 }
 
 /// Searches registered `Encoder` entries in `doc`, lazily initializing uninitialized ones
 /// (`HPDF_Doc_FindEncoder`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.find_encoder_idx(mut doc: Document, encoding_name: str) -> Option<u64> fails { Error } {
+priv fn Document.find_encoder_idx(mut doc: Document, encoding_name: str) -> Option<u64> fails { Error } {
     for i in 0..doc.encoders.len() {
         if doc.encoders[i].name == encoding_name {
             if doc.encoders[i].encoder_type == .Uninitialized {
-                doc.encoders[i].ensure_initialized()?
+                core_encoder_ensure_initialized(mut doc.encoders[i])?
             }
             return .Some(i)
         }
@@ -952,10 +895,9 @@ pub fn Document.find_encoder_idx(mut doc: Document, encoding_name: str) -> Optio
 }
 
 /// Registers an `Encoder` into `doc` (`HPDF_Doc_RegisterEncoder`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.register_encoder(mut doc: Document, move encoder: Encoder) -> u64 fails { Error } {
+priv fn Document.register_encoder(mut doc: Document, move encoder: Encoder) -> u64 fails { Error } {
     ensure_doc(doc)?
-    if !encoder.validate() {
+    if !core_encoder_validate(encoder) {
         fail .InvalidObject
     }
     if doc.find_encoder_idx(encoder.name)?.is_some() {
@@ -966,27 +908,24 @@ pub fn Document.register_encoder(mut doc: Document, move encoder: Encoder) -> u6
 }
 
 /// Looks up or creates a standard single-byte `Encoder` index in `doc` (`HPDF_GetEncoder`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_encoder_idx(mut doc: Document, encoding_name: str) -> u64 fails { Error } {
+priv fn Document.get_encoder_idx(mut doc: Document, encoding_name: str) -> u64 fails { Error } {
     ensure_doc(doc)?
     if doc.find_encoder_idx(encoding_name)? is .Some(idx) {
         return idx
     }
-    let enc = Encoder.new_basic(encoding_name)?
+    let enc = core_encoder_new_basic(encoding_name)?
     doc.encoders.push(move enc)
     doc.encoders.len() - 1
 }
 
 /// Obtains a registered/standard `Encoder` by name (`HPDF_GetEncoder`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_encoder(mut doc: Document, encoding_name: str) -> Encoder fails { Error } {
+priv fn Document.get_encoder(mut doc: Document, encoding_name: str) -> Encoder fails { Error } {
     let idx = doc.get_encoder_idx(encoding_name)?
     doc.encoders[idx].clone()
 }
 
 /// Returns the document's active metadata `Encoder`, if any (`HPDF_GetCurrentEncoder`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_current_encoder(doc: Document) -> Option<Encoder> {
+priv fn Document.get_current_encoder(doc: Document) -> Option<Encoder> {
     if !doc.has_doc() {
         return .None
     }
@@ -999,19 +938,17 @@ pub fn Document.get_current_encoder(doc: Document) -> Option<Encoder> {
 }
 
 /// Sets the active document encoder used when writing `/Info` strings (`HPDF_SetCurrentEncoder`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_current_encoder(mut doc: Document, encoding_name: str) fails { Error } {
+priv fn Document.set_current_encoder(mut doc: Document, encoding_name: str) fails { Error } {
     ensure_doc(doc)?
     let idx = doc.get_encoder_idx(encoding_name)?
     doc.cur_encoder_idx = .Some(idx)
 }
 
 /// Registers UTF-8 encoding support in `doc` (`HPDF_UseUTFEncodings`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.use_utf_encodings(mut doc: Document) fails { Error } {
+priv fn Document.use_utf_encodings(mut doc: Document) fails { Error } {
     ensure_doc(doc)?
     let enc = new_utf8_encoder()
-    if !enc.validate() {
+    if !core_encoder_validate(enc) {
         fail .InvalidObject
     }
     if doc.find_encoder_idx(enc.name)?.is_some() {
@@ -1031,8 +968,7 @@ priv fn find_font_idx(doc: Document, font_name: str, encoding_name: str) -> Opti
 
 /// Obtains (or instantiates and caches) a `Font` handle for `font_name` and optional
 /// `encoding_name` (`HPDF_GetFont`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_font(
+priv fn Document.get_font(
     mut doc: Document,
     font_name: str,
     encoding_name: Option<str>
@@ -1069,7 +1005,7 @@ pub fn Document.get_font(
     }
 
     if find_font_idx(doc, font_name, resolved_enc) is .Some(existing) {
-        return doc.fonts[existing].clone_lightweight()
+        return core_font_clone_lightweight(doc.fonts[existing])
     }
 
     if !have_fdi {
@@ -1079,24 +1015,24 @@ pub fn Document.get_font(
         enci = doc.get_encoder_idx(resolved_enc)?
     }
 
-    let fd_light = doc.fontdefs[fdi].clone_lightweight()
+    let fd_light = core_font_def_clone_lightweight(doc.fontdefs[fdi])
     let enc = doc.encoders[enci].clone()
-    let fref = doc.xref.reserve()?
+    let fref = core_xref_reserve(mut doc.xref)?
 
     let font = match doc.fontdefs[fdi].def_type {
-        .Type1 => Font.new_type1(fref, move fd_light, move enc)?,
+        .Type1 => core_font_new_type1(fref, move fd_light, move enc)?,
         .TrueType => {
             if enc.encoder_type == .DoubleByte {
-                let dref = doc.xref.reserve()?
-                let cmap_ref = doc.xref.reserve()?
-                Font.new_type0(fref, dref, .Some(cmap_ref), .None, move fd_light, move enc)?
+                let dref = core_xref_reserve(mut doc.xref)?
+                let cmap_ref = core_xref_reserve(mut doc.xref)?
+                core_font_new_type0(fref, dref, .Some(cmap_ref), .None, move fd_light, move enc)?
             } else {
-                Font.new_tt(fref, move fd_light, move enc)?
+                core_font_new_tt(fref, move fd_light, move enc)?
             }
         }
         .Cid => {
-            let dref = doc.xref.reserve()?
-            Font.new_type0(fref, dref, .None, .None, move fd_light, move enc)?
+            let dref = core_xref_reserve(mut doc.xref)?
+            core_font_new_type0(fref, dref, .None, .None, move fd_light, move enc)?
         }
         .Uninitialized => fail .UnsupportedFontType,
     }
@@ -1107,7 +1043,7 @@ pub fn Document.get_font(
 
     doc.fonts.push(move font)
     doc.font_def_indices.push(fdi)
-    doc.fonts[doc.fonts.len() - 1].clone_lightweight()
+    core_font_clone_lightweight(doc.fonts[doc.fonts.len() - 1])
 }
 
 priv fn next_ttfont_tag(mut doc: Document) -> str {
@@ -1135,19 +1071,18 @@ priv fn next_ttfont_tag(mut doc: Document) -> str {
 
 /// Loads a Type1 font from `.afm` (and optional `.pfb`) files and registers it in `doc`
 /// (`HPDF_LoadType1FontFromFile`). Returns its PostScript `base_font` name.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.load_type1_font_from_file(
+priv fn Document.load_type1_font_from_file(
     mut doc: Document,
     afm_file_name: str,
     data_file_name: Option<str>
 ) -> str needs { std.sys.Fs } fails { Error } {
     ensure_doc(doc)?
-    let afm = MemStream.load_from_file(afm_file_name)?
+    let afm = core_mem_stream_load_from_file(afm_file_name)?
     let pfb_opt: Option<MemStream> = match data_file_name {
-        .Some(p) => .Some(MemStream.load_from_file(p)?),
+        .Some(p) => .Some(core_mem_stream_load_from_file(p)?),
         .None => .None,
     }
-    let def = FontDef.load_type1(mut afm, pfb_opt)?
+    let def = core_font_def_load_type1(mut afm, pfb_opt)?
     if doc.find_font_def_idx(def.base_font).is_some() {
         fail .FontExists
     }
@@ -1157,14 +1092,13 @@ pub fn Document.load_type1_font_from_file(
 }
 
 /// Loads an independent `FontDef` from a TrueType file without registering it (`HPDF_GetTTFontDefFromFile`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_ttfont_def_from_file(
+priv fn Document.get_ttfont_def_from_file(
     _doc: Document,
     file_name: str,
     embedding: bool
 ) -> FontDef needs { std.sys.Fs } fails { Error } {
-    let stream = MemStream.load_from_file(file_name)?
-    FontDef.load_tt(move stream, embedding)?
+    let stream = core_mem_stream_load_from_file(file_name)?
+    core_font_def_load_tt(move stream, embedding)?
 }
 
 priv fn register_loaded_ttfont(
@@ -1180,114 +1114,102 @@ priv fn register_loaded_ttfont(
     doc.fontdefs.push(move def)
     if embedding {
         let tag = next_ttfont_tag(mut doc)
-        doc.fontdefs[idx].tt_set_tag_name(tag)
+        core_font_def_tt_set_tag_name(mut doc.fontdefs[idx], tag)
     }
     name
 }
 
 /// Loads a `.ttf` font from disk into `doc`, optionally subsetting/embedding (`HPDF_LoadTTFontFromFile`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.load_ttfont_from_file(
+priv fn Document.load_ttfont_from_file(
     mut doc: Document,
     file_name: str,
     embedding: bool
 ) -> str needs { std.sys.Fs } fails { Error } {
     ensure_doc(doc)?
-    let stream = MemStream.load_from_file(file_name)?
-    let def = FontDef.load_tt(move stream, embedding)?
+    let stream = core_mem_stream_load_from_file(file_name)?
+    let def = core_font_def_load_tt(move stream, embedding)?
     register_loaded_ttfont(mut doc, move def, embedding)
 }
 
 /// Loads a font from a `.ttc` TrueType collection at `index` (`HPDF_LoadTTFontFromFile2`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.load_ttfont_from_file2(
+priv fn Document.load_ttfont_from_file2(
     mut doc: Document,
     file_name: str,
     index: u32,
     embedding: bool
 ) -> str needs { std.sys.Fs } fails { Error } {
     ensure_doc(doc)?
-    let stream = MemStream.load_from_file(file_name)?
-    let def = FontDef.load_tt2(move stream, index, embedding)?
+    let stream = core_mem_stream_load_from_file(file_name)?
+    let def = core_font_def_load_tt2(move stream, index, embedding)?
     register_loaded_ttfont(mut doc, move def, embedding)
 }
 
 /// Loads a TrueType font from an in-memory buffer into `doc` (`HPDF_LoadTTFontFromMemory`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.load_ttfont_from_memory(
+priv fn Document.load_ttfont_from_memory(
     mut doc: Document,
     buffer: [u8],
     embedding: bool
 ) -> str fails { Error } {
     ensure_doc(doc)?
-    let stream = MemStream.from_bytes(buffer)
-    let def = FontDef.load_tt(move stream, embedding)?
+    let stream = core_mem_stream_from_bytes(buffer)
+    let def = core_font_def_load_tt(move stream, embedding)?
     register_loaded_ttfont(mut doc, move def, embedding)
 }
 
 // --- Catalog wrappers ---
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_page_layout(doc: Document) -> PageLayout {
+priv fn Document.get_page_layout(doc: Document) -> PageLayout {
     if !doc.has_doc() {
         return .Single
     }
-    doc.catalog.get_page_layout() ?? .Single
+    core_catalog_get_page_layout(doc.catalog) ?? .Single
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_page_layout(mut doc: Document, layout: PageLayout) fails { Error } {
+priv fn Document.set_page_layout(mut doc: Document, layout: PageLayout) fails { Error } {
     ensure_doc(doc)?
     if layout is .TwoPageLeft | .TwoPageRight {
         bump_pdf_version(mut doc, .V15)
     }
-    doc.catalog.set_page_layout(layout)?
+    core_catalog_set_page_layout(mut doc.catalog, layout)?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_page_mode(doc: Document) -> PageMode {
+priv fn Document.get_page_mode(doc: Document) -> PageMode {
     if !doc.has_doc() {
         return .UseNone
     }
-    doc.catalog.get_page_mode()
+    core_catalog_get_page_mode(doc.catalog)
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_page_mode(mut doc: Document, mode: PageMode) fails { Error } {
+priv fn Document.set_page_mode(mut doc: Document, mode: PageMode) fails { Error } {
     ensure_doc(doc)?
-    doc.catalog.set_page_mode(mode)?
+    core_catalog_set_page_mode(mut doc.catalog, mode)?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_viewer_preference(doc: Document) -> u32 {
+priv fn Document.get_viewer_preference(doc: Document) -> u32 {
     if !doc.has_doc() {
         return 0
     }
-    doc.catalog.get_viewer_preference()
+    core_catalog_get_viewer_preference(doc.catalog)
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_viewer_preference(mut doc: Document, value: u32) fails { Error } {
+priv fn Document.set_viewer_preference(mut doc: Document, value: u32) fails { Error } {
     ensure_doc(doc)?
-    doc.catalog.set_viewer_preference(value)?
+    core_catalog_set_viewer_preference(mut doc.catalog, value)?
     bump_pdf_version(mut doc, .V16)
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_open_action(mut doc: Document, open_action: Option<ObjRef>) fails { Error } {
+priv fn Document.set_open_action(mut doc: Document, open_action: Option<ObjRef>) fails { Error } {
     ensure_doc(doc)?
-    doc.catalog.set_open_action(open_action)?
+    core_catalog_set_open_action(mut doc.catalog, open_action)?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.add_page_label(mut doc: Document, page_num: u32, move page_label: PdfDict) fails { Error } {
+priv fn Document.add_page_label(mut doc: Document, page_num: u32, move page_label: PdfDict) fails { Error } {
     ensure_doc(doc)?
-    doc.catalog.add_page_label(page_num, move page_label)?
+    core_catalog_add_page_label(mut doc.catalog, page_num, move page_label)?
 }
 
 /// Builds a `/PageLabels` dictionary (`HPDF_PageLabel_New`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_label_new(
+priv fn Document.page_label_new(
     doc: Document,
     style: PageNumStyle,
     first_page: u32,
@@ -1298,8 +1220,7 @@ pub fn Document.page_label_new(
 }
 
 /// Creates and registers a styled `/PageLabels` entry (`HPDF_AddPageLabel`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.add_page_label_styled(
+priv fn Document.add_page_label_styled(
     mut doc: Document,
     page_num: u32,
     style: PageNumStyle,
@@ -1308,14 +1229,13 @@ pub fn Document.add_page_label_styled(
 ) fails { Error } {
     ensure_doc(doc)?
     let lbl = page_label_new(style, first_page, prefix, .None)?
-    doc.catalog.add_page_label(page_num, move lbl)?
+    core_catalog_add_page_label(mut doc.catalog, page_num, move lbl)?
 }
 
 // --- F5 Extras: Encryption, Destinations, Outlines, NameDict, Annotations, Shading, PDF/A, U3D ---
 
 /// Enables document encryption using the prepared `encrypt_dict` (`HPDF_Doc_SetEncryptOn`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_encrypt_on(mut doc: Document) fails { Error } {
+priv fn Document.set_encrypt_on(mut doc: Document) fails { Error } {
     ensure_doc(doc)?
     if doc.encrypt_on {
         return
@@ -1323,7 +1243,7 @@ pub fn Document.set_encrypt_on(mut doc: Document) fails { Error } {
     let taken = std.mem.replace(mut doc.encrypt_dict, .None)
     match move taken {
         .Some(ed) => {
-            doc.xref.trailer.add_ref("Encrypt", ed.self_ref.id, ed.self_ref.gen)?
+            core_pdf_dict_add_ref(mut doc.xref.trailer, "Encrypt", ed.self_ref.id, ed.self_ref.gen)?
             doc.encrypt_dict = .Some(move ed)
             doc.encrypt_on = true
         }
@@ -1332,17 +1252,16 @@ pub fn Document.set_encrypt_on(mut doc: Document) fails { Error } {
 }
 
 /// Disables document encryption and removes `/Encrypt` from the trailer (`HPDF_Doc_SetEncryptOff`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_encrypt_off(mut doc: Document) fails { Error } {
+priv fn Document.set_encrypt_off(mut doc: Document) fails { Error } {
     ensure_doc(doc)?
     if !doc.encrypt_on {
         return
     }
-    let _ = doc.xref.trailer.remove("Encrypt")
+    let _ = core_pdf_dict_remove(mut doc.xref.trailer, "Encrypt")
     let taken = std.mem.replace(mut doc.encrypt_dict, .None)
     match move taken {
         .Some(ed) => {
-            doc.xref.set_obj(ed.self_ref, .Null)?
+            core_xref_set_obj(mut doc.xref, ed.self_ref, .Null)?
             doc.encrypt_dict = .Some(move ed)
         }
         .None => {}
@@ -1351,16 +1270,15 @@ pub fn Document.set_encrypt_off(mut doc: Document) fails { Error } {
 }
 
 /// Configures owner and user passwords and enables encryption (`HPDF_SetPassword`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_password(
+priv fn Document.set_password(
     mut doc: Document,
     owner_passwd: str,
     user_passwd: str
 ) fails { Error } {
     ensure_doc(doc)?
     if doc.encrypt_dict.is_none() {
-        let ed_ref = doc.xref.reserve()?
-        doc.encrypt_dict = .Some(EncryptDict.new(ed_ref, doc.doc_id))
+        let ed_ref = core_xref_reserve(mut doc.xref)?
+        doc.encrypt_dict = .Some(core_encrypt_dict_new(ed_ref, doc.doc_id))
     }
     let taken = std.mem.replace(mut doc.encrypt_dict, .None)
     match move taken {
@@ -1368,7 +1286,7 @@ pub fn Document.set_password(
             errdefer {
                 doc.encrypt_dict = .Some(move ed)
             }
-            ed.set_password(owner_passwd, user_passwd)?
+            core_encrypt_dict_set_password(mut ed, owner_passwd, user_passwd)?
             doc.encrypt_dict = .Some(move ed)
         }
         .None => fail .DocEncryptDictNotFound,
@@ -1377,8 +1295,7 @@ pub fn Document.set_password(
 }
 
 /// Configures PDF permission flags (`ENABLE_*`, `HPDF_SetPermission`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_permission(mut doc: Document, permission: u32) fails { Error } {
+priv fn Document.set_permission(mut doc: Document, permission: u32) fails { Error } {
     ensure_doc(doc)?
     let taken = std.mem.replace(mut doc.encrypt_dict, .None)
     match move taken {
@@ -1392,8 +1309,7 @@ pub fn Document.set_permission(mut doc: Document, permission: u32) fails { Error
 
 /// Configures encryption mode (`.R2` or `.R3`) and key length in bytes (`5..=16`, or `0` for `16`,
 /// `HPDF_SetEncryptionMode`). Revision 3 bumps PDF version to at least `1.4`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_encryption_mode(
+priv fn Document.set_encryption_mode(
     mut doc: Document,
     mode: EncryptMode,
     key_len: u32
@@ -1427,22 +1343,21 @@ pub fn Document.set_encryption_mode(
 }
 
 /// Prepares encryption keys and trailer `/ID` (`HPDF_Doc_PrepareEncryption`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.prepare_encryption(mut doc: Document) fails { Error } {
-    let entry_count = doc.xref.len()
+priv fn Document.prepare_encryption(mut doc: Document) fails { Error } {
+    let entry_count = core_xref_len(doc.xref)
     let taken = std.mem.replace(mut doc.encrypt_dict, .None)
     match move taken {
         .Some(ed) => {
             errdefer {
                 doc.encrypt_dict = .Some(move ed)
             }
-            ed.prepare(doc.info, entry_count)?
-            ed.write_to_xref(mut doc.xref)?
-            doc.xref.trailer.add_ref("Encrypt", ed.self_ref.id, ed.self_ref.gen)?
-            let id_arr = PdfArray.new()
-            id_arr.add(PdfObj.binary(ed.attr.encrypt_id)?)?
-            id_arr.add(PdfObj.binary(ed.attr.encrypt_id)?)?
-            doc.xref.trailer.add("ID", .Array(move id_arr))?
+            core_encrypt_dict_prepare(mut ed, doc.info, entry_count)?
+            core_encrypt_dict_write_to_xref(ed, mut doc.xref)?
+            core_pdf_dict_add_ref(mut doc.xref.trailer, "Encrypt", ed.self_ref.id, ed.self_ref.gen)?
+            let id_arr = core_pdf_array_new()
+            core_pdf_array_add(mut id_arr, core_pdf_obj_binary(ed.attr.encrypt_id)?)?
+            core_pdf_array_add(mut id_arr, core_pdf_obj_binary(ed.attr.encrypt_id)?)?
+            core_pdf_dict_add(mut doc.xref.trailer, "ID", .Array(move id_arr))?
             doc.encrypt_dict = .Some(move ed)
         }
         .None => fail .DocEncryptDictNotFound,
@@ -1450,30 +1365,28 @@ pub fn Document.prepare_encryption(mut doc: Document) fails { Error } {
 }
 
 /// Creates a `Destination` targeting `doc.pages_tree.pages[page_idx]` (`HPDF_Page_CreateDestination`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_destination(mut doc: Document, page_idx: u64) -> u64 fails { Error } {
+priv fn Document.page_create_destination(mut doc: Document, page_idx: u64) -> u64 fails { Error } {
     ensure_doc(doc)?
-    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+    if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
         fail .InvalidPage
     }
-    let dst_ref = doc.xref.reserve()?
-    let dst = Destination.new(dst_ref, doc.pages_tree.pages[page_idx].self_ref, doc.doc_id)?
+    let dst_ref = core_xref_reserve(mut doc.xref)?
+    let dst = core_destination_new(dst_ref, doc.pages_tree.pages[page_idx].self_ref, doc.doc_id)?
     doc.destinations.push(move dst)
     doc.destinations.len() - 1
 }
 
 /// Sets or clears `/OpenAction` on the catalog using a `doc.destinations` index (`HPDF_SetOpenAction`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_open_action_dest(mut doc: Document, dst_idx: Option<u64>) fails { Error } {
+priv fn Document.set_open_action_dest(mut doc: Document, dst_idx: Option<u64>) fails { Error } {
     ensure_doc(doc)?
     match dst_idx {
-        .None => doc.catalog.set_open_action(.None)?,
+        .None => core_catalog_set_open_action(mut doc.catalog, .None)?,
         .Some(di) => {
-            if di >= doc.destinations.len() || !doc.destinations[di].validate()
+            if di >= doc.destinations.len() || !core_destination_validate(doc.destinations[di])
                 || doc.destinations[di].doc_id != doc.doc_id {
                 fail .InvalidDestination
             }
-            doc.catalog.set_open_action(.Some(doc.destinations[di].self_ref))?
+            core_catalog_set_open_action(mut doc.catalog, .Some(doc.destinations[di].self_ref))?
         }
     }
 }
@@ -1484,7 +1397,7 @@ priv fn ensure_outline_parent(
 ) -> u64 fails { Error } {
     match parent_idx {
         .Some(pi) => {
-            if pi >= doc.outlines.items.len() || !doc.outlines.items[pi].validate() {
+            if pi >= doc.outlines.items.len() || !core_outline_validate(doc.outlines.items[pi]) {
                 fail .InvalidOutline
             }
             pi
@@ -1493,9 +1406,9 @@ priv fn ensure_outline_parent(
             if doc.outlines.root_idx is .Some(ri) {
                 ri
             } else {
-                let root_ref = doc.xref.reserve()?
-                let ri = doc.outlines.ensure_root(root_ref, doc.doc_id)?
-                doc.catalog.set_outlines(root_ref)?
+                let root_ref = core_xref_reserve(mut doc.xref)?
+                let ri = core_outline_tree_ensure_root(mut doc.outlines, root_ref, doc.doc_id)?
+                core_catalog_set_outlines(mut doc.catalog, root_ref)?
                 ri
             }
         }
@@ -1503,8 +1416,7 @@ priv fn ensure_outline_parent(
 }
 
 /// Creates a bookmark outline node under `parent_idx` (or document root if `None`) (`HPDF_CreateOutline`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.create_outline(
+priv fn Document.create_outline(
     mut doc: Document,
     parent_idx: Option<u64>,
     title: str,
@@ -1512,18 +1424,17 @@ pub fn Document.create_outline(
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
     if encoder is .Some(enc) {
-        if !enc.validate() {
+        if !core_encoder_validate(enc) {
             fail .InvalidEncoder
         }
     }
     let parent = ensure_outline_parent(mut doc, parent_idx)?
-    let item_ref = doc.xref.reserve()?
-    doc.outlines.create_outline(item_ref, doc.doc_id, parent, title, encoder)?
+    let item_ref = core_xref_reserve(mut doc.xref)?
+    core_outline_tree_create_outline(mut doc.outlines, item_ref, doc.doc_id, parent, title, encoder)?
 }
 
 /// Byte-slice variant of `Document.create_outline` for non-UTF-8 single/double-byte encodings.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.create_outline_bytes(
+priv fn Document.create_outline_bytes(
     mut doc: Document,
     parent_idx: Option<u64>,
     title: [u8],
@@ -1531,41 +1442,39 @@ pub fn Document.create_outline_bytes(
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
     if encoder is .Some(enc) {
-        if !enc.validate() {
+        if !core_encoder_validate(enc) {
             fail .InvalidEncoder
         }
     }
     let parent = ensure_outline_parent(mut doc, parent_idx)?
-    let item_ref = doc.xref.reserve()?
-    doc.outlines.create_outline_bytes(item_ref, doc.doc_id, parent, title, encoder)?
+    let item_ref = core_xref_reserve(mut doc.xref)?
+    core_outline_tree_create_outline_bytes(mut doc.outlines, item_ref, doc.doc_id, parent, title, encoder)?
 }
 
 /// Sets `/Dest` on `doc.outlines.items[outline_idx]` (`HPDF_Outline_SetDestination`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.outline_set_destination(
+priv fn Document.outline_set_destination(
     mut doc: Document,
     outline_idx: u64,
     dst_idx: Option<u64>
 ) fails { Error } {
     ensure_doc(doc)?
-    if outline_idx >= doc.outlines.items.len() || !doc.outlines.items[outline_idx].validate() {
+    if outline_idx >= doc.outlines.items.len() || !core_outline_validate(doc.outlines.items[outline_idx]) {
         fail .InvalidOutline
     }
     match dst_idx {
-        .None => doc.outlines.items[outline_idx].set_destination(.None)?,
+        .None => core_outline_set_destination(mut doc.outlines.items[outline_idx], .None)?,
         .Some(di) => {
-            if di >= doc.destinations.len() || !doc.destinations[di].validate() {
+            if di >= doc.destinations.len() || !core_destination_validate(doc.destinations[di]) {
                 fail .InvalidDestination
             }
-            let d = doc.destinations[di].duplicate()
-            doc.outlines.items[outline_idx].set_destination(.Some(move d))?
+            let d = core_destination_duplicate(doc.destinations[di])
+            core_outline_set_destination(mut doc.outlines.items[outline_idx], .Some(move d))?
         }
     }
 }
 
 /// Sets `/Open` state on `doc.outlines.items[outline_idx]` (`HPDF_Outline_SetOpened`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.outline_set_opened(
+priv fn Document.outline_set_opened(
     mut doc: Document,
     outline_idx: u64,
     opened: bool
@@ -1574,22 +1483,22 @@ pub fn Document.outline_set_opened(
     if outline_idx >= doc.outlines.items.len() {
         fail .InvalidOutline
     }
-    doc.outlines.items[outline_idx].set_opened(opened)?
+    core_outline_set_opened(mut doc.outlines.items[outline_idx], opened)?
 }
 
 priv fn ensure_embedded_files_tree(mut doc: Document) fails { Error } {
     if doc.name_dict.is_none() {
-        let nd_ref = doc.xref.reserve()?
-        doc.name_dict = .Some(NameDict.new(nd_ref, doc.doc_id))
-        doc.catalog.set_names(nd_ref)?
+        let nd_ref = core_xref_reserve(mut doc.xref)?
+        doc.name_dict = .Some(core_name_dict_new(nd_ref, doc.doc_id))
+        core_catalog_set_names(mut doc.catalog, nd_ref)?
     }
     if doc.embedded_files_tree.is_none() {
-        let nt_ref = doc.xref.reserve()?
-        let nt = NameTree.new(nt_ref, doc.doc_id)?
+        let nt_ref = core_xref_reserve(mut doc.xref)?
+        let nt = core_name_tree_new(nt_ref, doc.doc_id)?
         let taken_nd = std.mem.replace(mut doc.name_dict, .None)
         match move taken_nd {
             .Some(nd) => {
-                nd.set_name_tree_ref(.EmbeddedFiles, nt_ref)?
+                core_name_dict_set_name_tree_ref(mut nd, .EmbeddedFiles, nt_ref)?
                 doc.name_dict = .Some(move nd)
             }
             .None => fail .NameCannotGetNames,
@@ -1610,43 +1519,41 @@ priv fn register_embedded_file(
             errdefer {
                 doc.embedded_files_tree = .Some(move nt)
             }
-            nt.add_str(key_name, .Ref(ef_ref))?
+            core_name_tree_add_str(mut nt, key_name, .Ref(ef_ref))?
             doc.embedded_files_tree = .Some(move nt)
         }
         .None => fail .NameCannotGetNames,
     }
-    doc.catalog.add_af_ref(ef_ref)?
+    core_catalog_add_af_ref(mut doc.catalog, ef_ref)?
     bump_pdf_version(mut doc, .V17)
     doc.embedded_files.push(move ef)
     doc.embedded_files.len() - 1
 }
 
 /// Attaches a file from disk to the document (`HPDF_AttachFile`), returning its index in `doc.embedded_files`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.attach_file(
+priv fn Document.attach_file(
     mut doc: Document,
     file_path: str
 ) -> u64 needs { std.sys.Fs } fails { Error } {
     ensure_doc(doc)?
     ensure_embedded_files_tree(mut doc)?
-    let ef_ref = doc.xref.reserve()?
-    let fs_ref = doc.xref.reserve()?
-    let ef = EmbeddedFile.new_from_file(ef_ref, fs_ref, doc.doc_id, file_path)?
+    let ef_ref = core_xref_reserve(mut doc.xref)?
+    let fs_ref = core_xref_reserve(mut doc.xref)?
+    let ef = core_embedded_file_new_from_file(ef_ref, fs_ref, doc.doc_id, file_path)?
     register_embedded_file(mut doc, file_path, move ef)?
 }
 
 /// Attaches an in-memory payload as an embedded file under `file_name`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.attach_file_from_mem(
+priv fn Document.attach_file_from_mem(
     mut doc: Document,
     file_name: str,
     data: [u8]
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
     ensure_embedded_files_tree(mut doc)?
-    let ef_ref = doc.xref.reserve()?
-    let fs_ref = doc.xref.reserve()?
-    let ef = EmbeddedFile.new_from_bytes(ef_ref, fs_ref, doc.doc_id, file_name, data)?
+    let ef_ref = core_xref_reserve(mut doc.xref)?
+    let fs_ref = core_xref_reserve(mut doc.xref)?
+    let ef = core_embedded_file_new_from_bytes(ef_ref, fs_ref, doc.doc_id, file_name, data)?
     register_embedded_file(mut doc, file_name, move ef)?
 }
 
@@ -1655,11 +1562,11 @@ priv fn validate_page_and_encoder(
     page_idx: u64,
     encoder: Option<Encoder>
 ) fails { Error } {
-    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+    if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
         fail .InvalidPage
     }
     if encoder is .Some(enc) {
-        if !enc.validate() {
+        if !core_encoder_validate(enc) {
             fail .InvalidEncoder
         }
     }
@@ -1671,16 +1578,15 @@ priv fn register_page_annot(
     move annot: Annotation
 ) -> u64 fails { Error } {
     let page_ref = doc.pages_tree.pages[page_idx].self_ref
-    annot.set_page_ref(page_ref)?
+    core_annotation_set_page_ref(mut annot, page_ref)?
     let aref = annot.self_ref
-    doc.pages_tree.pages[page_idx].add_annotation_ref(aref)
+    core_page_add_annotation_ref(mut doc.pages_tree.pages[page_idx], aref)
     doc.annotations.push(move annot)
     doc.annotations.len() - 1
 }
 
 /// Creates a Text (sticky note) annotation on `page_idx` (`HPDF_Page_CreateTextAnnot`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_text_annot(
+priv fn Document.page_create_text_annot(
     mut doc: Document,
     page_idx: u64,
     rect: Rect,
@@ -1689,14 +1595,13 @@ pub fn Document.page_create_text_annot(
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
     validate_page_and_encoder(doc, page_idx, encoder)?
-    let aref = doc.xref.reserve()?
-    let annot = Annotation.markup_new(aref, doc.doc_id, rect, text, encoder, .TextNotes)?
+    let aref = core_xref_reserve(mut doc.xref)?
+    let annot = core_annotation_markup_new(aref, doc.doc_id, rect, text, encoder, .TextNotes)?
     register_page_annot(mut doc, page_idx, move annot)?
 }
 
 /// Byte-slice variant of `Document.page_create_text_annot`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_text_annot_bytes(
+priv fn Document.page_create_text_annot_bytes(
     mut doc: Document,
     page_idx: u64,
     rect: Rect,
@@ -1705,14 +1610,13 @@ pub fn Document.page_create_text_annot_bytes(
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
     validate_page_and_encoder(doc, page_idx, encoder)?
-    let aref = doc.xref.reserve()?
-    let annot = Annotation.markup_new_bytes(aref, doc.doc_id, rect, text, encoder, .TextNotes)?
+    let aref = core_xref_reserve(mut doc.xref)?
+    let annot = core_annotation_markup_new_bytes(aref, doc.doc_id, rect, text, encoder, .TextNotes)?
     register_page_annot(mut doc, page_idx, move annot)?
 }
 
 /// Creates a FreeText annotation on `page_idx` (`HPDF_Page_CreateFreeTextAnnot`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_free_text_annot(
+priv fn Document.page_create_free_text_annot(
     mut doc: Document,
     page_idx: u64,
     rect: Rect,
@@ -1721,14 +1625,13 @@ pub fn Document.page_create_free_text_annot(
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
     validate_page_and_encoder(doc, page_idx, encoder)?
-    let aref = doc.xref.reserve()?
-    let annot = Annotation.markup_new(aref, doc.doc_id, rect, text, encoder, .FreeText)?
+    let aref = core_xref_reserve(mut doc.xref)?
+    let annot = core_annotation_markup_new(aref, doc.doc_id, rect, text, encoder, .FreeText)?
     register_page_annot(mut doc, page_idx, move annot)?
 }
 
 /// Creates a Line annotation on `page_idx` (`HPDF_Page_CreateLineAnnot`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_line_annot(
+priv fn Document.page_create_line_annot(
     mut doc: Document,
     page_idx: u64,
     text: str,
@@ -1736,32 +1639,30 @@ pub fn Document.page_create_line_annot(
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
     validate_page_and_encoder(doc, page_idx, encoder)?
-    let aref = doc.xref.reserve()?
-    let annot = Annotation.markup_new(
+    let aref = core_xref_reserve(mut doc.xref)?
+    let annot = core_annotation_markup_new(
         aref, doc.doc_id, Rect.new(0.0, 0.0, 0.0, 0.0), text, encoder, .Line
     )?
     register_page_annot(mut doc, page_idx, move annot)?
 }
 
 /// Creates a Widget annotation on `page_idx` (`HPDF_Page_CreateWidgetAnnot`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_widget_annot(
+priv fn Document.page_create_widget_annot(
     mut doc: Document,
     page_idx: u64,
     rect: Rect
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
-    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+    if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
         fail .InvalidPage
     }
-    let aref = doc.xref.reserve()?
-    let annot = Annotation.widget_new(aref, doc.doc_id, rect)?
+    let aref = core_xref_reserve(mut doc.xref)?
+    let annot = core_annotation_widget_new(aref, doc.doc_id, rect)?
     register_page_annot(mut doc, page_idx, move annot)?
 }
 
 /// Creates a white-only-while-printing Widget annotation (`HPDF_Page_CreateWidgetAnnot_WhiteOnlyWhilePrint`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_widget_annot_white_only_while_print(
+priv fn Document.page_create_widget_annot_white_only_while_print(
     mut doc: Document,
     page_idx: u64,
     rect: Rect
@@ -1770,70 +1671,67 @@ pub fn Document.page_create_widget_annot_white_only_while_print(
     let annot_idx = doc.page_create_widget_annot(page_idx, rect)?
     let fx_ref = doc.create_xobject_as_white_rect(rect.left, rect.bottom, rect.right, rect.top)?
 
-    let ap = PdfDict.new()
-    ap.add_ref("N", fx_ref.id, fx_ref.gen)?
-    doc.annotations[annot_idx].dict.add("AP", .Dict(move ap))?
+    let ap = core_pdf_dict_new()
+    core_pdf_dict_add_ref(mut ap, "N", fx_ref.id, fx_ref.gen)?
+    core_pdf_dict_add(mut doc.annotations[annot_idx].dict, "AP", .Dict(move ap))?
 
-    let bg = PdfArray.new()
-    bg.add_real(1.0)?
-    bg.add_real(1.0)?
-    bg.add_real(1.0)?
-    let mk = PdfDict.new()
-    mk.add("BG", .Array(move bg))?
-    doc.annotations[annot_idx].dict.add("MK", .Dict(move mk))?
+    let bg = core_pdf_array_new()
+    core_pdf_array_add_real(mut bg, 1.0)?
+    core_pdf_array_add_real(mut bg, 1.0)?
+    core_pdf_array_add_real(mut bg, 1.0)?
+    let mk = core_pdf_dict_new()
+    core_pdf_dict_add(mut mk, "BG", .Array(move bg))?
+    core_pdf_dict_add(mut doc.annotations[annot_idx].dict, "MK", .Dict(move mk))?
 
-    doc.annotations[annot_idx].dict.add_name("FT", "Btn")?
-    doc.annotations[annot_idx].dict.add_number("F", 36)?
-    doc.annotations[annot_idx].dict.add("T", PdfObj.string_from_str("Blind")?)?
+    core_pdf_dict_add_name(mut doc.annotations[annot_idx].dict, "FT", "Btn")?
+    core_pdf_dict_add_number(mut doc.annotations[annot_idx].dict, "F", 36)?
+    core_pdf_dict_add(mut doc.annotations[annot_idx].dict, "T", core_pdf_obj_string_from_str("Blind")?)?
     annot_idx
 }
 
 /// Creates a Link annotation targeting an optional destination (`HPDF_Page_CreateLinkAnnot`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_link_annot(
+priv fn Document.page_create_link_annot(
     mut doc: Document,
     page_idx: u64,
     rect: Rect,
     dst_idx: Option<u64>
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
-    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+    if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
         fail .InvalidPage
     }
     let dst_opt: Option<Destination> = match dst_idx {
         .None => .None,
         .Some(di) => {
-            if di >= doc.destinations.len() || !doc.destinations[di].validate() {
+            if di >= doc.destinations.len() || !core_destination_validate(doc.destinations[di]) {
                 fail .InvalidDestination
             }
-            .Some(doc.destinations[di].duplicate())
+            .Some(core_destination_duplicate(doc.destinations[di]))
         }
     }
-    let aref = doc.xref.reserve()?
-    let annot = Annotation.link_new(aref, doc.doc_id, rect, dst_opt)?
+    let aref = core_xref_reserve(mut doc.xref)?
+    let annot = core_annotation_link_new(aref, doc.doc_id, rect, dst_opt)?
     register_page_annot(mut doc, page_idx, move annot)?
 }
 
 /// Creates a URI Link annotation on `page_idx` (`HPDF_Page_CreateURILinkAnnot`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_uri_link_annot(
+priv fn Document.page_create_uri_link_annot(
     mut doc: Document,
     page_idx: u64,
     rect: Rect,
     uri: str
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
-    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+    if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
         fail .InvalidPage
     }
-    let aref = doc.xref.reserve()?
-    let annot = Annotation.uri_link_new(aref, doc.doc_id, rect, uri)?
+    let aref = core_xref_reserve(mut doc.xref)?
+    let annot = core_annotation_uri_link_new(aref, doc.doc_id, rect, uri)?
     register_page_annot(mut doc, page_idx, move annot)?
 }
 
 /// Creates a text markup annotation (`HPDF_Page_CreateTextMarkupAnnot`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_text_markup_annot(
+priv fn Document.page_create_text_markup_annot(
     mut doc: Document,
     page_idx: u64,
     rect: Rect,
@@ -1843,14 +1741,13 @@ pub fn Document.page_create_text_markup_annot(
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
     validate_page_and_encoder(doc, page_idx, encoder)?
-    let aref = doc.xref.reserve()?
-    let annot = Annotation.markup_new(aref, doc.doc_id, rect, text, encoder, subtype)?
+    let aref = core_xref_reserve(mut doc.xref)?
+    let annot = core_annotation_markup_new(aref, doc.doc_id, rect, text, encoder, subtype)?
     register_page_annot(mut doc, page_idx, move annot)?
 }
 
 /// Creates a Highlight annotation (`HPDF_Page_CreateHighlightAnnot`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_highlight_annot(
+priv fn Document.page_create_highlight_annot(
     mut doc: Document,
     page_idx: u64,
     rect: Rect,
@@ -1861,8 +1758,7 @@ pub fn Document.page_create_highlight_annot(
 }
 
 /// Creates an Underline annotation (`HPDF_Page_CreateUnderlineAnnot`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_underline_annot(
+priv fn Document.page_create_underline_annot(
     mut doc: Document,
     page_idx: u64,
     rect: Rect,
@@ -1873,8 +1769,7 @@ pub fn Document.page_create_underline_annot(
 }
 
 /// Creates a Squiggly annotation (`HPDF_Page_CreateSquigglyAnnot`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_squiggly_annot(
+priv fn Document.page_create_squiggly_annot(
     mut doc: Document,
     page_idx: u64,
     rect: Rect,
@@ -1885,8 +1780,7 @@ pub fn Document.page_create_squiggly_annot(
 }
 
 /// Creates a StrikeOut annotation (`HPDF_Page_CreateStrikeOutAnnot`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_strike_out_annot(
+priv fn Document.page_create_strike_out_annot(
     mut doc: Document,
     page_idx: u64,
     rect: Rect,
@@ -1897,29 +1791,27 @@ pub fn Document.page_create_strike_out_annot(
 }
 
 /// Creates a Popup annotation referencing `parent_annot_idx` (`HPDF_Page_CreatePopupAnnot`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_popup_annot(
+priv fn Document.page_create_popup_annot(
     mut doc: Document,
     page_idx: u64,
     rect: Rect,
     parent_annot_idx: u64
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
-    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+    if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
         fail .InvalidPage
     }
-    if parent_annot_idx >= doc.annotations.len() || !doc.annotations[parent_annot_idx].validate() {
+    if parent_annot_idx >= doc.annotations.len() || !core_annotation_validate(doc.annotations[parent_annot_idx]) {
         fail .InvalidAnnotation
     }
-    let aref = doc.xref.reserve()?
+    let aref = core_xref_reserve(mut doc.xref)?
     let parent_ref = doc.annotations[parent_annot_idx].self_ref
-    let annot = Annotation.popup_new(aref, doc.doc_id, rect, parent_ref)?
+    let annot = core_annotation_popup_new(aref, doc.doc_id, rect, parent_ref)?
     register_page_annot(mut doc, page_idx, move annot)?
 }
 
 /// Creates a Stamp annotation on `page_idx` (`HPDF_Page_CreateStampAnnot`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_stamp_annot(
+priv fn Document.page_create_stamp_annot(
     mut doc: Document,
     page_idx: u64,
     rect: Rect,
@@ -1929,14 +1821,13 @@ pub fn Document.page_create_stamp_annot(
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
     validate_page_and_encoder(doc, page_idx, encoder)?
-    let aref = doc.xref.reserve()?
-    let annot = Annotation.stamp_new(aref, doc.doc_id, rect, name, text, encoder)?
+    let aref = core_xref_reserve(mut doc.xref)?
+    let annot = core_annotation_stamp_new(aref, doc.doc_id, rect, name, text, encoder)?
     register_page_annot(mut doc, page_idx, move annot)?
 }
 
 /// Creates a Projection annotation on `page_idx` (`HPDF_Page_CreateProjectionAnnot`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_projection_annot(
+priv fn Document.page_create_projection_annot(
     mut doc: Document,
     page_idx: u64,
     rect: Rect,
@@ -1945,14 +1836,13 @@ pub fn Document.page_create_projection_annot(
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
     validate_page_and_encoder(doc, page_idx, encoder)?
-    let aref = doc.xref.reserve()?
-    let annot = Annotation.projection_new(aref, doc.doc_id, rect, text, encoder)?
+    let aref = core_xref_reserve(mut doc.xref)?
+    let annot = core_annotation_projection_new(aref, doc.doc_id, rect, text, encoder)?
     register_page_annot(mut doc, page_idx, move annot)?
 }
 
 /// Creates a Square annotation on `page_idx` (`HPDF_Page_CreateSquareAnnot`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_square_annot(
+priv fn Document.page_create_square_annot(
     mut doc: Document,
     page_idx: u64,
     rect: Rect,
@@ -1963,8 +1853,7 @@ pub fn Document.page_create_square_annot(
 }
 
 /// Creates a Circle annotation on `page_idx` (`HPDF_Page_CreateCircleAnnot`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_circle_annot(
+priv fn Document.page_create_circle_annot(
     mut doc: Document,
     page_idx: u64,
     rect: Rect,
@@ -1975,8 +1864,7 @@ pub fn Document.page_create_circle_annot(
 }
 
 /// Creates a 3D annotation on `page_idx` referencing `doc.u3ds[u3d_idx]` (`HPDF_Page_Create3DAnnot`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_3d_annot(
+priv fn Document.page_create_3d_annot(
     mut doc: Document,
     page_idx: u64,
     rect: Rect,
@@ -1985,42 +1873,40 @@ pub fn Document.page_create_3d_annot(
     ap_img_idx: Option<u64>
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
-    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+    if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
         fail .InvalidPage
     }
-    if u3d_idx >= doc.u3ds.len() || !doc.u3ds[u3d_idx].validate() {
+    if u3d_idx >= doc.u3ds.len() || !core_u3d_validate(doc.u3ds[u3d_idx]) {
         fail .InvalidU3dData
     }
     let ap_ref: Option<ObjRef> = match ap_img_idx {
         .None => .None,
         .Some(ii) => {
-            if ii >= doc.images.len() || !doc.images[ii].validate() {
+            if ii >= doc.images.len() || !core_image_validate(doc.images[ii]) {
                 fail .InvalidImage
             }
             .Some(doc.images[ii].self_ref)
         }
     }
-    let aref = doc.xref.reserve()?
-    let annot = Annotation.annot_3d_new(
+    let aref = core_xref_reserve(mut doc.xref)?
+    let annot = core_annotation_annot_3d_new(
         aref, doc.doc_id, rect, opts, doc.u3ds[u3d_idx].self_ref, ap_ref
     )?
     register_page_annot(mut doc, page_idx, move annot)?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.link_annot_set_javascript(
+priv fn Document.link_annot_set_javascript(
     mut doc: Document,
     annot_idx: u64,
     js_idx: u64
 ) fails { Error } {
     ensure_doc(doc)?
     if annot_idx >= doc.annotations.len() { fail .InvalidAnnotation }
-    if js_idx >= doc.javascripts.len() || !doc.javascripts[js_idx].validate() { fail .InvalidObject }
-    doc.annotations[annot_idx].link_set_javascript(doc.javascripts[js_idx].self_ref)?
+    if js_idx >= doc.javascripts.len() || !core_java_script_validate(doc.javascripts[js_idx]) { fail .InvalidObject }
+    core_annotation_link_set_javascript(mut doc.annotations[annot_idx], doc.javascripts[js_idx].self_ref)?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.markup_annot_set_popup(
+priv fn Document.markup_annot_set_popup(
     mut doc: Document,
     annot_idx: u64,
     popup_idx: u64
@@ -2029,13 +1915,12 @@ pub fn Document.markup_annot_set_popup(
     if annot_idx >= doc.annotations.len() || popup_idx >= doc.annotations.len() {
         fail .InvalidAnnotation
     }
-    if !doc.annotations[popup_idx].validate() { fail .InvalidAnnotation }
+    if !core_annotation_validate(doc.annotations[popup_idx]) { fail .InvalidAnnotation }
     let pref = doc.annotations[popup_idx].self_ref
-    doc.annotations[annot_idx].markup_set_popup(pref)?
+    core_annotation_markup_set_popup(mut doc.annotations[annot_idx], pref)?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.annot_set_3d_view(
+priv fn Document.annot_set_3d_view(
     mut doc: Document,
     annot_idx: u64,
     annot3d_idx: u64,
@@ -2045,29 +1930,27 @@ pub fn Document.annot_set_3d_view(
     if annot_idx >= doc.annotations.len() || annot3d_idx >= doc.annotations.len() {
         fail .InvalidAnnotation
     }
-    if view_idx >= doc.views_3d.len() || !doc.views_3d[view_idx].validate() {
+    if view_idx >= doc.views_3d.len() || !core_view_3d_validate(doc.views_3d[view_idx]) {
         fail .InvalidU3dData
     }
     let a3d_ref = doc.annotations[annot3d_idx].self_ref
     let v_ref = doc.views_3d[view_idx].self_ref ?? fail .InvalidU3dData
-    doc.annotations[annot_idx].set_3d_view(a3d_ref, v_ref)?
+    core_annotation_set_3d_view(mut doc.annotations[annot_idx], a3d_ref, v_ref)?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.projection_annot_set_ex_data(
+priv fn Document.projection_annot_set_ex_data(
     mut doc: Document,
     annot_idx: u64,
     exdata_idx: u64
 ) fails { Error } {
     ensure_doc(doc)?
     if annot_idx >= doc.annotations.len() { fail .InvalidAnnotation }
-    if exdata_idx >= doc.exdatas.len() || !doc.exdatas[exdata_idx].validate() { fail .InvalidObject }
-    doc.annotations[annot_idx].projection_set_ex_data(doc.exdatas[exdata_idx].self_ref)?
+    if exdata_idx >= doc.exdatas.len() || !core_ex_data_validate(doc.exdatas[exdata_idx]) { fail .InvalidObject }
+    core_annotation_projection_set_ex_data(mut doc.annotations[annot_idx], doc.exdatas[exdata_idx].self_ref)?
 }
 
 /// Creates a Type-4 Free-Form Triangle Mesh shading (`HPDF_Shading_New`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.shading_new(
+priv fn Document.shading_new(
     mut doc: Document,
     shading_type: ShadingType,
     color_space: ColorSpace,
@@ -2077,46 +1960,43 @@ pub fn Document.shading_new(
     y_max: f32
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
-    let sh_ref = doc.xref.reserve()?
-    let sh = Shading.new(sh_ref, doc.doc_id, shading_type, color_space, x_min, x_max, y_min, y_max)?
+    let sh_ref = core_xref_reserve(mut doc.xref)?
+    let sh = core_shading_new(sh_ref, doc.doc_id, shading_type, color_space, x_min, x_max, y_min, y_max)?
     doc.shadings.push(move sh)
     doc.shadings.len() - 1
 }
 
 /// Paints `doc.shadings[shading_idx]` on `doc.pages_tree.pages[page_idx]` (`HPDF_Page_SetShading`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_set_shading(
+priv fn Document.page_set_shading(
     mut doc: Document,
     page_idx: u64,
     shading_idx: u64
 ) fails { Error } {
     ensure_doc(doc)?
     if page_idx >= doc.pages_tree.pages.len() { fail .InvalidPage }
-    if shading_idx >= doc.shadings.len() || !doc.shadings[shading_idx].validate() {
+    if shading_idx >= doc.shadings.len() || !core_shading_validate(doc.shadings[shading_idx]) {
         fail .InvalidObject
     }
-    doc.pages_tree.pages[page_idx].set_shading(doc.shadings[shading_idx])?
+    core_page_set_shading(mut doc.pages_tree.pages[page_idx], doc.shadings[shading_idx])?
 }
 
 /// Creates an `ExData` dictionary for a 3D annotation (`HPDF_Page_Create3DAnnotExData`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_3d_annot_ex_data(
+priv fn Document.page_create_3d_annot_ex_data(
     mut doc: Document,
     page_idx: u64
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
-    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+    if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
         fail .InvalidPage
     }
-    let ex_ref = doc.xref.reserve()?
-    let ex = ExData.new(ex_ref, doc.doc_id)?
+    let ex_ref = core_xref_reserve(mut doc.xref)?
+    let ex = core_ex_data_new(ex_ref, doc.doc_id)?
     doc.exdatas.push(move ex)
     doc.exdatas.len() - 1
 }
 
 /// Binds a 3D measurement to an `ExData` dictionary (`HPDF_3DAnnotExData_Set3DMeasurement`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.exdata_set_3d_measurement(
+priv fn Document.exdata_set_3d_measurement(
     mut doc: Document,
     exdata_idx: u64,
     measure_idx: u64
@@ -2125,15 +2005,14 @@ pub fn Document.exdata_set_3d_measurement(
     if exdata_idx >= doc.exdatas.len() || measure_idx >= doc.measures_3d.len() {
         fail .InvalidObject
     }
-    if !doc.measures_3d[measure_idx].validate() { fail .InvalidObject }
-    doc.exdatas[exdata_idx].set_3d_measurement(doc.measures_3d[measure_idx].self_ref)?
+    if !core_measure_3d_validate(doc.measures_3d[measure_idx]) { fail .InvalidObject }
+    core_ex_data_set_3d_measurement(mut doc.exdatas[exdata_idx], doc.measures_3d[measure_idx].self_ref)?
 }
 
 // --- PDF/A & ICC wrappers ---
 
 /// Configures PDF/A conformance level (`HPDF_SetPDFAConformance`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_pdfa_conformance(mut doc: Document, pdfa_type: PdfAType) fails { Error } {
+priv fn Document.set_pdfa_conformance(mut doc: Document, pdfa_type: PdfAType) fails { Error } {
     if !doc.valid {
         fail .DocInvalidObject
     }
@@ -2141,8 +2020,7 @@ pub fn Document.set_pdfa_conformance(mut doc: Document, pdfa_type: PdfAType) fai
 }
 
 /// Appends a raw XMP extension XML block (`HPDF_AddPDFAXmpExtension`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.add_pdfa_xmp_extension(mut doc: Document, xmp_ext: str) fails { Error } {
+priv fn Document.add_pdfa_xmp_extension(mut doc: Document, xmp_ext: str) fails { Error } {
     if !doc.valid {
         fail .DocInvalidObject
     }
@@ -2152,76 +2030,70 @@ pub fn Document.add_pdfa_xmp_extension(mut doc: Document, xmp_ext: str) fails { 
 }
 
 /// Clears all XMP extensions (`HPDF_PDFA_ClearXmpExtensions`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.clear_pdfa_xmp_extensions(mut doc: Document) {
+priv fn Document.clear_pdfa_xmp_extensions(mut doc: Document) {
     doc.xmp_extensions.clear()
 }
 
 /// Loads an ICC profile from memory (`HPDF_ICC_LoadIccFromMem`), returning its index in `doc.icc_profiles`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.icc_load_from_mem(
+priv fn Document.icc_load_from_mem(
     mut doc: Document,
     icc_data: [u8],
     num_component: i32
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
-    let icc_ref = doc.xref.reserve()?
-    let icc = IccProfile.load_from_mem(icc_ref, doc.doc_id, icc_data, num_component)?
+    let icc_ref = core_xref_reserve(mut doc.xref)?
+    let icc = core_icc_profile_load_from_mem(icc_ref, doc.doc_id, icc_data, num_component)?
     doc.icc_profiles.push(move icc)
     doc.icc_profiles.len() - 1
 }
 
 /// Loads an ICC profile from disk (`HPDF_LoadIccProfileFromFile`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.load_icc_profile_from_file(
+priv fn Document.load_icc_profile_from_file(
     mut doc: Document,
     icc_file_name: str,
     num_component: i32
 ) -> u64 needs { std.sys.Fs } fails { Error } {
     ensure_doc(doc)?
-    let icc_ref = doc.xref.reserve()?
-    let icc = IccProfile.load_from_file(icc_ref, doc.doc_id, icc_file_name, num_component)?
+    let icc_ref = core_xref_reserve(mut doc.xref)?
+    let icc = core_icc_profile_load_from_file(icc_ref, doc.doc_id, icc_file_name, num_component)?
     doc.icc_profiles.push(move icc)
     doc.icc_profiles.len() - 1
 }
 
 /// Creates an `[/ICCBased icc_ref]` color space array (`HPDF_AddColorspaceFromProfile`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.add_colorspace_from_profile(
+priv fn Document.add_colorspace_from_profile(
     doc: Document,
     icc_idx: u64
 ) -> PdfArray fails { Error } {
     ensure_doc(doc)?
-    if icc_idx >= doc.icc_profiles.len() || !doc.icc_profiles[icc_idx].validate() {
+    if icc_idx >= doc.icc_profiles.len() || !core_icc_profile_validate(doc.icc_profiles[icc_idx]) {
         fail .InvalidObject
     }
     add_colorspace_from_profile(doc.icc_profiles[icc_idx].self_ref)?
 }
 
 /// Appends a PDF/A OutputIntent referencing `doc.icc_profiles[icc_idx]` (`HPDF_AppendOutputIntents`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.append_output_intents(
+priv fn Document.append_output_intents(
     mut doc: Document,
     icc_name: str,
     icc_idx: u64
 ) fails { Error } {
     ensure_doc(doc)?
-    if icc_idx >= doc.icc_profiles.len() || !doc.icc_profiles[icc_idx].validate() {
+    if icc_idx >= doc.icc_profiles.len() || !core_icc_profile_validate(doc.icc_profiles[icc_idx]) {
         fail .InvalidObject
     }
-    let intent_ref = doc.xref.reserve()?
+    let intent_ref = core_xref_reserve(mut doc.xref)?
     let intent_dict = build_pdfa_output_intent(icc_name, doc.icc_profiles[icc_idx].self_ref)?
     doc.output_intents.push(OutputIntentEntry {
         self_ref: intent_ref,
         doc_id: doc.doc_id,
         dict: move intent_dict,
     })
-    doc.catalog.append_output_intent_ref(intent_ref)?
+    core_catalog_append_output_intent_ref(mut doc.catalog, intent_ref)?
 }
 
 /// Creates a PDF/X OutputIntent entry (`HPDF_OutputIntent_New`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.output_intent_new(
+priv fn Document.output_intent_new(
     mut doc: Document,
     identifier: str,
     condition: str,
@@ -2233,13 +2105,13 @@ pub fn Document.output_intent_new(
     let prof_ref: Option<ObjRef> = match output_profile_idx {
         .None => .None,
         .Some(ii) => {
-            if ii >= doc.icc_profiles.len() || !doc.icc_profiles[ii].validate() {
+            if ii >= doc.icc_profiles.len() || !core_icc_profile_validate(doc.icc_profiles[ii]) {
                 fail .InvalidObject
             }
             .Some(doc.icc_profiles[ii].self_ref)
         }
     }
-    let intent_ref = doc.xref.reserve()?
+    let intent_ref = core_xref_reserve(mut doc.xref)?
     let intent_dict = build_output_intent(identifier, condition, registry, info_str, prof_ref)?
     doc.output_intents.push(OutputIntentEntry {
         self_ref: intent_ref,
@@ -2250,34 +2122,31 @@ pub fn Document.output_intent_new(
 }
 
 /// Appends an OutputIntent entry created by `output_intent_new` to the catalog (`HPDF_AddIntent`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.add_intent(mut doc: Document, intent_idx: u64) fails { Error } {
+priv fn Document.add_intent(mut doc: Document, intent_idx: u64) fails { Error } {
     ensure_doc(doc)?
     if intent_idx >= doc.output_intents.len() {
         fail .InvalidObject
     }
-    doc.catalog.append_output_intent_ref(doc.output_intents[intent_idx].self_ref)?
+    core_catalog_append_output_intent_ref(mut doc.catalog, doc.output_intents[intent_idx].self_ref)?
 }
 
 /// Generates trailer `/ID` if not already set (`HPDF_PDFA_GenerateID`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.pdfa_generate_id(mut doc: Document) fails { Error } {
+priv fn Document.pdfa_generate_id(mut doc: Document) fails { Error } {
     ensure_doc(doc)?
-    if doc.xref.trailer.get_view("ID").is_some() {
+    if core_pdf_dict_get_view(doc.xref.trailer, "ID").is_some() {
         return
     }
     let id_bytes = generate_pdfa_id(doc.doc_id, doc.info)
-    let id_arr = PdfArray.new()
-    id_arr.add(PdfObj.binary(id_bytes)?)?
-    id_arr.add(PdfObj.binary(id_bytes)?)?
-    doc.xref.trailer.add("ID", .Array(move id_arr))?
+    let id_arr = core_pdf_array_new()
+    core_pdf_array_add(mut id_arr, core_pdf_obj_binary(id_bytes)?)?
+    core_pdf_array_add(mut id_arr, core_pdf_obj_binary(id_bytes)?)?
+    core_pdf_dict_add(mut doc.xref.trailer, "ID", .Array(move id_arr))?
 }
 
 /// Attaches PDF/A structure, XMP `/Metadata` stream, version bump, and `/ID` (`HPDF_PDFA_AddXmpMetadata`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.pdfa_add_xmp_metadata(mut doc: Document) fails { Error } {
+priv fn Document.pdfa_add_xmp_metadata(mut doc: Document) fails { Error } {
     ensure_doc(doc)?
-    doc.catalog.set_pdfa_structure()?
+    core_catalog_set_pdfa_structure(mut doc.catalog)?
     let packet_opt = build_xmp_metadata_packet(
         doc.info, doc.pdfa_type, doc.xmp_extensions.view_of()
     )?
@@ -2285,14 +2154,14 @@ pub fn Document.pdfa_add_xmp_metadata(mut doc: Document) fails { Error } {
         let meta_ref = match doc.metadata_ref {
             .Some(r) => r,
             .None => {
-                let r = doc.xref.reserve()?
+                let r = core_xref_reserve(mut doc.xref)?
                 doc.metadata_ref = .Some(r)
                 r
             }
         }
         let meta_dict = build_xmp_metadata_dict(xml_bytes.view_of())?
-        doc.xref.set_obj(meta_ref, .Dict(move meta_dict))?
-        doc.catalog.set_metadata(meta_ref)?
+        core_xref_set_obj(mut doc.xref, meta_ref, .Dict(move meta_dict))?
+        core_catalog_set_metadata(mut doc.catalog, meta_ref)?
         bump_pdf_version(mut doc, min_ver)
         doc.pdfa_generate_id()?
     }
@@ -2300,59 +2169,53 @@ pub fn Document.pdfa_add_xmp_metadata(mut doc: Document) fails { Error } {
 
 // --- U3D / JavaScript / 3DView / 3DMeasure wrappers ---
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.create_javascript(mut doc: Document, code: str) -> u64 fails { Error } {
+priv fn Document.create_javascript(mut doc: Document, code: str) -> u64 fails { Error } {
     ensure_doc(doc)?
-    let jref = doc.xref.reserve()?
-    doc.javascripts.push(JavaScript.new(jref, doc.doc_id, code))
+    let jref = core_xref_reserve(mut doc.xref)?
+    doc.javascripts.push(core_java_script_new(jref, doc.doc_id, code))
     doc.javascripts.len() - 1
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.load_js_from_file(
+priv fn Document.load_js_from_file(
     mut doc: Document,
     filename: str
 ) -> u64 needs { std.sys.Fs } fails { Error } {
     ensure_doc(doc)?
-    let jref = doc.xref.reserve()?
-    let js = JavaScript.load_from_file(jref, doc.doc_id, filename)?
+    let jref = core_xref_reserve(mut doc.xref)?
+    let js = core_java_script_load_from_file(jref, doc.doc_id, filename)?
     doc.javascripts.push(move js)
     doc.javascripts.len() - 1
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.load_u3d_from_mem(mut doc: Document, data: [u8]) -> u64 fails { Error } {
+priv fn Document.load_u3d_from_mem(mut doc: Document, data: [u8]) -> u64 fails { Error } {
     ensure_doc(doc)?
-    let uref = doc.xref.reserve()?
-    let u = U3D.load_from_mem(uref, doc.doc_id, data)?
+    let uref = core_xref_reserve(mut doc.xref)?
+    let u = core_u3d_load_from_mem(uref, doc.doc_id, data)?
     doc.u3ds.push(move u)
     doc.u3ds.len() - 1
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.load_u3d_from_file(
+priv fn Document.load_u3d_from_file(
     mut doc: Document,
     filename: str
 ) -> u64 needs { std.sys.Fs } fails { Error } {
     ensure_doc(doc)?
     bump_pdf_version(mut doc, .V17)
-    let uref = doc.xref.reserve()?
-    let u = U3D.load_from_file(uref, doc.doc_id, filename)?
+    let uref = core_xref_reserve(mut doc.xref)?
+    let u = core_u3d_load_from_file(uref, doc.doc_id, filename)?
     doc.u3ds.push(move u)
     doc.u3ds.len() - 1
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.create_3d_view(mut doc: Document, name: str) -> u64 fails { Error } {
+priv fn Document.create_3d_view(mut doc: Document, name: str) -> u64 fails { Error } {
     ensure_doc(doc)?
-    let vref = doc.xref.reserve()?
-    let v = View3D.new(vref, doc.doc_id, name)?
+    let vref = core_xref_reserve(mut doc.xref)?
+    let v = core_view_3d_new(vref, doc.doc_id, name)?
     doc.views_3d.push(move v)
     doc.views_3d.len() - 1
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_3d_view(
+priv fn Document.page_create_3d_view(
     mut doc: Document,
     page_idx: u64,
     u3d_idx: u64,
@@ -2360,10 +2223,10 @@ pub fn Document.page_create_3d_view(
     name: str
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
-    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+    if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
         fail .InvalidPage
     }
-    if u3d_idx >= doc.u3ds.len() || !doc.u3ds[u3d_idx].validate() {
+    if u3d_idx >= doc.u3ds.len() || !core_u3d_validate(doc.u3ds[u3d_idx]) {
         fail .InvalidU3dData
     }
     let vidx = doc.create_3d_view(name)?
@@ -2371,8 +2234,7 @@ pub fn Document.page_create_3d_view(
     vidx
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.u3d_add_3d_view(
+priv fn Document.u3d_add_3d_view(
     mut doc: Document,
     u3d_idx: u64,
     view_idx: u64
@@ -2381,11 +2243,10 @@ pub fn Document.u3d_add_3d_view(
     if u3d_idx >= doc.u3ds.len() || view_idx >= doc.views_3d.len() {
         fail .InvalidU3dData
     }
-    doc.u3ds[u3d_idx].add_3d_view(doc.views_3d[view_idx])?
+    core_u3d_add_3d_view(mut doc.u3ds[u3d_idx], doc.views_3d[view_idx])?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.u3d_add_on_instanciate(
+priv fn Document.u3d_add_on_instanciate(
     mut doc: Document,
     u3d_idx: u64,
     js_idx: u64
@@ -2394,28 +2255,26 @@ pub fn Document.u3d_add_on_instanciate(
     if u3d_idx >= doc.u3ds.len() || js_idx >= doc.javascripts.len() {
         fail .InvalidU3dData
     }
-    doc.u3ds[u3d_idx].add_on_instanciate(doc.javascripts[js_idx].self_ref)?
+    core_u3d_add_on_instanciate(mut doc.u3ds[u3d_idx], doc.javascripts[js_idx].self_ref)?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_3dc_3d_measure(
+priv fn Document.page_create_3dc_3d_measure(
     mut doc: Document,
     page_idx: u64,
     first_anchor: Point3D,
     text_anchor: Point3D
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
-    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+    if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
         fail .InvalidPage
     }
-    let mref = doc.xref.reserve()?
-    let m = Measure3D.new_3dc(mref, doc.doc_id, first_anchor, text_anchor)?
+    let mref = core_xref_reserve(mut doc.xref)?
+    let m = core_measure_3d_new_3dc(mref, doc.doc_id, first_anchor, text_anchor)?
     doc.measures_3d.push(move m)
     doc.measures_3d.len() - 1
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.page_create_pd3_3d_measure(
+priv fn Document.page_create_pd3_3d_measure(
     mut doc: Document,
     page_idx: u64,
     annotation_plane_normal: Point3D,
@@ -2428,11 +2287,11 @@ pub fn Document.page_create_pd3_3d_measure(
     units_string: str
 ) -> u64 fails { Error } {
     ensure_doc(doc)?
-    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+    if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
         fail .InvalidPage
     }
-    let mref = doc.xref.reserve()?
-    let m = Measure3D.new_pd3(
+    let mref = core_xref_reserve(mut doc.xref)?
+    let m = core_measure_3d_new_pd3(
         mref,
         doc.doc_id,
         annotation_plane_normal,
@@ -2448,8 +2307,7 @@ pub fn Document.page_create_pd3_3d_measure(
     doc.measures_3d.len() - 1
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.view_3d_add_3dc_3d_measure(
+priv fn Document.view_3d_add_3dc_3d_measure(
     mut doc: Document,
     view_idx: u64,
     measure_idx: u64
@@ -2458,27 +2316,25 @@ pub fn Document.view_3d_add_3dc_3d_measure(
     if view_idx >= doc.views_3d.len() || measure_idx >= doc.measures_3d.len() {
         fail .InvalidU3dData
     }
-    doc.views_3d[view_idx].add_3dc_3d_measure(doc.measures_3d[measure_idx].self_ref)?
+    core_view_3d_add_3dc_3d_measure(mut doc.views_3d[view_idx], doc.measures_3d[measure_idx].self_ref)?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.measure_3dc_set_projection_annotation(
+priv fn Document.measure_3dc_set_projection_annotation(
     mut doc: Document,
     measure_idx: u64,
     annot_idx: u64
 ) fails { Error } {
     ensure_doc(doc)?
     if measure_idx >= doc.measures_3d.len() { fail .InvalidObject }
-    if annot_idx >= doc.annotations.len() || !doc.annotations[annot_idx].validate() {
+    if annot_idx >= doc.annotations.len() || !core_annotation_validate(doc.annotations[annot_idx]) {
         fail .InvalidAnnotation
     }
-    doc.measures_3d[measure_idx].set_projection_annotation(doc.annotations[annot_idx].self_ref)?
+    core_measure_3d_set_projection_annotation(mut doc.measures_3d[measure_idx], doc.annotations[annot_idx].self_ref)?
 }
 
 // --- Info wrappers ---
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_info_attr(mut doc: Document, info_type: InfoType, value: str) fails { Error } {
+priv fn Document.set_info_attr(mut doc: Document, info_type: InfoType, value: str) fails { Error } {
     ensure_doc(doc)?
     let enc_opt: Option<Encoder> = match doc.cur_encoder_idx {
         .Some(idx) => {
@@ -2486,12 +2342,11 @@ pub fn Document.set_info_attr(mut doc: Document, info_type: InfoType, value: str
         }
         .None => .None,
     }
-    doc.info.set_attr_with_encoder(info_type, value, enc_opt)?
+    core_info_set_attr_with_encoder(mut doc.info, info_type, value, enc_opt)?
 }
 
 /// Byte-slice variant of `Document.set_info_attr` for raw single/double-byte encoded strings.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_info_attr_bytes(mut doc: Document, info_type: InfoType, value: [u8]) fails { Error } {
+priv fn Document.set_info_attr_bytes(mut doc: Document, info_type: InfoType, value: [u8]) fails { Error } {
     ensure_doc(doc)?
     let enc_opt: Option<Encoder> = match doc.cur_encoder_idx {
         .Some(idx) => {
@@ -2499,30 +2354,28 @@ pub fn Document.set_info_attr_bytes(mut doc: Document, info_type: InfoType, valu
         }
         .None => .None,
     }
-    doc.info.set_attr_bytes_with_encoder(info_type, value, enc_opt)?
+    core_info_set_attr_bytes_with_encoder(mut doc.info, info_type, value, enc_opt)?
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_info_attr(doc: Document, info_type: InfoType) -> Option<str> {
+priv fn Document.get_info_attr(doc: Document, info_type: InfoType) -> Option<str> {
     if !doc.has_doc() {
         return .None
     }
-    doc.info.get_attr(info_type)
+    core_info_get_attr(doc.info, info_type)
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.set_info_date_attr(mut doc: Document, info_type: InfoType, value: Date) fails { Error } {
+priv fn Document.set_info_date_attr(mut doc: Document, info_type: InfoType, value: Date) fails { Error } {
     ensure_doc(doc)?
-    doc.info.set_date_attr(info_type, value)?
+    core_info_set_date_attr(mut doc.info, info_type, value)?
 }
 
 // --- Serialization & file/stream output ---
 
 priv fn write_pdf_header(ver: PdfVer, mut out: MemStream) {
-    out.write_str(ver.header())
+    core_mem_stream_write_str(mut out, core_pdf_ver_header(ver))
     // Binary comment line recommended by PDF spec (matches libharu `HPDF_VERSION_STR`)
     let bin_comment: [u8; 6] = [0x25, 0xB7, 0xBE, 0xAD, 0xAA, 0x0A]
-    out.write(bin_comment)
+    core_mem_stream_write(mut out, bin_comment)
 }
 
 priv fn find_doc_font_idx_by_ref(doc: Document, font_ref: ObjRef) -> Option<u64> {
@@ -2569,7 +2422,7 @@ priv fn sync_used_font_codes(mut doc: Document) {
                     let ulen = doc.pages_tree.pages[p_idx].page_fonts[j].used_unicodes.len()
                     for u_idx in 0..ulen {
                         let u = doc.pages_tree.pages[p_idx].page_fonts[j].used_unicodes[u_idx]
-                        doc.fontdefs[fdi].tt_mark_unicode_used(u)
+                        core_font_def_tt_mark_unicode_used(mut doc.fontdefs[fdi], u)
                     }
                 }
             }
@@ -2590,7 +2443,7 @@ priv fn sync_used_font_codes(mut doc: Document) {
                 for b in 0..64u64 {
                     if (mask & (1u64 << b)) != 0 {
                         let code = (w * 64 + b).to_u8()
-                        doc.fonts[fi].tt_mark_code_used(mut doc.fontdefs[fdi], code)
+                        core_font_tt_mark_code_used(mut doc.fonts[fi], mut doc.fontdefs[fdi], code)
                     }
                 }
             }
@@ -2600,44 +2453,44 @@ priv fn sync_used_font_codes(mut doc: Document) {
 
 priv fn write_f5_objects_to_xref(mut doc: Document) fails { Error } {
     for i in 0..doc.destinations.len() {
-        doc.destinations[i].write_to_xref(mut doc.xref)?
+        core_destination_write_to_xref(doc.destinations[i], mut doc.xref)?
     }
-    doc.outlines.prepare_and_write_to_xref(mut doc.xref)?
+    core_outline_tree_prepare_and_write_to_xref(mut doc.outlines, mut doc.xref)?
     for i in 0..doc.annotations.len() {
-        doc.annotations[i].write_to_xref(mut doc.xref)?
+        core_annotation_write_to_xref(doc.annotations[i], mut doc.xref)?
     }
     for i in 0..doc.shadings.len() {
-        doc.shadings[i].write_to_xref(mut doc.xref)?
+        core_shading_write_to_xref(doc.shadings[i], mut doc.xref)?
     }
     for i in 0..doc.exdatas.len() {
-        doc.exdatas[i].write_to_xref(mut doc.xref)?
+        core_ex_data_write_to_xref(doc.exdatas[i], mut doc.xref)?
     }
     for i in 0..doc.measures_3d.len() {
-        doc.measures_3d[i].write_to_xref(mut doc.xref)?
+        core_measure_3d_write_to_xref(doc.measures_3d[i], mut doc.xref)?
     }
     for i in 0..doc.javascripts.len() {
-        doc.javascripts[i].write_to_xref(mut doc.xref)?
+        core_java_script_write_to_xref(doc.javascripts[i], mut doc.xref)?
     }
     for i in 0..doc.views_3d.len() {
-        doc.views_3d[i].write_to_xref(mut doc.xref)?
+        core_view_3d_write_to_xref(doc.views_3d[i], mut doc.xref)?
     }
     for i in 0..doc.u3ds.len() {
-        doc.u3ds[i].write_to_xref(mut doc.xref)?
+        core_u3d_write_to_xref(doc.u3ds[i], mut doc.xref)?
     }
     for i in 0..doc.embedded_files.len() {
-        doc.embedded_files[i].write_to_xref(mut doc.xref)?
+        core_embedded_file_write_to_xref(doc.embedded_files[i], mut doc.xref)?
     }
     if doc.embedded_files_tree is .Some(nt) {
-        nt.write_to_xref(mut doc.xref)?
+        core_name_tree_write_to_xref(nt, mut doc.xref)?
     }
     if doc.name_dict is .Some(nd) {
-        nd.write_to_xref(mut doc.xref)?
+        core_name_dict_write_to_xref(nd, mut doc.xref)?
     }
     for i in 0..doc.icc_profiles.len() {
-        doc.icc_profiles[i].write_to_xref(mut doc.xref)?
+        core_icc_profile_write_to_xref(doc.icc_profiles[i], mut doc.xref)?
     }
     for i in 0..doc.output_intents.len() {
-        doc.xref.set_obj(doc.output_intents[i].self_ref, .Dict(doc.output_intents[i].dict.clone()))?
+        core_xref_set_obj(mut doc.xref, doc.output_intents[i].self_ref, .Dict(doc.output_intents[i].dict.clone()))?
     }
 }
 
@@ -2652,9 +2505,9 @@ priv fn internal_save_to_stream(mut doc: Document, mut out: MemStream) fails { E
     for i in 0..doc.fonts.len() {
         let fdi = doc.font_def_indices[i]
         match doc.fonts[i].font_type {
-            .Type1 => doc.fonts[i].type1_write_to_xref(mut doc.fontdefs[fdi], mut doc.xref)?,
-            .TrueType => doc.fonts[i].tt_write_to_xref(mut doc.fontdefs[fdi], mut doc.xref)?,
-            .Type0Cid | .Type0Tt => doc.fonts[i].type0_write_to_xref(mut doc.fontdefs[fdi], mut doc.xref)?,
+            .Type1 => core_font_type1_write_to_xref(doc.fonts[i], mut doc.fontdefs[fdi], mut doc.xref)?,
+            .TrueType => core_font_tt_write_to_xref(mut doc.fonts[i], mut doc.fontdefs[fdi], mut doc.xref)?,
+            .Type0Cid | .Type0Tt => core_font_type0_write_to_xref(mut doc.fonts[i], mut doc.fontdefs[fdi], mut doc.xref)?,
             _ => fail .UnsupportedFontType,
         }
     }
@@ -2663,37 +2516,37 @@ priv fn internal_save_to_stream(mut doc: Document, mut out: MemStream) fails { E
         if doc.images[i].delayed_loading && !doc.images[i].delayed_materialized {
             png_before_write_from_cache(mut doc.images[i])?
         }
-        doc.images[i].write_to_xref(mut doc.xref)?
+        core_image_write_to_xref(doc.images[i], mut doc.xref)?
     }
 
     write_f5_objects_to_xref(mut doc)?
 
-    doc.pages_tree.prepare_and_write_to_xref(mut doc.xref)?
-    doc.catalog.write_to_xref(mut doc.xref)?
-    doc.info.write_to_xref(mut doc.xref)?
+    core_pages_tree_prepare_and_write_to_xref(mut doc.pages_tree, mut doc.xref)?
+    core_catalog_write_to_xref(doc.catalog, mut doc.xref)?
+    core_info_write_to_xref(doc.info, mut doc.xref)?
     for i in 0..doc.ext_gstates.len() {
-        doc.ext_gstates[i].write_to_xref(mut doc.xref)?
+        core_ext_gstate_write_to_xref(doc.ext_gstates[i], mut doc.xref)?
     }
 
-    doc.xref.set_root(doc.catalog.self_ref)?
-    doc.xref.trailer.add_ref("Info", doc.info.self_ref.id, doc.info.self_ref.gen)?
+    core_xref_set_root(mut doc.xref, doc.catalog.self_ref)?
+    core_pdf_dict_add_ref(mut doc.xref.trailer, "Info", doc.info.self_ref.id, doc.info.self_ref.gen)?
 
     if doc.encrypt_on {
         doc.prepare_encryption()?
         let enc_opt: Option<Encrypt> = if doc.encrypt_dict is .Some(ed) {
-            .Some(ed.attr.duplicate())
+            .Some(core_encrypt_duplicate(ed.attr))
         } else {
             fail .DocEncryptDictNotFound
         }
-        doc.xref.write_to_stream_encrypted(mut out, mut enc_opt)?
+        core_xref_write_to_stream_encrypted(mut doc.xref, mut out, mut enc_opt)?
     } else {
-        doc.xref.write_to_stream(mut out)?
+        core_xref_write_to_stream(mut doc.xref, mut out)?
     }
 
     for i in 0..doc.images.len() {
         if doc.images[i].delayed_loading {
             png_after_write(mut doc.images[i])
-            doc.xref.set_obj(doc.images[i].self_ref, .Dict(doc.images[i].dict.clone()))?
+            core_xref_set_obj(mut doc.xref, doc.images[i].self_ref, .Dict(doc.images[i].dict.clone()))?
         }
     }
 }
@@ -2701,64 +2554,58 @@ priv fn internal_save_to_stream(mut doc: Document, mut out: MemStream) fails { E
 priv fn estimate_pdf_size(doc: Document) -> u64 {
     let est: u64 = 16384 + doc.pages_tree.pages.len() * 1024
     for i in 0..doc.pages_tree.pages.len() {
-        est += doc.pages_tree.pages[i].active_stream.len()
+        est += core_mem_stream_len(doc.pages_tree.pages[i].active_stream)
     }
     for i in 0..doc.images.len() {
         if doc.images[i].dict.stream is .Some(st) {
-            est += st.len()
+            est += core_mem_stream_len(st)
         }
     }
     est
 }
 
 /// Serializes the document into `doc.stream` (`HPDF_SaveToStream`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.save_to_stream(mut doc: Document) fails { Error } {
+priv fn Document.save_to_stream(mut doc: Document) fails { Error } {
     ensure_doc(doc)?
-    let out = MemStream.with_capacity(estimate_pdf_size(doc))
+    let out = core_mem_stream_with_capacity(estimate_pdf_size(doc))
     internal_save_to_stream(mut doc, mut out)?
     out.r_pos = 0
     doc.stream = move out
 }
 
 /// Serializes the document and returns the raw PDF bytes (`HPDF_GetContents`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_contents(mut doc: Document) -> Vec<u8> fails { Error } {
+priv fn Document.get_contents(mut doc: Document) -> Vec<u8> fails { Error } {
     ensure_doc(doc)?
-    let tmp = MemStream.with_capacity(estimate_pdf_size(doc))
+    let tmp = core_mem_stream_with_capacity(estimate_pdf_size(doc))
     internal_save_to_stream(mut doc, mut tmp)?
     std.bytes.Bytes.into_vec(move tmp.buf)
 }
 
 /// Returns the byte length of the internal saved stream (`HPDF_GetStreamSize`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.get_stream_size(doc: Document) -> u64 {
+priv fn Document.get_stream_size(doc: Document) -> u64 {
     if !doc.has_doc() {
         return 0
     }
-    doc.stream.len()
+    core_mem_stream_len(doc.stream)
 }
 
 /// Reads bytes from the internal saved stream into `buf` (`HPDF_ReadFromStream`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.read_from_stream(mut doc: Document, mut buf: [u8]) -> u64 fails { Error } {
+priv fn Document.read_from_stream(mut doc: Document, mut buf: [u8]) -> u64 fails { Error } {
     ensure_doc(doc)?
     if buf.len() == 0 {
         fail .InvalidParameter
     }
-    doc.stream.read(mut buf)
+    core_mem_stream_read(mut doc.stream, mut buf)
 }
 
 /// Rewinds the internal saved stream read cursor to byte 0 (`HPDF_ResetStream`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.reset_stream(mut doc: Document) fails { Error } {
+priv fn Document.reset_stream(mut doc: Document) fails { Error } {
     ensure_doc(doc)?
-    doc.stream.seek(0, .SeekSet)?
+    core_mem_stream_seek(mut doc.stream, 0, .SeekSet)?
 }
 
 /// Serializes the document and writes it to `path` via `std.sys.Fs` (`HPDF_SaveToFile`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.save_to_file(mut doc: Document, path: str) needs { std.sys.Fs } fails { Error } {
+priv fn Document.save_to_file(mut doc: Document, path: str) needs { std.sys.Fs } fails { Error } {
     ensure_doc(doc)?
     errdefer {
         for i in 0..doc.images.len() {
@@ -2772,7 +2619,7 @@ pub fn Document.save_to_file(mut doc: Document, path: str) needs { std.sys.Fs } 
             png_before_write_from_fs(mut doc.images[i])?
         }
     }
-    let out = MemStream.with_capacity(estimate_pdf_size(doc))
+    let out = core_mem_stream_with_capacity(estimate_pdf_size(doc))
     internal_save_to_stream(mut doc, mut out)?
     let raw = std.bytes.Bytes.into_vec(move out.buf)
     std.sys.Fs.write(path, raw) catch {
@@ -2786,6 +2633,696 @@ priv fn bytes_contain_str(hay: [u8], needle: str) -> bool {
         return true
     }
     std.bytes.find(hay, 0, hay.len(), nb.view_of()) < hay.len()
+}
+
+
+priv fn core_document_add_colorspace_from_profile(doc: Document, icc_idx: u64) -> PdfArray fails { Error } {
+    Document.add_colorspace_from_profile(doc, icc_idx)?
+}
+
+
+priv fn core_document_add_intent(mut doc: Document, intent_idx: u64) fails { Error } {
+    Document.add_intent(mut doc, intent_idx)?
+}
+
+
+priv fn core_document_add_page(mut doc: Document) -> u64 fails { Error } {
+    Document.add_page(mut doc)?
+}
+
+
+priv fn core_document_add_page_label(mut doc: Document, page_num: u32, move page_label: PdfDict) fails { Error } {
+    Document.add_page_label(mut doc, page_num, move page_label)?
+}
+
+
+priv fn core_document_add_page_label_styled(mut doc: Document, page_num: u32, style: PageNumStyle, first_page: u32, prefix: Option<str>) fails { Error } {
+    Document.add_page_label_styled(mut doc, page_num, style, first_page, prefix)?
+}
+
+
+priv fn core_document_add_pages_to(mut doc: Document, parent_idx: u64) -> u64 fails { Error } {
+    Document.add_pages_to(mut doc, parent_idx)?
+}
+
+
+priv fn core_document_add_pdfa_xmp_extension(mut doc: Document, xmp_ext: str) fails { Error } {
+    Document.add_pdfa_xmp_extension(mut doc, xmp_ext)?
+}
+
+
+priv fn core_document_annot_set_3d_view(mut doc: Document, annot_idx: u64, annot3d_idx: u64, view_idx: u64) fails { Error } {
+    Document.annot_set_3d_view(mut doc, annot_idx, annot3d_idx, view_idx)?
+}
+
+
+priv fn core_document_append_output_intents(mut doc: Document, icc_name: str, icc_idx: u64) fails { Error } {
+    Document.append_output_intents(mut doc, icc_name, icc_idx)?
+}
+
+
+priv fn core_document_attach_file(mut doc: Document, file_path: str) -> u64 needs { std.sys.Fs } fails { Error } {
+    Document.attach_file(mut doc, file_path)?
+}
+
+
+priv fn core_document_attach_file_from_mem(mut doc: Document, file_name: str, data: [u8]) -> u64 fails { Error } {
+    Document.attach_file_from_mem(mut doc, file_name, data)?
+}
+
+
+priv fn core_document_clear_pdfa_xmp_extensions(mut doc: Document) {
+    Document.clear_pdfa_xmp_extensions(mut doc)
+}
+
+
+priv fn core_document_close(mut doc: Document) {
+    Document.close(mut doc)
+}
+
+
+priv fn core_document_create_3d_view(mut doc: Document, name: str) -> u64 fails { Error } {
+    Document.create_3d_view(mut doc, name)?
+}
+
+
+priv fn core_document_create_ext_gstate(mut doc: Document) -> u64 fails { Error } {
+    Document.create_ext_gstate(mut doc)?
+}
+
+
+priv fn core_document_create_javascript(mut doc: Document, code: str) -> u64 fails { Error } {
+    Document.create_javascript(mut doc, code)?
+}
+
+
+priv fn core_document_create_outline(mut doc: Document, parent_idx: Option<u64>, title: str, encoder: Option<Encoder>) -> u64 fails { Error } {
+    Document.create_outline(mut doc, parent_idx, title, encoder)?
+}
+
+
+priv fn core_document_create_outline_bytes(mut doc: Document, parent_idx: Option<u64>, title: [u8], encoder: Option<Encoder>) -> u64 fails { Error } {
+    Document.create_outline_bytes(mut doc, parent_idx, title, encoder)?
+}
+
+
+priv fn core_document_create_xobject_as_white_rect(mut doc: Document, left: f32, bottom: f32, right: f32, top: f32) -> ObjRef fails { Error } {
+    Document.create_xobject_as_white_rect(mut doc, left, bottom, right, top)?
+}
+
+
+priv fn core_document_create_xobject_from_image(mut doc: Document, rect: Rect, image: Image, zoom: bool) -> XObject fails { Error } {
+    Document.create_xobject_from_image(mut doc, rect, image, zoom)?
+}
+
+
+priv fn core_document_exdata_set_3d_measurement(mut doc: Document, exdata_idx: u64, measure_idx: u64) fails { Error } {
+    Document.exdata_set_3d_measurement(mut doc, exdata_idx, measure_idx)?
+}
+
+
+priv fn core_document_free_doc(mut doc: Document) fails { Error } {
+    Document.free_doc(mut doc)?
+}
+
+
+priv fn core_document_free_doc_all(mut doc: Document) fails { Error } {
+    Document.free_doc_all(mut doc)?
+}
+
+
+priv fn core_document_get_contents(mut doc: Document) -> Vec<u8> fails { Error } {
+    Document.get_contents(mut doc)?
+}
+
+
+priv fn core_document_get_current_encoder(doc: Document) -> Option<Encoder> {
+    Document.get_current_encoder(doc)
+}
+
+
+priv fn core_document_get_current_page_idx(doc: Document) -> Option<u64> {
+    Document.get_current_page_idx(doc)
+}
+
+
+priv fn core_document_get_current_pages_idx(doc: Document) -> u64 {
+    Document.get_current_pages_idx(doc)
+}
+
+
+priv fn core_document_get_encoder(mut doc: Document, encoding_name: str) -> Encoder fails { Error } {
+    Document.get_encoder(mut doc, encoding_name)?
+}
+
+
+priv fn core_document_get_error(doc: Document) -> u32 {
+    Document.get_error(doc)
+}
+
+
+priv fn core_document_get_error_detail(doc: Document) -> u32 {
+    Document.get_error_detail(doc)
+}
+
+
+priv fn core_document_get_font(mut doc: Document, font_name: str, encoding_name: Option<str>) -> Font fails { Error } {
+    Document.get_font(mut doc, font_name, encoding_name)?
+}
+
+
+priv fn core_document_get_font_def(mut doc: Document, font_name: str) -> FontDef fails { Error } {
+    Document.get_font_def(mut doc, font_name)?
+}
+
+
+priv fn core_document_get_info_attr(doc: Document, info_type: InfoType) -> Option<str> {
+    Document.get_info_attr(doc, info_type)
+}
+
+
+priv fn core_document_get_page_by_index(doc: Document, order_index: u64) -> u64 fails { Error } {
+    Document.get_page_by_index(doc, order_index)?
+}
+
+
+priv fn core_document_get_page_layout(doc: Document) -> PageLayout {
+    Document.get_page_layout(doc)
+}
+
+
+priv fn core_document_get_page_mode(doc: Document) -> PageMode {
+    Document.get_page_mode(doc)
+}
+
+
+priv fn core_document_get_pdf_version(doc: Document) -> PdfVer {
+    Document.get_pdf_version(doc)
+}
+
+
+priv fn core_document_get_stream_size(doc: Document) -> u64 {
+    Document.get_stream_size(doc)
+}
+
+
+priv fn core_document_get_ttfont_def_from_file(arg_0: Document, file_name: str, embedding: bool) -> FontDef needs { std.sys.Fs } fails { Error } {
+    Document.get_ttfont_def_from_file(arg_0, file_name, embedding)?
+}
+
+
+priv fn core_document_get_viewer_preference(doc: Document) -> u32 {
+    Document.get_viewer_preference(doc)
+}
+
+
+priv fn core_document_has_doc(doc: Document) -> bool {
+    Document.has_doc(doc)
+}
+
+
+priv fn core_document_icc_load_from_mem(mut doc: Document, icc_data: [u8], num_component: i32) -> u64 fails { Error } {
+    Document.icc_load_from_mem(mut doc, icc_data, num_component)?
+}
+
+
+priv fn core_document_image_add_smask(mut doc: Document, image_idx: u64, smask_idx: u64) fails { Error } {
+    Document.image_add_smask(mut doc, image_idx, smask_idx)?
+}
+
+
+priv fn core_document_image_set_mask_image(mut doc: Document, image_idx: u64, mask_idx: u64) fails { Error } {
+    Document.image_set_mask_image(mut doc, image_idx, mask_idx)?
+}
+
+
+priv fn core_document_insert_page(mut doc: Document, target_page_idx: u64) -> u64 fails { Error } {
+    Document.insert_page(mut doc, target_page_idx)?
+}
+
+
+priv fn core_document_link_annot_set_javascript(mut doc: Document, annot_idx: u64, js_idx: u64) fails { Error } {
+    Document.link_annot_set_javascript(mut doc, annot_idx, js_idx)?
+}
+
+
+priv fn core_document_load_icc_profile_from_file(mut doc: Document, icc_file_name: str, num_component: i32) -> u64 needs { std.sys.Fs } fails { Error } {
+    Document.load_icc_profile_from_file(mut doc, icc_file_name, num_component)?
+}
+
+
+priv fn core_document_load_jpeg_image_from_file(mut doc: Document, filename: str) -> u64 needs { std.sys.Fs } fails { Error } {
+    Document.load_jpeg_image_from_file(mut doc, filename)?
+}
+
+
+priv fn core_document_load_jpeg_image_from_mem(mut doc: Document, buffer: [u8]) -> u64 fails { Error } {
+    Document.load_jpeg_image_from_mem(mut doc, buffer)?
+}
+
+
+priv fn core_document_load_js_from_file(mut doc: Document, filename: str) -> u64 needs { std.sys.Fs } fails { Error } {
+    Document.load_js_from_file(mut doc, filename)?
+}
+
+
+priv fn core_document_load_png_image_from_file(mut doc: Document, filename: str) -> u64 needs { std.sys.Fs } fails { Error } {
+    Document.load_png_image_from_file(mut doc, filename)?
+}
+
+
+priv fn core_document_load_png_image_from_file2(mut doc: Document, filename: str) -> u64 needs { std.sys.Fs } fails { Error } {
+    Document.load_png_image_from_file2(mut doc, filename)?
+}
+
+
+priv fn core_document_load_png_image_from_mem(mut doc: Document, buffer: [u8]) -> u64 fails { Error } {
+    Document.load_png_image_from_mem(mut doc, buffer)?
+}
+
+
+priv fn core_document_load_raw1bit_image_from_mem(mut doc: Document, buf: [u8], width: u32, height: u32, line_width: u32, polarity: BitPolarity, top_is_first: bool) -> u64 fails { Error } {
+    Document.load_raw1bit_image_from_mem(mut doc, buf, width, height, line_width, polarity, top_is_first)?
+}
+
+
+priv fn core_document_load_raw_image_from_file(mut doc: Document, filename: str, width: u32, height: u32, color_space: ColorSpace) -> u64 needs { std.sys.Fs } fails { Error } {
+    Document.load_raw_image_from_file(mut doc, filename, width, height, color_space)?
+}
+
+
+priv fn core_document_load_raw_image_from_mem(mut doc: Document, buf: [u8], width: u32, height: u32, color_space: ColorSpace, bits_per_component: u32) -> u64 fails { Error } {
+    Document.load_raw_image_from_mem(mut doc, buf, width, height, color_space, bits_per_component)?
+}
+
+
+priv fn core_document_load_ttfont_from_file(mut doc: Document, file_name: str, embedding: bool) -> str needs { std.sys.Fs } fails { Error } {
+    Document.load_ttfont_from_file(mut doc, file_name, embedding)?
+}
+
+
+priv fn core_document_load_ttfont_from_file2(mut doc: Document, file_name: str, index: u32, embedding: bool) -> str needs { std.sys.Fs } fails { Error } {
+    Document.load_ttfont_from_file2(mut doc, file_name, index, embedding)?
+}
+
+
+priv fn core_document_load_ttfont_from_memory(mut doc: Document, buffer: [u8], embedding: bool) -> str fails { Error } {
+    Document.load_ttfont_from_memory(mut doc, buffer, embedding)?
+}
+
+
+priv fn core_document_load_type1_font_from_file(mut doc: Document, afm_file_name: str, data_file_name: Option<str>) -> str needs { std.sys.Fs } fails { Error } {
+    Document.load_type1_font_from_file(mut doc, afm_file_name, data_file_name)?
+}
+
+
+priv fn core_document_load_u3d_from_file(mut doc: Document, filename: str) -> u64 needs { std.sys.Fs } fails { Error } {
+    Document.load_u3d_from_file(mut doc, filename)?
+}
+
+
+priv fn core_document_load_u3d_from_mem(mut doc: Document, data: [u8]) -> u64 fails { Error } {
+    Document.load_u3d_from_mem(mut doc, data)?
+}
+
+
+priv fn core_document_markup_annot_set_popup(mut doc: Document, annot_idx: u64, popup_idx: u64) fails { Error } {
+    Document.markup_annot_set_popup(mut doc, annot_idx, popup_idx)?
+}
+
+
+priv fn core_document_measure_3dc_set_projection_annotation(mut doc: Document, measure_idx: u64, annot_idx: u64) fails { Error } {
+    Document.measure_3dc_set_projection_annotation(mut doc, measure_idx, annot_idx)?
+}
+
+
+priv fn core_document_new() -> Document fails { Error } {
+    Document.new()?
+}
+
+
+priv fn core_document_new_doc(mut doc: Document) fails { Error } {
+    Document.new_doc(mut doc)?
+}
+
+
+priv fn core_document_outline_set_destination(mut doc: Document, outline_idx: u64, dst_idx: Option<u64>) fails { Error } {
+    Document.outline_set_destination(mut doc, outline_idx, dst_idx)?
+}
+
+
+priv fn core_document_outline_set_opened(mut doc: Document, outline_idx: u64, opened: bool) fails { Error } {
+    Document.outline_set_opened(mut doc, outline_idx, opened)?
+}
+
+
+priv fn core_document_output_intent_new(mut doc: Document, identifier: str, condition: str, registry: str, info_str: Option<str>, output_profile_idx: Option<u64>) -> u64 fails { Error } {
+    Document.output_intent_new(mut doc, identifier, condition, registry, info_str, output_profile_idx)?
+}
+
+
+priv fn core_document_page_count(doc: Document) -> u64 {
+    Document.page_count(doc)
+}
+
+
+priv fn core_document_page_create_3d_annot(mut doc: Document, page_idx: u64, rect: Rect, opts: Annot3DOptions, u3d_idx: u64, ap_img_idx: Option<u64>) -> u64 fails { Error } {
+    Document.page_create_3d_annot(mut doc, page_idx, rect, opts, u3d_idx, ap_img_idx)?
+}
+
+
+priv fn core_document_page_create_3d_annot_ex_data(mut doc: Document, page_idx: u64) -> u64 fails { Error } {
+    Document.page_create_3d_annot_ex_data(mut doc, page_idx)?
+}
+
+
+priv fn core_document_page_create_3d_view(mut doc: Document, page_idx: u64, u3d_idx: u64, arg_3: u64, name: str) -> u64 fails { Error } {
+    Document.page_create_3d_view(mut doc, page_idx, u3d_idx, arg_3, name)?
+}
+
+
+priv fn core_document_page_create_3dc_3d_measure(mut doc: Document, page_idx: u64, first_anchor: Point3D, text_anchor: Point3D) -> u64 fails { Error } {
+    Document.page_create_3dc_3d_measure(mut doc, page_idx, first_anchor, text_anchor)?
+}
+
+
+priv fn core_document_page_create_circle_annot(mut doc: Document, page_idx: u64, rect: Rect, text: str, encoder: Option<Encoder>) -> u64 fails { Error } {
+    Document.page_create_circle_annot(mut doc, page_idx, rect, text, encoder)?
+}
+
+
+priv fn core_document_page_create_destination(mut doc: Document, page_idx: u64) -> u64 fails { Error } {
+    Document.page_create_destination(mut doc, page_idx)?
+}
+
+
+priv fn core_document_page_create_free_text_annot(mut doc: Document, page_idx: u64, rect: Rect, text: str, encoder: Option<Encoder>) -> u64 fails { Error } {
+    Document.page_create_free_text_annot(mut doc, page_idx, rect, text, encoder)?
+}
+
+
+priv fn core_document_page_create_highlight_annot(mut doc: Document, page_idx: u64, rect: Rect, text: str, encoder: Option<Encoder>) -> u64 fails { Error } {
+    Document.page_create_highlight_annot(mut doc, page_idx, rect, text, encoder)?
+}
+
+
+priv fn core_document_page_create_line_annot(mut doc: Document, page_idx: u64, text: str, encoder: Option<Encoder>) -> u64 fails { Error } {
+    Document.page_create_line_annot(mut doc, page_idx, text, encoder)?
+}
+
+
+priv fn core_document_page_create_link_annot(mut doc: Document, page_idx: u64, rect: Rect, dst_idx: Option<u64>) -> u64 fails { Error } {
+    Document.page_create_link_annot(mut doc, page_idx, rect, dst_idx)?
+}
+
+
+priv fn core_document_page_create_pd3_3d_measure(mut doc: Document, page_idx: u64, annotation_plane_normal: Point3D, first_anchor_point: Point3D, second_anchor_point: Point3D, leader_lines_direction: Point3D, measurement_value_point: Point3D, text_y_direction: Point3D, value: f32, units_string: str) -> u64 fails { Error } {
+    Document.page_create_pd3_3d_measure(mut doc, page_idx, annotation_plane_normal, first_anchor_point, second_anchor_point, leader_lines_direction, measurement_value_point, text_y_direction, value, units_string)?
+}
+
+
+priv fn core_document_page_create_popup_annot(mut doc: Document, page_idx: u64, rect: Rect, parent_annot_idx: u64) -> u64 fails { Error } {
+    Document.page_create_popup_annot(mut doc, page_idx, rect, parent_annot_idx)?
+}
+
+
+priv fn core_document_page_create_projection_annot(mut doc: Document, page_idx: u64, rect: Rect, text: str, encoder: Option<Encoder>) -> u64 fails { Error } {
+    Document.page_create_projection_annot(mut doc, page_idx, rect, text, encoder)?
+}
+
+
+priv fn core_document_page_create_square_annot(mut doc: Document, page_idx: u64, rect: Rect, text: str, encoder: Option<Encoder>) -> u64 fails { Error } {
+    Document.page_create_square_annot(mut doc, page_idx, rect, text, encoder)?
+}
+
+
+priv fn core_document_page_create_squiggly_annot(mut doc: Document, page_idx: u64, rect: Rect, text: str, encoder: Option<Encoder>) -> u64 fails { Error } {
+    Document.page_create_squiggly_annot(mut doc, page_idx, rect, text, encoder)?
+}
+
+
+priv fn core_document_page_create_stamp_annot(mut doc: Document, page_idx: u64, rect: Rect, name: StampAnnotName, text: str, encoder: Option<Encoder>) -> u64 fails { Error } {
+    Document.page_create_stamp_annot(mut doc, page_idx, rect, name, text, encoder)?
+}
+
+
+priv fn core_document_page_create_strike_out_annot(mut doc: Document, page_idx: u64, rect: Rect, text: str, encoder: Option<Encoder>) -> u64 fails { Error } {
+    Document.page_create_strike_out_annot(mut doc, page_idx, rect, text, encoder)?
+}
+
+
+priv fn core_document_page_create_text_annot(mut doc: Document, page_idx: u64, rect: Rect, text: str, encoder: Option<Encoder>) -> u64 fails { Error } {
+    Document.page_create_text_annot(mut doc, page_idx, rect, text, encoder)?
+}
+
+
+priv fn core_document_page_create_text_annot_bytes(mut doc: Document, page_idx: u64, rect: Rect, text: [u8], encoder: Option<Encoder>) -> u64 fails { Error } {
+    Document.page_create_text_annot_bytes(mut doc, page_idx, rect, text, encoder)?
+}
+
+
+priv fn core_document_page_create_text_markup_annot(mut doc: Document, page_idx: u64, rect: Rect, text: str, encoder: Option<Encoder>, subtype: AnnotType) -> u64 fails { Error } {
+    Document.page_create_text_markup_annot(mut doc, page_idx, rect, text, encoder, subtype)?
+}
+
+
+priv fn core_document_page_create_underline_annot(mut doc: Document, page_idx: u64, rect: Rect, text: str, encoder: Option<Encoder>) -> u64 fails { Error } {
+    Document.page_create_underline_annot(mut doc, page_idx, rect, text, encoder)?
+}
+
+
+priv fn core_document_page_create_uri_link_annot(mut doc: Document, page_idx: u64, rect: Rect, uri: str) -> u64 fails { Error } {
+    Document.page_create_uri_link_annot(mut doc, page_idx, rect, uri)?
+}
+
+
+priv fn core_document_page_create_widget_annot(mut doc: Document, page_idx: u64, rect: Rect) -> u64 fails { Error } {
+    Document.page_create_widget_annot(mut doc, page_idx, rect)?
+}
+
+
+priv fn core_document_page_create_widget_annot_white_only_while_print(mut doc: Document, page_idx: u64, rect: Rect) -> u64 fails { Error } {
+    Document.page_create_widget_annot_white_only_while_print(mut doc, page_idx, rect)?
+}
+
+
+priv fn core_document_page_create_xobject_from_image(mut doc: Document, page_idx: u64, rect: Rect, image_idx: u64, zoom: bool) -> XObject fails { Error } {
+    Document.page_create_xobject_from_image(mut doc, page_idx, rect, image_idx, zoom)?
+}
+
+
+priv fn core_document_page_draw_image(mut doc: Document, page_idx: u64, image_idx: u64, x: f32, y: f32, width: f32, height: f32) fails { Error } {
+    Document.page_draw_image(mut doc, page_idx, image_idx, x, y, width, height)?
+}
+
+
+priv fn core_document_page_execute_image(mut doc: Document, page_idx: u64, image_idx: u64) fails { Error } {
+    Document.page_execute_image(mut doc, page_idx, image_idx)?
+}
+
+
+priv fn core_document_page_execute_xobject(mut doc: Document, page_idx: u64, xobj: XObject) fails { Error } {
+    Document.page_execute_xobject(mut doc, page_idx, xobj)?
+}
+
+
+priv fn core_document_page_insert_shared_content_stream(mut doc: Document, page_idx: u64, shared_ref: ObjRef) fails { Error } {
+    Document.page_insert_shared_content_stream(mut doc, page_idx, shared_ref)?
+}
+
+
+priv fn core_document_page_new_content_stream(mut doc: Document, page_idx: u64) -> ObjRef fails { Error } {
+    Document.page_new_content_stream(mut doc, page_idx)?
+}
+
+
+priv fn core_document_page_set_ext_gstate(mut doc: Document, page_idx: u64, eg_idx: u64) fails { Error } {
+    Document.page_set_ext_gstate(mut doc, page_idx, eg_idx)?
+}
+
+
+priv fn core_document_page_set_shading(mut doc: Document, page_idx: u64, shading_idx: u64) fails { Error } {
+    Document.page_set_shading(mut doc, page_idx, shading_idx)?
+}
+
+
+priv fn core_document_pdfa_add_xmp_metadata(mut doc: Document) fails { Error } {
+    Document.pdfa_add_xmp_metadata(mut doc)?
+}
+
+
+priv fn core_document_pdfa_generate_id(mut doc: Document) fails { Error } {
+    Document.pdfa_generate_id(mut doc)?
+}
+
+
+priv fn core_document_projection_annot_set_ex_data(mut doc: Document, annot_idx: u64, exdata_idx: u64) fails { Error } {
+    Document.projection_annot_set_ex_data(mut doc, annot_idx, exdata_idx)?
+}
+
+
+priv fn core_document_read_from_stream(mut doc: Document, mut buf: [u8]) -> u64 fails { Error } {
+    Document.read_from_stream(mut doc, mut buf)?
+}
+
+
+priv fn core_document_register_encoder(mut doc: Document, move encoder: Encoder) -> u64 fails { Error } {
+    Document.register_encoder(mut doc, move encoder)?
+}
+
+
+priv fn core_document_remove_page(mut doc: Document, page_idx: u64) fails { Error } {
+    Document.remove_page(mut doc, page_idx)?
+}
+
+
+priv fn core_document_reset_error(mut doc: Document) {
+    Document.reset_error(mut doc)
+}
+
+
+priv fn core_document_reset_stream(mut doc: Document) fails { Error } {
+    Document.reset_stream(mut doc)?
+}
+
+
+priv fn core_document_save_to_file(mut doc: Document, path: str) needs { std.sys.Fs } fails { Error } {
+    Document.save_to_file(mut doc, path)?
+}
+
+
+priv fn core_document_save_to_stream(mut doc: Document) fails { Error } {
+    Document.save_to_stream(mut doc)?
+}
+
+
+priv fn core_document_set_compression_mode(mut doc: Document, mode: u32) fails { Error } {
+    Document.set_compression_mode(mut doc, mode)?
+}
+
+
+priv fn core_document_set_current_encoder(mut doc: Document, encoding_name: str) fails { Error } {
+    Document.set_current_encoder(mut doc, encoding_name)?
+}
+
+
+priv fn core_document_set_current_page_idx(mut doc: Document, page_idx: u64) fails { Error } {
+    Document.set_current_page_idx(mut doc, page_idx)?
+}
+
+
+priv fn core_document_set_current_pages_idx(mut doc: Document, pages_idx: u64) fails { Error } {
+    Document.set_current_pages_idx(mut doc, pages_idx)?
+}
+
+
+priv fn core_document_set_encrypt_off(mut doc: Document) fails { Error } {
+    Document.set_encrypt_off(mut doc)?
+}
+
+
+priv fn core_document_set_encrypt_on(mut doc: Document) fails { Error } {
+    Document.set_encrypt_on(mut doc)?
+}
+
+
+priv fn core_document_set_encryption_mode(mut doc: Document, mode: EncryptMode, key_len: u32) fails { Error } {
+    Document.set_encryption_mode(mut doc, mode, key_len)?
+}
+
+
+priv fn core_document_set_info_attr(mut doc: Document, info_type: InfoType, value: str) fails { Error } {
+    Document.set_info_attr(mut doc, info_type, value)?
+}
+
+
+priv fn core_document_set_info_attr_bytes(mut doc: Document, info_type: InfoType, value: [u8]) fails { Error } {
+    Document.set_info_attr_bytes(mut doc, info_type, value)?
+}
+
+
+priv fn core_document_set_info_date_attr(mut doc: Document, info_type: InfoType, value: Date) fails { Error } {
+    Document.set_info_date_attr(mut doc, info_type, value)?
+}
+
+
+priv fn core_document_set_open_action(mut doc: Document, open_action: Option<ObjRef>) fails { Error } {
+    Document.set_open_action(mut doc, open_action)?
+}
+
+
+priv fn core_document_set_open_action_dest(mut doc: Document, dst_idx: Option<u64>) fails { Error } {
+    Document.set_open_action_dest(mut doc, dst_idx)?
+}
+
+
+priv fn core_document_set_page_layout(mut doc: Document, layout: PageLayout) fails { Error } {
+    Document.set_page_layout(mut doc, layout)?
+}
+
+
+priv fn core_document_set_page_mode(mut doc: Document, mode: PageMode) fails { Error } {
+    Document.set_page_mode(mut doc, mode)?
+}
+
+
+priv fn core_document_set_pages_configuration(mut doc: Document, page_per_pages: u32) fails { Error } {
+    Document.set_pages_configuration(mut doc, page_per_pages)?
+}
+
+
+priv fn core_document_set_password(mut doc: Document, owner_passwd: str, user_passwd: str) fails { Error } {
+    Document.set_password(mut doc, owner_passwd, user_passwd)?
+}
+
+
+priv fn core_document_set_pdf_version(mut doc: Document, ver: PdfVer) {
+    Document.set_pdf_version(mut doc, ver)
+}
+
+
+priv fn core_document_set_pdfa_conformance(mut doc: Document, pdfa_type: PdfAType) fails { Error } {
+    Document.set_pdfa_conformance(mut doc, pdfa_type)?
+}
+
+
+priv fn core_document_set_permission(mut doc: Document, permission: u32) fails { Error } {
+    Document.set_permission(mut doc, permission)?
+}
+
+
+priv fn core_document_set_viewer_preference(mut doc: Document, value: u32) fails { Error } {
+    Document.set_viewer_preference(mut doc, value)?
+}
+
+
+priv fn core_document_shading_new(mut doc: Document, shading_type: ShadingType, color_space: ColorSpace, x_min: f32, x_max: f32, y_min: f32, y_max: f32) -> u64 fails { Error } {
+    Document.shading_new(mut doc, shading_type, color_space, x_min, x_max, y_min, y_max)?
+}
+
+
+priv fn core_document_u3d_add_3d_view(mut doc: Document, u3d_idx: u64, view_idx: u64) fails { Error } {
+    Document.u3d_add_3d_view(mut doc, u3d_idx, view_idx)?
+}
+
+
+priv fn core_document_u3d_add_on_instanciate(mut doc: Document, u3d_idx: u64, js_idx: u64) fails { Error } {
+    Document.u3d_add_on_instanciate(mut doc, u3d_idx, js_idx)?
+}
+
+
+priv fn core_document_use_utf_encodings(mut doc: Document) fails { Error } {
+    Document.use_utf_encodings(mut doc)?
+}
+
+
+priv fn core_document_view_3d_add_3dc_3d_measure(mut doc: Document, view_idx: u64, measure_idx: u64) fails { Error } {
+    Document.view_3d_add_3dc_3d_measure(mut doc, view_idx, measure_idx)?
+}
+
+
+priv fn core_document_register_font_def(mut doc: Document, move fontdef: FontDef) -> u64 fails { Error } {
+    Document.register_font_def(mut doc, move fontdef)?
 }
 
 test "doc creation, pages configuration, insert, remove and info" {
@@ -2828,12 +3365,12 @@ test "doc save_to_stream, read_from_stream and save_to_file via MemFs" {
 
         let p0 = doc.add_page()?
         let eg0 = doc.create_ext_gstate()?
-        doc.ext_gstates[eg0].set_alpha_fill(0.5)?
+        core_ext_gstate_set_alpha_fill(mut doc.ext_gstates[eg0], 0.5)?
 
         doc.page_set_ext_gstate(p0, eg0)?
-        doc.pages_tree.pages[p0].set_rgb_fill(0.2, 0.4, 0.8)?
-        doc.pages_tree.pages[p0].rectangle(20.0, 20.0, 100.0, 50.0)?
-        doc.pages_tree.pages[p0].fill()?
+        core_page_set_rgb_fill(mut doc.pages_tree.pages[p0], 0.2, 0.4, 0.8)?
+        core_page_rectangle(mut doc.pages_tree.pages[p0], 20.0, 20.0, 100.0, 50.0)?
+        core_page_fill(mut doc.pages_tree.pages[p0])?
 
         doc.save_to_stream()?
         let sz = doc.get_stream_size()
@@ -2846,8 +3383,8 @@ test "doc save_to_stream, read_from_stream and save_to_file via MemFs" {
         doc.reset_stream()?
 
         doc.save_to_file("/out.pdf")?
-        let reloaded = MemStream.load_from_file("/out.pdf")?
-        let v = reloaded.view_of()
+        let reloaded = core_mem_stream_load_from_file("/out.pdf")?
+        let v = core_mem_stream_view_of(reloaded)
         assert bytes_contain_str(v, "%PDF-1.4\n")
         assert bytes_contain_str(v, "/Type /Catalog")
         assert bytes_contain_str(v, "/Type /Pages")
@@ -2875,8 +3412,8 @@ test "doc free_doc lifecycle, compression preservation and white rect xobject" {
     assert doc.compression_mode == COMP_TEXT // preserved across HPDF_NewDoc
     let p = doc.add_page()?
     let xref_ref = doc.create_xobject_as_white_rect(10.0, 20.0, 110.0, 70.0)?
-    doc.pages_tree.pages[p].execute_xobject_ref(xref_ref)?
-    assert doc.xref.get_entry_by_id(xref_ref.id).is_some()
+    core_page_execute_xobject_ref(mut doc.pages_tree.pages[p], xref_ref)?
+    assert core_xref_get_entry_by_id(doc.xref, xref_ref.id).is_some()
     let bytes = doc.get_contents()?
     assert bytes_contain_str(bytes.view_of(), "/Subtype /Form")
     assert bytes_contain_str(bytes.view_of(), "/BBox [0 0 100 50]")
@@ -2896,8 +3433,8 @@ test "doc Base14, Type1, TTF, UTF-8 fonts and encoder lifecycle" {
     provide { std.sys.Host } {
         let doc = Document.new()?
         let f_helv = doc.get_font("Helvetica", .Some("WinAnsiEncoding"))?
-        assert f_helv.get_font_name() == "Helvetica"
-        assert f_helv.get_encoding_name() == "WinAnsiEncoding"
+        assert core_font_get_font_name(f_helv) == "Helvetica"
+        assert core_font_get_encoding_name(f_helv) == "WinAnsiEncoding"
 
         // Second lookup returns same cached font ObjRef
         let f_helv2 = doc.get_font("Helvetica", .Some("WinAnsiEncoding"))?
@@ -2905,9 +3442,9 @@ test "doc Base14, Type1, TTF, UTF-8 fonts and encoder lifecycle" {
 
         // Default encoding for ZapfDingbats is FontSpecific, for Times-Roman is StandardEncoding
         let f_zd = doc.get_font("ZapfDingbats", .None)?
-        assert f_zd.get_encoding_name() == "FontSpecific"
+        assert core_font_get_encoding_name(f_zd) == "FontSpecific"
         let f_times = doc.get_font("Times-Roman", .None)?
-        assert f_times.get_encoding_name() == "StandardEncoding"
+        assert core_font_get_encoding_name(f_times) == "StandardEncoding"
 
         // Current encoder affects /Info serialization
         doc.set_current_encoder("WinAnsiEncoding")?
@@ -2917,7 +3454,7 @@ test "doc Base14, Type1, TTF, UTF-8 fonts and encoder lifecycle" {
         // UTF-8 + TrueType disk font
         doc.use_utf_encodings()?
         let enc_utf = doc.get_encoder("UTF-8")?
-        assert enc_utf.get_type() == .DoubleByte
+        assert core_encoder_get_type(enc_utf) == .DoubleByte
 
         let ttf_name = doc.load_ttfont_from_file("upstream/libharu/demo/ttfont/PenguinAttack.ttf", true)?
         let ttf_def = doc.get_font_def(ttf_name)?
@@ -2940,14 +3477,14 @@ test "doc Base14, Type1, TTF, UTF-8 fonts and encoder lifecycle" {
         assert f_t1.font_type == .Type1
 
         let p = doc.add_page()?
-        doc.pages_tree.pages[p].begin_text()?
-        doc.pages_tree.pages[p].set_font_and_size(f_helv, 14.0)?
-        doc.pages_tree.pages[p].text_out(72.0, 720.0, "Hola Base14")?
-        doc.pages_tree.pages[p].set_font_and_size(f_tt_utf, 14.0)?
-        doc.pages_tree.pages[p].text_out(72.0, 690.0, "Hola UTF8!")?
-        doc.pages_tree.pages[p].set_font_and_size(f_t1, 14.0)?
-        doc.pages_tree.pages[p].text_out(72.0, 660.0, "Hola Type1")?
-        doc.pages_tree.pages[p].end_text()?
+        core_page_begin_text(mut doc.pages_tree.pages[p])?
+        core_page_set_font_and_size(mut doc.pages_tree.pages[p], f_helv, 14.0)?
+        core_page_text_out(mut doc.pages_tree.pages[p], 72.0, 720.0, "Hola Base14")?
+        core_page_set_font_and_size(mut doc.pages_tree.pages[p], f_tt_utf, 14.0)?
+        core_page_text_out(mut doc.pages_tree.pages[p], 72.0, 690.0, "Hola UTF8!")?
+        core_page_set_font_and_size(mut doc.pages_tree.pages[p], f_t1, 14.0)?
+        core_page_text_out(mut doc.pages_tree.pages[p], 72.0, 660.0, "Hola Type1")?
+        core_page_end_text(mut doc.pages_tree.pages[p])?
 
         let pdf = doc.get_contents()?
         let v = pdf.view_of()
@@ -2959,9 +3496,9 @@ test "doc Base14, Type1, TTF, UTF-8 fonts and encoder lifecycle" {
         assert bytes_contain_str(v, "/Title <FEFF005000720075006500620061002000460033>")
 
         // Repeated serialization is deterministic and does not leak xref objects.
-        let xref_len = doc.xref.len()
+        let xref_len = core_xref_len(doc.xref)
         let pdf_again = doc.get_contents()?
-        assert doc.xref.len() == xref_len
+        assert core_xref_len(doc.xref) == xref_len
         let v_again = pdf_again.view_of()
         assert std.bytes.cmp(v, v_again) == .Equal
 
@@ -2984,20 +3521,20 @@ test "doc images loading, File2 delayed disk reload, masks, and XObject lifecycl
 
         // Load JPEG, PNG, Raw, and 1-bit CCITT images
         let jpg = doc.load_jpeg_image_from_file("upstream/libharu/demo/images/rgb.jpg")?
-        assert doc.images[jpg].get_width() == 240 && doc.images[jpg].get_height() == 320
+        assert core_image_get_width(doc.images[jpg]) == 240 && core_image_get_height(doc.images[jpg]) == 320
         assert doc.images[jpg].dict.filter == STREAM_FILTER_DCT_DECODE
 
         let png_rgba = doc.load_png_image_from_file("upstream/libharu/demo/pngsuite/basn6a08.png")?
-        assert doc.images[png_rgba].get_width() == 32
-        assert doc.images[png_rgba].dict.get_view("SMask").is_some()
+        assert core_image_get_width(doc.images[png_rgba]) == 32
+        assert core_pdf_dict_get_view(doc.images[png_rgba].dict, "SMask").is_some()
 
         // Copy basn2c08.png to TempDir for File2 delayed disk reload + deletion test
         let temp_png = dir.join("delayed.png")?
-        let png_src = MemStream.load_from_file("upstream/libharu/demo/pngsuite/basn2c08.png")?
-        std.sys.Fs.write(temp_png, png_src.view_of().to_vec())?
+        let png_src = core_mem_stream_load_from_file("upstream/libharu/demo/pngsuite/basn2c08.png")?
+        std.sys.Fs.write(temp_png, core_mem_stream_view_of(png_src).to_vec())?
         let png_f2 = doc.load_png_image_from_file2(temp_png)?
         assert doc.images[png_f2].delayed_loading
-        assert doc.images[png_f2].get_width() == 32
+        assert core_image_get_width(doc.images[png_f2]) == 32
 
         let raw_rgb = doc.load_raw_image_from_file(
             "upstream/libharu/demo/rawimage/32_32_rgb.dat", 32, 32, .DeviceRgb

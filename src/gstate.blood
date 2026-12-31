@@ -1,8 +1,3 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Graphics state stack ported from `src/hpdf_gstate.c` and `include/hpdf_gstate.h`.
@@ -12,8 +7,7 @@ namespace bpdf
 /// `font_ref` stores the indirect `/Font` resource reference and `font_idx`
 /// indexes into `Page.page_fonts`.
 @derive(Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct GState {
+priv struct GState {
     pub trans_matrix: TransMatrix,
     pub line_width: f32,
     pub line_cap: LineCap,
@@ -47,8 +41,7 @@ pub struct GState {
 }
 
 /// Returns a `GState` initialized to PDF / libharu defaults (`depth = 1`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn GState.default_state() -> GState {
+priv fn GState.default_state() -> GState {
     GState {
         trans_matrix: TransMatrix.identity(),
         line_width: DEF_LINEWIDTH,
@@ -71,10 +64,10 @@ pub fn GState.default_state() -> GState {
 
         cs_fill: .DeviceGray,
         cs_stroke: .DeviceGray,
-        rgb_fill: RgbColor.new(0.0, 0.0, 0.0),
-        rgb_stroke: RgbColor.new(0.0, 0.0, 0.0),
-        cmyk_fill: CmykColor.new(0.0, 0.0, 0.0, 0.0),
-        cmyk_stroke: CmykColor.new(0.0, 0.0, 0.0, 0.0),
+        rgb_fill: core_rgb_color_new(0.0, 0.0, 0.0),
+        rgb_stroke: core_rgb_color_new(0.0, 0.0, 0.0),
+        cmyk_fill: core_cmyk_color_new(0.0, 0.0, 0.0, 0.0),
+        cmyk_stroke: core_cmyk_color_new(0.0, 0.0, 0.0, 0.0),
         gray_fill: 0.0,
         gray_stroke: 0.0,
 
@@ -88,41 +81,35 @@ pub fn GState.default_state() -> GState {
 }
 
 /// Stack of graphics states bounded by `LIMIT_MAX_GSTATE`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct GStateStack {
+priv struct GStateStack {
     pub states: Vec<GState>,
 }
 
 /// Creates a `GStateStack` with the initial root state (`depth == 1`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn GStateStack.new() -> GStateStack {
+priv fn GStateStack.new() -> GStateStack {
     let states: Vec<GState> = Vec.with_capacity(8)
     states.push(GState.default_state())
     GStateStack { states: move states }
 }
 
 /// Returns a zero-copy view of the active top `GState`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn GStateStack.current(s: GStateStack) -> view GState {
+priv fn GStateStack.current(s: GStateStack) -> view GState {
     s.states[s.states.len() - 1]
 }
 
 /// Current stack nesting depth (`1` at root, max `LIMIT_MAX_GSTATE`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn GStateStack.depth(s: GStateStack) -> u32 {
+priv fn GStateStack.depth(s: GStateStack) -> u32 {
     s.states[s.states.len() - 1].depth
 }
 
 /// True if at least one saved state (`q`) can be restored (`Q`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn GStateStack.can_restore(s: GStateStack) -> bool {
+priv fn GStateStack.can_restore(s: GStateStack) -> bool {
     s.states.len() > 1
 }
 
 /// Pushes a copy of the current graphics state (`q`).
 /// Fails with `.ExceedGstateLimit` when `depth >= LIMIT_MAX_GSTATE`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn GStateStack.save(mut s: GStateStack) fails { Error } {
+priv fn GStateStack.save(mut s: GStateStack) fails { Error } {
     let cur = s.states[s.states.len() - 1]
     if cur.depth >= LIMIT_MAX_GSTATE {
         fail .ExceedGstateLimit
@@ -134,14 +121,43 @@ pub fn GStateStack.save(mut s: GStateStack) fails { Error } {
 
 /// Restores the previous graphics state (`Q`).
 /// Fails with `.PageCannotRestoreGstate` if already at the root state.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn GStateStack.restore(mut s: GStateStack) fails { Error } {
+priv fn GStateStack.restore(mut s: GStateStack) fails { Error } {
     if s.states.len() <= 1 {
         fail .PageCannotRestoreGstate
     }
     let _ = s.states.pop() catch {
         NotFound => fail .PageCannotRestoreGstate
     }
+}
+
+
+priv fn core_g_state_stack_can_restore(s: GStateStack) -> bool {
+    GStateStack.can_restore(s)
+}
+
+
+priv fn core_g_state_stack_current(s: GStateStack) -> view GState {
+    GStateStack.current(s)
+}
+
+
+priv fn core_g_state_stack_depth(s: GStateStack) -> u32 {
+    GStateStack.depth(s)
+}
+
+
+priv fn core_g_state_stack_restore(mut s: GStateStack) fails { Error } {
+    GStateStack.restore(mut s)?
+}
+
+
+priv fn core_g_state_stack_save(mut s: GStateStack) fails { Error } {
+    GStateStack.save(mut s)?
+}
+
+
+priv fn core_g_state_stack_new() -> GStateStack {
+    GStateStack.new()
 }
 
 test "gstate defaults and stack save/restore" {
@@ -160,7 +176,7 @@ test "gstate defaults and stack save/restore" {
     assert cur.trans_matrix.a == 1.0 && cur.trans_matrix.d == 1.0
 
     gs.states[0].line_width = 3.5
-    gs.states[0].rgb_fill = RgbColor.new(0.2, 0.4, 0.6)
+    gs.states[0].rgb_fill = core_rgb_color_new(0.2, 0.4, 0.6)
     gs.save()?
     assert gs.depth() == 2
     assert gs.can_restore()

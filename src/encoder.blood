@@ -1,63 +1,45 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Font encodings and Unicode/glyph-name tables ported from
 // `src/hpdf_encoder.c` and `include/hpdf_encoder.h`.
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENCODER_SIG_BYTES: u32 = 0x454E4344
-pub const CHAR_NOTDEF: str = ".notdef"
-pub const BASIC_ENCODER_FIRST_CHAR: u8 = 32
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const BASIC_ENCODER_LAST_CHAR: u8 = 255
+priv const ENCODER_SIG_BYTES: u32 = 0x454E4344
+priv const CHAR_NOTDEF: str = ".notdef"
+priv const BASIC_ENCODER_FIRST_CHAR: u8 = 32
+priv const BASIC_ENCODER_LAST_CHAR: u8 = 255
 
-pub const ENCODING_FONT_SPECIFIC: str = "FontSpecific"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENCODING_STANDARD: str = "StandardEncoding"
-pub const ENCODING_MAC_ROMAN: str = "MacRomanEncoding"
-pub const ENCODING_WIN_ANSI: str = "WinAnsiEncoding"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENCODING_ISO8859_2: str = "ISO8859-2"
-pub const ENCODING_ISO8859_3: str = "ISO8859-3"
-pub const ENCODING_ISO8859_4: str = "ISO8859-4"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENCODING_ISO8859_5: str = "ISO8859-5"
-pub const ENCODING_ISO8859_6: str = "ISO8859-6"
-pub const ENCODING_ISO8859_7: str = "ISO8859-7"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENCODING_ISO8859_8: str = "ISO8859-8"
-pub const ENCODING_ISO8859_9: str = "ISO8859-9"
-pub const ENCODING_ISO8859_10: str = "ISO8859-10"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENCODING_ISO8859_11: str = "ISO8859-11"
-pub const ENCODING_ISO8859_13: str = "ISO8859-13"
-pub const ENCODING_ISO8859_14: str = "ISO8859-14"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENCODING_ISO8859_15: str = "ISO8859-15"
-pub const ENCODING_ISO8859_16: str = "ISO8859-16"
-pub const ENCODING_CP1250: str = "CP1250"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENCODING_CP1251: str = "CP1251"
-pub const ENCODING_CP1252: str = "CP1252"
-pub const ENCODING_CP1253: str = "CP1253"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENCODING_CP1254: str = "CP1254"
-pub const ENCODING_CP1255: str = "CP1255"
-pub const ENCODING_CP1256: str = "CP1256"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENCODING_CP1257: str = "CP1257"
-pub const ENCODING_CP1258: str = "CP1258"
-pub const ENCODING_KOI8_R: str = "KOI8-R"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENCODING_UTF8: str = "UTF-8"
+priv const ENCODING_FONT_SPECIFIC: str = "FontSpecific"
+priv const ENCODING_STANDARD: str = "StandardEncoding"
+priv const ENCODING_MAC_ROMAN: str = "MacRomanEncoding"
+priv const ENCODING_WIN_ANSI: str = "WinAnsiEncoding"
+priv const ENCODING_ISO8859_2: str = "ISO8859-2"
+priv const ENCODING_ISO8859_3: str = "ISO8859-3"
+priv const ENCODING_ISO8859_4: str = "ISO8859-4"
+priv const ENCODING_ISO8859_5: str = "ISO8859-5"
+priv const ENCODING_ISO8859_6: str = "ISO8859-6"
+priv const ENCODING_ISO8859_7: str = "ISO8859-7"
+priv const ENCODING_ISO8859_8: str = "ISO8859-8"
+priv const ENCODING_ISO8859_9: str = "ISO8859-9"
+priv const ENCODING_ISO8859_10: str = "ISO8859-10"
+priv const ENCODING_ISO8859_11: str = "ISO8859-11"
+priv const ENCODING_ISO8859_13: str = "ISO8859-13"
+priv const ENCODING_ISO8859_14: str = "ISO8859-14"
+priv const ENCODING_ISO8859_15: str = "ISO8859-15"
+priv const ENCODING_ISO8859_16: str = "ISO8859-16"
+priv const ENCODING_CP1250: str = "CP1250"
+priv const ENCODING_CP1251: str = "CP1251"
+priv const ENCODING_CP1252: str = "CP1252"
+priv const ENCODING_CP1253: str = "CP1253"
+priv const ENCODING_CP1254: str = "CP1254"
+priv const ENCODING_CP1255: str = "CP1255"
+priv const ENCODING_CP1256: str = "CP1256"
+priv const ENCODING_CP1257: str = "CP1257"
+priv const ENCODING_CP1258: str = "CP1258"
+priv const ENCODING_KOI8_R: str = "KOI8-R"
+priv const ENCODING_UTF8: str = "UTF-8"
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum EncodingType {
+priv enum EncodingType {
     Standard,
     MacRoman,
     WinAnsi,
@@ -65,8 +47,7 @@ pub enum EncodingType {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum BaseEncodings {
+priv enum BaseEncodings {
     Standard,
     WinAnsi,
     MacRoman,
@@ -74,8 +55,7 @@ pub enum BaseEncodings {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct ParseTextRec {
+priv struct ParseTextRec {
     pub index: u64,
     pub len: u64,
     pub byte_type: ByteType,
@@ -85,30 +65,26 @@ pub struct ParseTextRec {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct CidRange {
+priv struct CidRange {
     pub from: u16,
     pub to: u16,
     pub cid: u16,
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct UnicodeMapEntry {
+priv struct UnicodeMapEntry {
     pub code: u16,
     pub unicode: u16,
 }
 
 @derive(Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct UnicodeGlyphPair {
+priv struct UnicodeGlyphPair {
     pub unicode: u16,
     pub glyph_name: str,
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum BasicEncId {
+priv enum BasicEncId {
     Custom,
     Standard,
     WinAnsi,
@@ -140,8 +116,7 @@ pub enum BasicEncId {
     Koi8R,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct BasicEncoderAttr {
+priv struct BasicEncoderAttr {
     pub builtin_id: BasicEncId,
     pub base_encoding: str,
     pub first_char: u8,
@@ -152,8 +127,7 @@ pub struct BasicEncoderAttr {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum CMapByteRule {
+priv enum CMapByteRule {
     CodeSpace,
     Rksj,
     EucJp,
@@ -164,8 +138,7 @@ pub enum CMapByteRule {
     EtenB5,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct CMapInitSpec {
+priv struct CMapInitSpec {
     pub byte_rule: CMapByteRule,
     pub writing_mode: WritingMode,
     pub registry: str,
@@ -177,8 +150,7 @@ pub struct CMapInitSpec {
 }
 
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum CjkBuiltinCmap {
+priv enum CjkBuiltinCmap {
     Custom,
     Rksj90msH,
     Rksj90msV,
@@ -198,8 +170,7 @@ pub enum CjkBuiltinCmap {
     EtenB5V,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct CMapEncoderAttr {
+priv struct CMapEncoderAttr {
     pub is_utf8: bool,
     pub builtin: CjkBuiltinCmap,
     pub byte_rule: CMapByteRule,
@@ -217,8 +188,7 @@ pub struct CMapEncoderAttr {
     pub xuid: [u32; 3],
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct Encoder {
+priv struct Encoder {
     pub sig_bytes: u32,
     pub name: str,
     pub encoder_type: EncoderType,
@@ -2123,8 +2093,7 @@ priv const UNICODE_MAP_KOI8_R: [u16; 224] = [
 ]
 
 /// Converts a UCS-2 Unicode codepoint to its Adobe Glyph List name (`.notdef` if absent).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn unicode_to_glyph_name(unicode: u16) -> str {
+priv fn unicode_to_glyph_name(unicode: u16) -> str {
     let lo: u64 = 0
     let hi: u64 = UNICODE_GLYPH_NAME_MAP.len()
     while lo < hi {
@@ -2147,8 +2116,7 @@ pub fn unicode_to_glyph_name(unicode: u16) -> str {
 }
 
 /// Converts an Adobe glyph name to its UCS-2 Unicode codepoint (`0` if unknown).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn glyph_name_to_unicode(glyph_name: str) -> u16 {
+priv fn glyph_name_to_unicode(glyph_name: str) -> u16 {
     for i in 0..UNICODE_GLYPH_NAME_MAP.len() {
         if UNICODE_GLYPH_NAME_MAP[i].glyph_name == glyph_name {
             return UNICODE_GLYPH_NAME_MAP[i].unicode
@@ -2157,8 +2125,7 @@ pub fn glyph_name_to_unicode(glyph_name: str) -> u16 {
     0
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn basic_builtin_unicode(id: BasicEncId, code: u8) -> u16 {
+priv fn basic_builtin_unicode(id: BasicEncId, code: u8) -> u16 {
     if code < BASIC_ENCODER_FIRST_CHAR {
         return 0
     }
@@ -2231,8 +2198,7 @@ priv fn find_builtin_encoding(encoding_name: str) -> Option<(BasicEncId, str, bo
 }
 
 /// Creates a built-in single-byte `Encoder` (`HPDF_BasicEncoder_New`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.new_basic(encoding_name: str) -> Encoder fails { Error } {
+priv fn Encoder.new_basic(encoding_name: str) -> Encoder fails { Error } {
     let (enc_id, base_name, has_diffs) = find_builtin_encoding(encoding_name) ?? fail .InvalidEncodingName
 
     let attr = BasicEncoderAttr {
@@ -2256,8 +2222,7 @@ pub fn Encoder.new_basic(encoding_name: str) -> Encoder fails { Error } {
 }
 
 /// Creates an uninitialized CMap `Encoder` (`HPDF_CMapEncoder_New`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.new_cmap(name: str, is_utf8: bool) -> Encoder {
+priv fn Encoder.new_cmap(name: str, is_utf8: bool) -> Encoder {
     Encoder {
         sig_bytes: ENCODER_SIG_BYTES,
         name: name.clone(),
@@ -2269,8 +2234,7 @@ pub fn Encoder.new_cmap(name: str, is_utf8: bool) -> Encoder {
 }
 
 /// Initializes CMap attribute storage (`HPDF_CMapEncoder_InitAttr`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.init_cmap_attr(mut e: Encoder) fails { Error } {
+priv fn Encoder.init_cmap_attr(mut e: Encoder) fails { Error } {
     if e.cmap.is_some() {
         fail .InvalidEncoder
     }
@@ -2304,8 +2268,7 @@ pub fn Encoder.init_cmap_attr(mut e: Encoder) fails { Error } {
 }
 
 /// Initializes a builtin CJK CMap `Encoder` backed by static `.rodata` tables.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.init_cjk_builtin(
+priv fn Encoder.init_cjk_builtin(
     mut e: Encoder,
     builtin: CjkBuiltinCmap,
     byte_rule: CMapByteRule,
@@ -2339,8 +2302,7 @@ pub fn Encoder.init_cjk_builtin(
     e.encoder_type = .DoubleByte
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cmap_effective_len(ranges: [CidRange]) -> u64 {
+priv fn cmap_effective_len(ranges: [CidRange]) -> u64 {
     let n = ranges.len()
     if n > 0 && ranges[n - 1].from == 0xFFFF && ranges[n - 1].to == 0xFFFF {
         n - 1
@@ -2349,8 +2311,7 @@ pub fn cmap_effective_len(ranges: [CidRange]) -> u64 {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn bsearch_cmap_ranges_opt(ranges: [CidRange], code: u16) -> Option<u16> {
+priv fn bsearch_cmap_ranges_opt(ranges: [CidRange], code: u16) -> Option<u16> {
     let lo: u64 = 0
     let hi = cmap_effective_len(ranges)
     while lo < hi {
@@ -2367,8 +2328,7 @@ pub fn bsearch_cmap_ranges_opt(ranges: [CidRange], code: u16) -> Option<u16> {
     .None
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn bsearch_unicode_entries(entries: [UnicodeMapEntry], code: u16) -> u16 {
+priv fn bsearch_unicode_entries(entries: [UnicodeMapEntry], code: u16) -> u16 {
     let n = entries.len()
     if n == 0 {
         return 0x25A1
@@ -2389,8 +2349,7 @@ pub fn bsearch_unicode_entries(entries: [UnicodeMapEntry], code: u16) -> u16 {
     0x25A1
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn find_code_by_unicode(entries: [UnicodeMapEntry], unicode: u16) -> Option<u16> {
+priv fn find_code_by_unicode(entries: [UnicodeMapEntry], unicode: u16) -> Option<u16> {
     let best: Option<u16> = .None
     let best_flat: u32 = 0x10000
     for i in 0..entries.len() {
@@ -2411,8 +2370,7 @@ pub fn find_code_by_unicode(entries: [UnicodeMapEntry], unicode: u16) -> Option<
     best
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn check_u16_list_nz(codes: [u16], code: u16) -> bool {
+priv fn check_u16_list_nz(codes: [u16], code: u16) -> bool {
     for i in 0..codes.len() {
         let c = codes[i]
         if c == 0 {
@@ -2425,8 +2383,7 @@ pub fn check_u16_list_nz(codes: [u16], code: u16) -> bool {
     false
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cjk_builtin_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
+priv fn cjk_builtin_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     match builtin {
         .Rksj90msH | .Rksj90msV | .Rksj90mspH | .EucH | .EucV => jp_cjk_to_cid(builtin, code),
         .KscMsUhcH | .KscMsUhcHwH | .KscMsUhcHwV | .KscEucH | .KscEucV => kr_cjk_to_cid(builtin, code),
@@ -2436,8 +2393,7 @@ pub fn cjk_builtin_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cjk_builtin_to_unicode(builtin: CjkBuiltinCmap, code: u16) -> u16 {
+priv fn cjk_builtin_to_unicode(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     match builtin {
         .Rksj90msH | .Rksj90msV | .Rksj90mspH | .EucH | .EucV => jp_cjk_to_unicode(builtin, code),
         .KscMsUhcH | .KscMsUhcHwH | .KscMsUhcHwV | .KscEucH | .KscEucV => kr_cjk_to_unicode(builtin, code),
@@ -2447,8 +2403,7 @@ pub fn cjk_builtin_to_unicode(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cjk_builtin_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) -> Option<u16> {
+priv fn cjk_builtin_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) -> Option<u16> {
     match builtin {
         .Rksj90msH | .Rksj90msV | .Rksj90mspH | .EucH | .EucV => jp_cjk_find_code_by_unicode(builtin, unicode),
         .KscMsUhcH | .KscMsUhcHwH | .KscMsUhcHwV | .KscEucH | .KscEucV => kr_cjk_find_code_by_unicode(builtin, unicode),
@@ -2458,16 +2413,54 @@ pub fn cjk_builtin_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) -
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cjk_builtin_check_jww(builtin: CjkBuiltinCmap, code: u16) -> bool {
+/// Fills a 65536-entry reverse Unicode->code map (`0xFFFF` means unassigned)
+/// from a sorted-by-code CJK Unicode table. When several codes map to the same
+/// Unicode scalar it keeps the same tie-break as `find_code_by_unicode`
+/// (smallest little-endian flattened code).
+priv fn fill_reverse_map_from_entries(entries: [UnicodeMapEntry], mut map: Vec<u16>) {
+    for i in 0..entries.len() {
+        let ent = entries[i]
+        if ent.unicode == 0xFFFF {
+            break
+        }
+        let u = ent.unicode.to_u64()
+        let old = map[u]
+        if old == 0xFFFF {
+            map[u] = ent.code
+        } else {
+            let old_l = (old & 0x00FF).to_u32()
+            let old_h = ((old >> 8) & 0x00FF).to_u32()
+            let new_l = (ent.code & 0x00FF).to_u32()
+            let new_h = ((ent.code >> 8) & 0x00FF).to_u32()
+            if new_l * 256 + new_h < old_l * 256 + old_h {
+                map[u] = ent.code
+            }
+        }
+    }
+}
+
+/// Builds the reverse Unicode->code table for a built-in CJK CMap.
+priv fn cjk_builtin_fill_reverse_map(builtin: CjkBuiltinCmap, mut map: Vec<u16>) {
+    match builtin {
+        .Rksj90msH | .Rksj90msV | .Rksj90mspH => fill_reverse_map_from_entries(CP932_UNICODE_ARRAY, mut map),
+        .EucH | .EucV => fill_reverse_map_from_entries(EUC_UNICODE_ARRAY, mut map),
+        .KscMsUhcH | .KscMsUhcHwH | .KscMsUhcHwV => fill_reverse_map_from_entries(CP949_UNICODE_ARRAY, mut map),
+        .KscEucH | .KscEucV => fill_reverse_map_from_entries(KSC_EUC_UNICODE_ARRAY, mut map),
+        .GbkEucH | .GbkEucV => fill_reverse_map_from_entries(CP936_UNICODE_ARRAY, mut map),
+        .GbEucH | .GbEucV => fill_reverse_map_from_entries(EUC_CN_UNICODE_ARRAY, mut map),
+        .EtenB5H | .EtenB5V => fill_reverse_map_from_entries(CP950_UNICODE_ARRAY, mut map),
+        .Custom => {}
+    }
+}
+
+priv fn cjk_builtin_check_jww(builtin: CjkBuiltinCmap, code: u16) -> bool {
     match builtin {
         .Rksj90msH | .Rksj90msV | .Rksj90mspH | .EucH | .EucV => jp_cjk_check_jww(builtin, code),
         _ => false,
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cjk_builtin_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
+priv fn cjk_builtin_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
     match builtin {
         .Rksj90msH | .Rksj90msV | .Rksj90mspH | .EucH | .EucV => jp_cjk_write_cmap_sections(builtin, mut s),
         .KscMsUhcH | .KscMsUhcHwH | .KscMsUhcHwV | .KscEucH | .KscEucV => kr_cjk_write_cmap_sections(builtin, mut s),
@@ -2477,8 +2470,7 @@ pub fn cjk_builtin_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cjk_builtin_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp_map: Vec<u16>) -> u32 {
+priv fn cjk_builtin_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp_map: Vec<u16>) -> u32 {
     match builtin {
         .Rksj90msH | .Rksj90msV | .Rksj90mspH | .EucH | .EucV => jp_cjk_fill_cid_to_gid(builtin, fontdef, mut tmp_map),
         .KscMsUhcH | .KscMsUhcHwH | .KscMsUhcHwV | .KscEucH | .KscEucV => kr_cjk_fill_cid_to_gid(builtin, fontdef, mut tmp_map),
@@ -2490,8 +2482,7 @@ pub fn cjk_builtin_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mu
 
 /// Materializes a builtin CJK CMap into the classic dense maps/ranges so that
 /// runtime customization (`add_cmap`, `set_unicode_array`, etc.) keeps working.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn materialize_builtin_cmap(
+priv fn materialize_builtin_cmap(
     mut cm: CMapEncoderAttr,
     csr: [CidRange],
     notdef: [CidRange],
@@ -2572,8 +2563,7 @@ pub fn materialize_builtin_cmap(
 }
 
 /// Converts a builtin static-table CMap encoder into a mutable custom CMap.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.materialize_cjk_builtin(mut e: Encoder) {
+priv fn Encoder.materialize_cjk_builtin(mut e: Encoder) {
     let taken = std.mem.replace(mut e.cmap, .None)
     match move taken {
         .Some(cm) => {
@@ -2603,8 +2593,7 @@ priv fn Encoder.prepare_custom_cmap(mut e: Encoder) {
 
 /// Initializes a CJK CMap `Encoder` with horizontal/vertical CID ranges, code space
 /// ranges, notdef range, Unicode mapping entries, optional JWW line heads, and metadata.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.init_cjk_cmap(
+priv fn Encoder.init_cjk_cmap(
     mut e: Encoder,
     cmap_h: [CidRange],
     cmap_v: [CidRange],
@@ -2645,20 +2634,18 @@ pub fn Encoder.init_cjk_cmap(
 }
 
 /// Registers a list of uninitialized CJK CMap encoder names in `doc`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn register_cmap_encoder_names(mut doc: Document, names: [str]) fails { Error } {
-    if !doc.has_doc() {
+priv fn register_cmap_encoder_names(mut doc: Document, names: [str]) fails { Error } {
+    if !core_document_has_doc(doc) {
         fail .InvalidDocument
     }
     for i in 0..names.len() {
         let enc = Encoder.new_cmap(names[i], false)
-        let _idx = doc.register_encoder(move enc)?
+        let _idx = core_document_register_encoder(mut doc, move enc)?
     }
 }
 
 /// Runs deferred initialization when an uninitialized encoder is retrieved.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.ensure_initialized(mut e: Encoder) fails { Error } {
+priv fn Encoder.ensure_initialized(mut e: Encoder) fails { Error } {
     if e.encoder_type != .Uninitialized {
         return
     }
@@ -2681,21 +2668,18 @@ pub fn Encoder.ensure_initialized(mut e: Encoder) fails { Error } {
     fail .InvalidEncoder
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.validate(e: Encoder) -> bool {
+priv fn Encoder.validate(e: Encoder) -> bool {
     e.sig_bytes == ENCODER_SIG_BYTES
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.get_type(e: Encoder) -> EncoderType {
+priv fn Encoder.get_type(e: Encoder) -> EncoderType {
     if !e.validate() {
         return .Unknown
     }
     e.encoder_type
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.get_writing_mode(e: Encoder) -> WritingMode {
+priv fn Encoder.get_writing_mode(e: Encoder) -> WritingMode {
     if !e.validate() {
         return .Horizontal
     }
@@ -2707,8 +2691,7 @@ pub fn Encoder.get_writing_mode(e: Encoder) -> WritingMode {
     .Horizontal
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.set_parse_text(_e: Encoder, len: u64) -> ParseTextRec {
+priv fn Encoder.set_parse_text(_e: Encoder, len: u64) -> ParseTextRec {
     ParseTextRec {
         index: 0,
         len: len,
@@ -2719,8 +2702,7 @@ pub fn Encoder.set_parse_text(_e: Encoder, len: u64) -> ParseTextRec {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.byte_type_step(e: Encoder, text: [u8], mut state: ParseTextRec) -> ByteType {
+priv fn Encoder.byte_type_step(e: Encoder, text: [u8], mut state: ParseTextRec) -> ByteType {
     if e.encoder_type != .DoubleByte {
         if state.index >= state.len || state.index >= text.len() {
             return .Unknown
@@ -2754,8 +2736,7 @@ pub fn Encoder.byte_type_step(e: Encoder, text: [u8], mut state: ParseTextRec) -
     state.byte_type
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cmap_byte_rule_is_lead(rule: CMapByteRule, b: u8) -> bool {
+priv fn cmap_byte_rule_is_lead(rule: CMapByteRule, b: u8) -> bool {
     match rule {
         .Rksj => rksj_is_lead_byte(b),
         .EucJp => euc_jp_is_lead_byte(b),
@@ -2768,8 +2749,7 @@ pub fn cmap_byte_rule_is_lead(rule: CMapByteRule, b: u8) -> bool {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cmap_byte_rule_is_trail(rule: CMapByteRule, b: u8) -> bool {
+priv fn cmap_byte_rule_is_trail(rule: CMapByteRule, b: u8) -> bool {
     match rule {
         .Rksj => rksj_is_trail_byte(b),
         .EucJp => euc_jp_is_trail_byte(b),
@@ -2825,8 +2805,7 @@ priv fn Encoder.cmap_is_trail_byte(e: Encoder, b: u8) -> bool {
 }
 
 /// Returns the byte classification at byte `index` (`HPDF_Encoder_GetByteType`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.get_byte_type(e: Encoder, text: [u8], index: u64) -> ByteType {
+priv fn Encoder.get_byte_type(e: Encoder, text: [u8], index: u64) -> ByteType {
     if !e.validate() {
         return .Unknown
     }
@@ -2852,8 +2831,7 @@ priv fn cmap_flat_index(code: u16) -> u64 {
 }
 
 /// Converts a 1- or 2-byte character code to UCS-2 Unicode (`HPDF_Encoder_ToUnicode`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.to_unicode(e: Encoder, code: u16) -> u16 {
+priv fn Encoder.to_unicode(e: Encoder, code: u16) -> u16 {
     if !e.validate() {
         return 0
     }
@@ -2885,8 +2863,7 @@ pub fn Encoder.to_unicode(e: Encoder, code: u16) -> u16 {
 }
 
 /// Converts the active character in `state` (supporting UTF-8 multi-byte scalars) to UCS-2 Unicode.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.to_unicode_with_state(e: Encoder, code: u16, state: ParseTextRec) -> u16 {
+priv fn Encoder.to_unicode_with_state(e: Encoder, code: u16, state: ParseTextRec) -> u16 {
     if !e.validate() {
         return 0
     }
@@ -2896,14 +2873,12 @@ pub fn Encoder.to_unicode_with_state(e: Encoder, code: u16, state: ParseTextRec)
     e.to_unicode(code)
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.get_unicode(e: Encoder, code: u16) -> u16 {
+priv fn Encoder.get_unicode(e: Encoder, code: u16) -> u16 {
     e.to_unicode(code)
 }
 
 /// Maps a 1- or 2-byte code to a CID (`HPDF_CMapEncoder_ToCID`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.to_cid(e: Encoder, code: u16) -> u16 {
+priv fn Encoder.to_cid(e: Encoder, code: u16) -> u16 {
     if e.cmap is .Some(cm) {
         if cm.builtin != .Custom {
             return cjk_builtin_to_cid(cm.builtin, code)
@@ -2917,8 +2892,7 @@ pub fn Encoder.to_cid(e: Encoder, code: u16) -> u16 {
 }
 
 /// Encodes `text` to big-endian UTF-16 bytes when the encoder transforms text (e.g. UTF-8).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.encode_text(e: Encoder, text: [u8]) -> Vec<u8> {
+priv fn Encoder.encode_text(e: Encoder, text: [u8]) -> Vec<u8> {
     if e.is_utf8 {
         return utf8_encode_text(e, text)
     }
@@ -2927,8 +2901,7 @@ pub fn Encoder.encode_text(e: Encoder, text: [u8]) -> Vec<u8> {
 
 /// Encodes `text` as a PDF UTF-16BE string payload starting with BOM `0xFE 0xFF`
 /// (matching `HPDF_String_Write` when an encoder is present).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.encode_pdf_string(e: Encoder, text: [u8]) -> Vec<u8> {
+priv fn Encoder.encode_pdf_string(e: Encoder, text: [u8]) -> Vec<u8> {
     let out = std.bytes.Bytes.with_capacity(2 + text.len() * 2)
     out.push_byte(0xFE)
     out.push_byte(0xFF)
@@ -2957,8 +2930,7 @@ pub fn Encoder.encode_pdf_string(e: Encoder, text: [u8]) -> Vec<u8> {
 /// (the byte-oriented equivalent of libharu's `HPDF_String_Write`), falling back to
 /// `?` when the encoding cannot represent the scalar. UTF-8/CMap encoders consume
 /// the UTF-8 bytes directly through their decoder.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.encode_pdf_string_text(e: Encoder, text: str) -> Vec<u8> {
+priv fn Encoder.encode_pdf_string_text(e: Encoder, text: str) -> Vec<u8> {
     if e.encoder_type == .SingleByte {
         if e.basic is .Some(basic) {
             let mapped = std.bytes.Bytes.with_capacity(text.len())
@@ -2990,8 +2962,7 @@ pub fn Encoder.encode_pdf_string_text(e: Encoder, text: str) -> Vec<u8> {
     e.encode_pdf_string(raw)
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.add_cmap(mut e: Encoder, ranges: [CidRange]) fails { Error } {
+priv fn Encoder.add_cmap(mut e: Encoder, ranges: [CidRange]) fails { Error } {
     e.prepare_custom_cmap()
     let taken = std.mem.replace(mut e.cmap, .None)
     match move taken {
@@ -3019,8 +2990,7 @@ pub fn Encoder.add_cmap(mut e: Encoder, ranges: [CidRange]) fails { Error } {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.add_notdef_range(mut e: Encoder, range: CidRange) fails { Error } {
+priv fn Encoder.add_notdef_range(mut e: Encoder, range: CidRange) fails { Error } {
     e.prepare_custom_cmap()
     let taken = std.mem.replace(mut e.cmap, .None)
     match move taken {
@@ -3032,8 +3002,7 @@ pub fn Encoder.add_notdef_range(mut e: Encoder, range: CidRange) fails { Error }
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.add_code_space_range(mut e: Encoder, range: CidRange) fails { Error } {
+priv fn Encoder.add_code_space_range(mut e: Encoder, range: CidRange) fails { Error } {
     e.prepare_custom_cmap()
     let taken = std.mem.replace(mut e.cmap, .None)
     match move taken {
@@ -3045,8 +3014,7 @@ pub fn Encoder.add_code_space_range(mut e: Encoder, range: CidRange) fails { Err
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.set_unicode_array(mut e: Encoder, entries: [UnicodeMapEntry]) fails { Error } {
+priv fn Encoder.set_unicode_array(mut e: Encoder, entries: [UnicodeMapEntry]) fails { Error } {
     e.prepare_custom_cmap()
     let taken = std.mem.replace(mut e.cmap, .None)
     match move taken {
@@ -3067,8 +3035,7 @@ pub fn Encoder.set_unicode_array(mut e: Encoder, entries: [UnicodeMapEntry]) fai
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.add_jww_line_head(mut e: Encoder, codes: [u16]) fails { Error } {
+priv fn Encoder.add_jww_line_head(mut e: Encoder, codes: [u16]) fails { Error } {
     e.prepare_custom_cmap()
     let taken = std.mem.replace(mut e.cmap, .None)
     match move taken {
@@ -3099,8 +3066,7 @@ pub fn Encoder.add_jww_line_head(mut e: Encoder, codes: [u16]) fails { Error } {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.check_jww_line_head(e: Encoder, code: u16) -> bool {
+priv fn Encoder.check_jww_line_head(e: Encoder, code: u16) -> bool {
     if !e.validate() || e.encoder_type != .DoubleByte {
         return false
     }
@@ -3133,8 +3099,7 @@ priv fn basic_attr_unicode_and_diff(b: BasicEncoderAttr, code: u8) -> (u16, bool
 }
 
 /// Applies `/Encoding` entry onto a font `PdfDict` (`HPDF_BasicEncoder_Write` equivalent).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.write_to_dict(e: Encoder, mut font_dict: PdfDict) fails { Error } {
+priv fn Encoder.write_to_dict(e: Encoder, mut font_dict: PdfDict) fails { Error } {
     if e.encoder_type != .SingleByte {
         return
     }
@@ -3143,28 +3108,27 @@ pub fn Encoder.write_to_dict(e: Encoder, mut font_dict: PdfDict) fails { Error }
         return
     }
     if !b.has_differences {
-        font_dict.add_name("Encoding", b.base_encoding)?
+        core_pdf_dict_add_name(mut font_dict, "Encoding", b.base_encoding)?
         return
     }
-    let enc_dict = PdfDict.new()
-    enc_dict.add_name("Type", "Encoding")?
-    enc_dict.add_name("BaseEncoding", b.base_encoding)?
-    let diffs = PdfArray.new()
+    let enc_dict = core_pdf_dict_new()
+    core_pdf_dict_add_name(mut enc_dict, "Type", "Encoding")?
+    core_pdf_dict_add_name(mut enc_dict, "BaseEncoding", b.base_encoding)?
+    let diffs = core_pdf_array_new()
     for i in b.first_char.to_u64()..=b.last_char.to_u64() {
         let (u, is_diff) = basic_attr_unicode_and_diff(b, i.to_u8())
         if is_diff {
-            diffs.add_number(i.to_i32())?
+            core_pdf_array_add_number(mut diffs, i.to_i32())?
             let gname = unicode_to_glyph_name(u)
-            diffs.add_name(gname)?
+            core_pdf_array_add_name(mut diffs, gname)?
         }
     }
-    enc_dict.add("Differences", .Array(move diffs))?
-    font_dict.add("Encoding", .Dict(move enc_dict))?
+    core_pdf_dict_add(mut enc_dict, "Differences", .Array(move diffs))?
+    core_pdf_dict_add(mut font_dict, "Encoding", .Dict(move enc_dict))?
 }
 
 /// Serializes the `/Encoding` entry directly to `out` (`HPDF_BasicEncoder_Write`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Encoder.write(e: Encoder, mut out: MemStream) {
+priv fn Encoder.write(e: Encoder, mut out: MemStream) {
     if e.encoder_type != .SingleByte {
         return
     }
@@ -3173,29 +3137,144 @@ pub fn Encoder.write(e: Encoder, mut out: MemStream) {
         return
     }
     if b.has_differences {
-        out.write_str("/Encoding <<
+        core_mem_stream_write_str(mut out, "/Encoding <<
 /Type /Encoding
 /BaseEncoding ")
     } else {
-        out.write_str("/Encoding ")
+        core_mem_stream_write_str(mut out, "/Encoding ")
     }
-    out.write_escape_name(b.base_encoding)
-    out.write_byte(0x0A)
+    core_mem_stream_write_escape_name(mut out, b.base_encoding)
+    core_mem_stream_write_byte(mut out, 0x0A)
     if b.has_differences {
-        out.write_str("/Differences [")
+        core_mem_stream_write_str(mut out, "/Differences [")
         for i in b.first_char.to_u64()..=b.last_char.to_u64() {
             let (u, is_diff) = basic_attr_unicode_and_diff(b, i.to_u8())
             if is_diff {
-                out.write_uint(i.to_u32())
-                out.write_byte(0x20)
-                out.write_escape_name(unicode_to_glyph_name(u))
-                out.write_byte(0x20)
+                core_mem_stream_write_uint(mut out, i.to_u32())
+                core_mem_stream_write_byte(mut out, 0x20)
+                core_mem_stream_write_escape_name(mut out, unicode_to_glyph_name(u))
+                core_mem_stream_write_byte(mut out, 0x20)
             }
         }
-        out.write_str("]
+        core_mem_stream_write_str(mut out, "]
 >>
 ")
     }
+}
+
+
+priv fn core_encoder_add_cmap(mut e: Encoder, ranges: [CidRange]) fails { Error } {
+    Encoder.add_cmap(mut e, ranges)?
+}
+
+
+priv fn core_encoder_add_code_space_range(mut e: Encoder, range: CidRange) fails { Error } {
+    Encoder.add_code_space_range(mut e, range)?
+}
+
+
+priv fn core_encoder_add_notdef_range(mut e: Encoder, range: CidRange) fails { Error } {
+    Encoder.add_notdef_range(mut e, range)?
+}
+
+
+priv fn core_encoder_check_jww_line_head(e: Encoder, code: u16) -> bool {
+    Encoder.check_jww_line_head(e, code)
+}
+
+
+priv fn core_encoder_encode_pdf_string(e: Encoder, text: [u8]) -> Vec<u8> {
+    Encoder.encode_pdf_string(e, text)
+}
+
+
+priv fn core_encoder_encode_pdf_string_text(e: Encoder, text: str) -> Vec<u8> {
+    Encoder.encode_pdf_string_text(e, text)
+}
+
+
+priv fn core_encoder_encode_text(e: Encoder, text: [u8]) -> Vec<u8> {
+    Encoder.encode_text(e, text)
+}
+
+
+priv fn core_encoder_ensure_initialized(mut e: Encoder) fails { Error } {
+    Encoder.ensure_initialized(mut e)?
+}
+
+
+priv fn core_encoder_get_byte_type(e: Encoder, text: [u8], index: u64) -> ByteType {
+    Encoder.get_byte_type(e, text, index)
+}
+
+
+priv fn core_encoder_get_type(e: Encoder) -> EncoderType {
+    Encoder.get_type(e)
+}
+
+
+priv fn core_encoder_get_unicode(e: Encoder, code: u16) -> u16 {
+    Encoder.get_unicode(e, code)
+}
+
+
+priv fn core_encoder_get_writing_mode(e: Encoder) -> WritingMode {
+    Encoder.get_writing_mode(e)
+}
+
+
+priv fn core_encoder_init_cjk_builtin(mut e: Encoder, builtin: CjkBuiltinCmap, byte_rule: CMapByteRule, writing_mode: WritingMode, registry: str, ordering: str, supplement: i32, uid_offset: i32, xuid: [u32; 3]) fails { Error } {
+    Encoder.init_cjk_builtin(mut e, builtin, byte_rule, writing_mode, registry, ordering, supplement, uid_offset, xuid)?
+}
+
+
+priv fn core_encoder_init_cmap_attr(mut e: Encoder) fails { Error } {
+    Encoder.init_cmap_attr(mut e)?
+}
+
+
+priv fn core_encoder_new_basic(encoding_name: str) -> Encoder fails { Error } {
+    Encoder.new_basic(encoding_name)?
+}
+
+
+priv fn core_encoder_new_cmap(name: str, is_utf8: bool) -> Encoder {
+    Encoder.new_cmap(name, is_utf8)
+}
+
+
+priv fn core_encoder_set_parse_text(arg_0: Encoder, len: u64) -> ParseTextRec {
+    Encoder.set_parse_text(arg_0, len)
+}
+
+
+priv fn core_encoder_to_unicode(e: Encoder, code: u16) -> u16 {
+    Encoder.to_unicode(e, code)
+}
+
+
+priv fn core_encoder_validate(e: Encoder) -> bool {
+    Encoder.validate(e)
+}
+
+
+priv fn core_encoder_write_to_dict(e: Encoder, mut font_dict: PdfDict) fails { Error } {
+    Encoder.write_to_dict(e, mut font_dict)?
+}
+
+
+priv fn core_encoder_byte_type_step(e: Encoder, text: [u8], mut state: ParseTextRec) -> ByteType {
+    Encoder.byte_type_step(e, text, mut state)
+}
+
+
+priv fn core_encoder_to_cid(e: Encoder, code: u16) -> u16 {
+    Encoder.to_cid(e, code)
+}
+
+
+priv fn core_encoder_to_unicode_with_state(e: Encoder, code: u16, state: ParseTextRec) -> u16 {
+    Encoder.to_unicode_with_state(e, code, state)
 }
 
 test "encoder basic WinAnsi, Standard, MacRoman, FontSpecific and ISO/CP differences" {
@@ -3209,7 +3288,7 @@ test "encoder basic WinAnsi, Standard, MacRoman, FontSpecific and ISO/CP differe
     assert win.to_unicode(0x10) == 0x0000 // control char < 32
     assert win.to_unicode(300) == 0x0000  // > 255
 
-    let ms_win = MemStream.new()
+    let ms_win = core_mem_stream_new()
     win.write(mut ms_win)
     assert ms_win.buf.to_str()? == "/Encoding /WinAnsiEncoding
 "
@@ -3223,13 +3302,13 @@ test "encoder basic WinAnsi, Standard, MacRoman, FontSpecific and ISO/CP differe
 
     let fs = Encoder.new_basic(ENCODING_FONT_SPECIFIC)?
     assert fs.to_unicode(0xFF) == 0x00FF
-    let ms_fs = MemStream.new()
+    let ms_fs = core_mem_stream_new()
     fs.write(mut ms_fs)
-    assert ms_fs.len() == 0
+    assert core_mem_stream_len(ms_fs) == 0
 
     let iso2 = Encoder.new_basic(ENCODING_ISO8859_2)?
     assert iso2.to_unicode(0xA1) == 0x0104 // Aogonek
-    let ms_iso2 = MemStream.new()
+    let ms_iso2 = core_mem_stream_new()
     iso2.write(mut ms_iso2)
     let out_iso2 = ms_iso2.buf.to_str()?
     assert out_iso2.contains("/BaseEncoding /WinAnsiEncoding")

@@ -1,20 +1,13 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Simplified Chinese (CNS) CMap encoders (`GBK-EUC-H`, `GBK-EUC-V`, `GB-EUC-H`,
 // `GB-EUC-V`) and Unicode tables ported from `src/hpdf_encoder_cns.c`
 // (`CMAP_ARRAY_GBK_EUC_V` and `CMAP_ARRAY_GB_EUC_V` share the identical table).
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENCODING_GBK_EUC_H: str = "GBK-EUC-H"
-pub const ENCODING_GBK_EUC_V: str = "GBK-EUC-V"
-pub const ENCODING_GB_EUC_H: str = "GB-EUC-H"
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub const ENCODING_GB_EUC_V: str = "GB-EUC-V"
+priv const ENCODING_GBK_EUC_H: str = "GBK-EUC-H"
+priv const ENCODING_GBK_EUC_V: str = "GBK-EUC-V"
+priv const ENCODING_GB_EUC_H: str = "GB-EUC-H"
+priv const ENCODING_GB_EUC_V: str = "GB-EUC-V"
 
 priv const CP936_UNICODE_ARRAY: [UnicodeMapEntry; 24071] = [
     UnicodeMapEntry { code: 0x0000, unicode: 0x0000 },
@@ -35999,33 +35992,28 @@ priv const GB_EUC_CSR: [CidRange; 2] = [
 ]
 
 /// GBK-EUC (CP936) lead-byte predicate (`GBK_EUC_IsLeadByte`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn gbk_euc_is_lead_byte(b: u8) -> bool {
+priv fn gbk_euc_is_lead_byte(b: u8) -> bool {
     b >= 0x81 && b <= 0xFE
 }
 
 /// GBK-EUC (CP936) trail-byte predicate (`GBK_EUC_IsTrialByte`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn gbk_euc_is_trail_byte(b: u8) -> bool {
+priv fn gbk_euc_is_trail_byte(b: u8) -> bool {
     b >= 0x40 && b <= 0xFE
 }
 
 /// GB-EUC lead-byte predicate (`GB_EUC_IsLeadByte`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn gb_euc_is_lead_byte(b: u8) -> bool {
+priv fn gb_euc_is_lead_byte(b: u8) -> bool {
     b >= 0xA1 && b <= 0xFE
 }
 
 /// GB-EUC trail-byte predicate (`GB_EUC_IsTrialByte`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn gb_euc_is_trail_byte(b: u8) -> bool {
+priv fn gb_euc_is_trail_byte(b: u8) -> bool {
     b >= 0xA1 && b <= 0xFE
 }
 
 priv const CNS_NOTDEF_7716: [CidRange; 1] = [CidRange { from: 0x00, to: 0x1F, cid: 7716 }]
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cns_cjk_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
+priv fn cns_cjk_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     match builtin {
         .GbkEucH => bsearch_cmap_ranges_opt(CMAP_ARRAY_GBK_EUC_H, code) ?? 0,
         .GbkEucV => {
@@ -36045,8 +36033,7 @@ pub fn cns_cjk_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cns_cjk_to_unicode(builtin: CjkBuiltinCmap, code: u16) -> u16 {
+priv fn cns_cjk_to_unicode(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     match builtin {
         .GbkEucH | .GbkEucV => bsearch_unicode_entries(CP936_UNICODE_ARRAY, code),
         .GbEucH | .GbEucV => bsearch_unicode_entries(EUC_CN_UNICODE_ARRAY, code),
@@ -36054,8 +36041,7 @@ pub fn cns_cjk_to_unicode(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cns_cjk_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) -> Option<u16> {
+priv fn cns_cjk_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) -> Option<u16> {
     match builtin {
         .GbkEucH | .GbkEucV => find_code_by_unicode(CP936_UNICODE_ARRAY, unicode),
         .GbEucH | .GbEucV => find_code_by_unicode(EUC_CN_UNICODE_ARRAY, unicode),
@@ -36063,8 +36049,7 @@ pub fn cns_cjk_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) -> Op
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cns_cjk_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
+priv fn cns_cjk_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
     match builtin {
         .GbkEucH => write_cmap_sections_from_slices(GBK_EUC_CSR, CNS_NOTDEF_7716, CMAP_ARRAY_GBK_EUC_H, [], mut s),
         .GbkEucV => write_cmap_sections_from_slices(GBK_EUC_CSR, CNS_NOTDEF_7716, CMAP_ARRAY_GBK_EUC_H, CMAP_ARRAY_GBK_EUC_V, mut s),
@@ -36074,8 +36059,7 @@ pub fn cns_cjk_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cns_cjk_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp_map: Vec<u16>) -> u32 {
+priv fn cns_cjk_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp_map: Vec<u16>) -> u32 {
     match builtin {
         .GbkEucH => fill_cid_to_gid_from_slices(CMAP_ARRAY_GBK_EUC_H, [], CP936_UNICODE_ARRAY, fontdef, mut tmp_map),
         .GbkEucV => fill_cid_to_gid_from_slices(CMAP_ARRAY_GBK_EUC_H, CMAP_ARRAY_GBK_EUC_V, CP936_UNICODE_ARRAY, fontdef, mut tmp_map),
@@ -36085,8 +36069,7 @@ pub fn cns_cjk_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tm
     }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn cns_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
+priv fn cns_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
     match builtin {
         .GbkEucH => materialize_builtin_cmap(mut cm, GBK_EUC_CSR, CNS_NOTDEF_7716, CMAP_ARRAY_GBK_EUC_H, [], CP936_UNICODE_ARRAY, []),
         .GbkEucV => materialize_builtin_cmap(mut cm, GBK_EUC_CSR, CNS_NOTDEF_7716, CMAP_ARRAY_GBK_EUC_H, CMAP_ARRAY_GBK_EUC_V, CP936_UNICODE_ARRAY, []),
@@ -36097,23 +36080,22 @@ pub fn cns_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
 }
 
 /// Initializes a Simplified Chinese CMap `Encoder` if `e.name` matches one.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn init_cjk_encoder_cns(mut e: Encoder) -> bool fails { Error } {
+priv fn init_cjk_encoder_cns(mut e: Encoder) -> bool fails { Error } {
     match e.name {
         "GBK-EUC-H" => {
-            e.init_cjk_builtin(.GbkEucH, .GbkEuc, .Horizontal, "Adobe", "GB1", 2, -1, [1, 10, 25377])?
+            core_encoder_init_cjk_builtin(mut e, .GbkEucH, .GbkEuc, .Horizontal, "Adobe", "GB1", 2, -1, [1, 10, 25377])?
             true
         }
         "GBK-EUC-V" => {
-            e.init_cjk_builtin(.GbkEucV, .GbkEuc, .Vertical, "Adobe", "GB1", 2, -1, [1, 10, 25378])?
+            core_encoder_init_cjk_builtin(mut e, .GbkEucV, .GbkEuc, .Vertical, "Adobe", "GB1", 2, -1, [1, 10, 25378])?
             true
         }
         "GB-EUC-H" => {
-            e.init_cjk_builtin(.GbEucH, .GbEuc, .Horizontal, "Adobe", "GB1", 0, 100, [1, 10, 25360])?
+            core_encoder_init_cjk_builtin(mut e, .GbEucH, .GbEuc, .Horizontal, "Adobe", "GB1", 0, 100, [1, 10, 25360])?
             true
         }
         "GB-EUC-V" => {
-            e.init_cjk_builtin(.GbEucV, .GbEuc, .Vertical, "Adobe", "GB1", 0, 310, [1, 10, 25361])?
+            core_encoder_init_cjk_builtin(mut e, .GbEucV, .GbEuc, .Vertical, "Adobe", "GB1", 0, 310, [1, 10, 25361])?
             true
         }
         _ => false,
@@ -36122,8 +36104,7 @@ pub fn init_cjk_encoder_cns(mut e: Encoder) -> bool fails { Error } {
 
 /// Registers the 4 Simplified Chinese CMap encoders (`GBK-EUC-H`, `GBK-EUC-V`,
 /// `GB-EUC-H`, `GB-EUC-V`) in `doc` (`HPDF_UseCNSEncodings`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Document.use_cns_encodings(mut doc: Document) fails { Error } {
+priv fn core_document_use_cns_encodings(mut doc: Document) fails { Error } {
     let names: [str; 4] = [
         ENCODING_GBK_EUC_H, ENCODING_GBK_EUC_V, ENCODING_GB_EUC_H, ENCODING_GB_EUC_V,
     ]
@@ -36131,26 +36112,26 @@ pub fn Document.use_cns_encodings(mut doc: Document) fails { Error } {
 }
 
 test "encoder_cns all 4 CNS CMap encoders, to_cid, to_unicode, byte_type and vertical" {
-    let doc = Document.new()?
-    doc.use_cns_encodings()?
+    let doc = core_document_new()?
+    core_document_use_cns_encodings(mut doc)?
     assert doc.encoders.len() == 4
-    assert (try doc.use_cns_encodings()).err() == .Some(.DuplicateRegistration)
+    assert (try core_document_use_cns_encodings(mut doc)).err() == .Some(.DuplicateRegistration)
 
-    let gbk_h = doc.get_encoder(ENCODING_GBK_EUC_H)?
-    assert gbk_h.get_type() == .DoubleByte && gbk_h.get_writing_mode() == .Horizontal
-    assert gbk_h.to_cid(0x0020) == 7716
-    assert gbk_h.to_unicode(0xC4E3) == 0x4F60 // 'ni' in GBK
-    assert gbk_h.to_unicode(0xBAC3) == 0x597D // 'hao' in GBK
+    let gbk_h = core_document_get_encoder(mut doc, ENCODING_GBK_EUC_H)?
+    assert core_encoder_get_type(gbk_h) == .DoubleByte && core_encoder_get_writing_mode(gbk_h) == .Horizontal
+    assert core_encoder_to_cid(gbk_h, 0x0020) == 7716
+    assert core_encoder_to_unicode(gbk_h, 0xC4E3) == 0x4F60 // 'ni' in GBK
+    assert core_encoder_to_unicode(gbk_h, 0xBAC3) == 0x597D // 'hao' in GBK
     let gbk_sample: [u8; 3] = [0xC4, 0xE3, 0x41]
-    assert gbk_h.get_byte_type(gbk_sample, 0) == .Lead
-    assert gbk_h.get_byte_type(gbk_sample, 1) == .Trail
-    assert gbk_h.get_byte_type(gbk_sample, 2) == .Single
+    assert core_encoder_get_byte_type(gbk_h, gbk_sample, 0) == .Lead
+    assert core_encoder_get_byte_type(gbk_h, gbk_sample, 1) == .Trail
+    assert core_encoder_get_byte_type(gbk_h, gbk_sample, 2) == .Single
 
-    let gbk_v = doc.get_encoder(ENCODING_GBK_EUC_V)?
-    assert gbk_v.get_writing_mode() == .Vertical && gbk_v.to_cid(0xA1A2) == 575
+    let gbk_v = core_document_get_encoder(mut doc, ENCODING_GBK_EUC_V)?
+    assert core_encoder_get_writing_mode(gbk_v) == .Vertical && core_encoder_to_cid(gbk_v, 0xA1A2) == 575
 
-    let gb_h = doc.get_encoder(ENCODING_GB_EUC_H)?
-    assert gb_h.to_unicode(0xC4E3) == 0x4F60
-    let gb_v = doc.get_encoder(ENCODING_GB_EUC_V)?
-    assert gb_v.get_writing_mode() == .Vertical && gb_v.to_cid(0xA1A2) == 575
+    let gb_h = core_document_get_encoder(mut doc, ENCODING_GB_EUC_H)?
+    assert core_encoder_to_unicode(gb_h, 0xC4E3) == 0x4F60
+    let gb_v = core_document_get_encoder(mut doc, ENCODING_GB_EUC_V)?
+    assert core_encoder_get_writing_mode(gb_v) == .Vertical && core_encoder_to_cid(gb_v, 0xA1A2) == 575
 }

@@ -1,8 +1,3 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // Internal PDF link/outline destinations ported from `src/hpdf_destination.c`
@@ -22,8 +17,7 @@ priv fn destination_type_name(t: DestinationType) -> str {
 }
 
 /// Indirect PDF destination array (`[page_ref /Type params...]`, `HPDF_Destination`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct Destination {
+priv struct Destination {
     pub self_ref: ObjRef,
     pub page_ref: ObjRef,
     pub doc_id: u64,
@@ -32,14 +26,13 @@ pub struct Destination {
 }
 
 /// Creates a new `Destination` targeting `page_ref` with default `/Fit` mode (`HPDF_Destination_New`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Destination.new(self_ref: ObjRef, page_ref: ObjRef, doc_id: u64) -> Destination fails { Error } {
+priv fn Destination.new(self_ref: ObjRef, page_ref: ObjRef, doc_id: u64) -> Destination fails { Error } {
     if page_ref.id == 0 {
         fail .InvalidPage
     }
-    let arr = PdfArray.new()
-    arr.add_ref(page_ref.id, page_ref.gen)?
-    arr.add_name(destination_type_name(.Fit))?
+    let arr = core_pdf_array_new()
+    core_pdf_array_add_ref(mut arr, page_ref.id, page_ref.gen)?
+    core_pdf_array_add_name(mut arr, destination_type_name(.Fit))?
     Destination {
         self_ref: self_ref,
         page_ref: page_ref,
@@ -50,8 +43,7 @@ pub fn Destination.new(self_ref: ObjRef, page_ref: ObjRef, doc_id: u64) -> Desti
 }
 
 /// Creates a deep copy of `dst`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Destination.duplicate(dst: Destination) -> Destination {
+priv fn Destination.duplicate(dst: Destination) -> Destination {
     Destination {
         self_ref: dst.self_ref,
         page_ref: dst.page_ref,
@@ -62,12 +54,11 @@ pub fn Destination.duplicate(dst: Destination) -> Destination {
 }
 
 /// Validates that `dst` is well-formed and targets a valid page (`HPDF_Destination_Validate`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Destination.validate(dst: Destination) -> bool {
-    if !dst.valid || dst.self_ref.id == 0 || dst.page_ref.id == 0 || dst.array.len() < 2 {
+priv fn Destination.validate(dst: Destination) -> bool {
+    if !dst.valid || dst.self_ref.id == 0 || dst.page_ref.id == 0 || core_pdf_array_len(dst.array) < 2 {
         return false
     }
-    if dst.array.get_view(0) is .Some(v) {
+    if core_pdf_array_get_view(dst.array, 0) is .Some(v) {
         if v is .Ref(r) {
             return r.id > 0
         }
@@ -79,14 +70,13 @@ priv fn reset_destination_array(mut dst: Destination, dst_type: DestinationType)
     if !dst.validate() {
         fail .InvalidDestination
     }
-    dst.array.clear()
-    dst.array.add_ref(dst.page_ref.id, dst.page_ref.gen)?
-    dst.array.add_name(destination_type_name(dst_type))?
+    core_pdf_array_clear(mut dst.array)
+    core_pdf_array_add_ref(mut dst.array, dst.page_ref.id, dst.page_ref.gen)?
+    core_pdf_array_add_name(mut dst.array, destination_type_name(dst_type))?
 }
 
 /// Sets destination to `/XYZ left top zoom` (`HPDF_Destination_SetXYZ`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Destination.set_xyz(mut dst: Destination, left: f32, top: f32, zoom: f32) fails { Error } {
+priv fn Destination.set_xyz(mut dst: Destination, left: f32, top: f32, zoom: f32) fails { Error } {
     if !dst.validate() {
         fail .InvalidDestination
     }
@@ -94,34 +84,30 @@ pub fn Destination.set_xyz(mut dst: Destination, left: f32, top: f32, zoom: f32)
         fail .InvalidParameter
     }
     reset_destination_array(mut dst, .Xyz)?
-    dst.array.add_real(left)?
-    dst.array.add_real(top)?
-    dst.array.add_real(zoom)?
+    core_pdf_array_add_real(mut dst.array, left)?
+    core_pdf_array_add_real(mut dst.array, top)?
+    core_pdf_array_add_real(mut dst.array, zoom)?
 }
 
 /// Sets destination to `/Fit` (`HPDF_Destination_SetFit`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Destination.set_fit(mut dst: Destination) fails { Error } {
+priv fn Destination.set_fit(mut dst: Destination) fails { Error } {
     reset_destination_array(mut dst, .Fit)?
 }
 
 /// Sets destination to `/FitH top` (`HPDF_Destination_SetFitH`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Destination.set_fit_h(mut dst: Destination, top: f32) fails { Error } {
+priv fn Destination.set_fit_h(mut dst: Destination, top: f32) fails { Error } {
     reset_destination_array(mut dst, .FitH)?
-    dst.array.add_real(top)?
+    core_pdf_array_add_real(mut dst.array, top)?
 }
 
 /// Sets destination to `/FitV left` (`HPDF_Destination_SetFitV`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Destination.set_fit_v(mut dst: Destination, left: f32) fails { Error } {
+priv fn Destination.set_fit_v(mut dst: Destination, left: f32) fails { Error } {
     reset_destination_array(mut dst, .FitV)?
-    dst.array.add_real(left)?
+    core_pdf_array_add_real(mut dst.array, left)?
 }
 
 /// Sets destination to `/FitR left bottom right top` (`HPDF_Destination_SetFitR`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Destination.set_fit_r(
+priv fn Destination.set_fit_r(
     mut dst: Destination,
     left: f32,
     bottom: f32,
@@ -129,52 +115,108 @@ pub fn Destination.set_fit_r(
     top: f32
 ) fails { Error } {
     reset_destination_array(mut dst, .FitR)?
-    dst.array.add_real(left)?
-    dst.array.add_real(bottom)?
-    dst.array.add_real(right)?
-    dst.array.add_real(top)?
+    core_pdf_array_add_real(mut dst.array, left)?
+    core_pdf_array_add_real(mut dst.array, bottom)?
+    core_pdf_array_add_real(mut dst.array, right)?
+    core_pdf_array_add_real(mut dst.array, top)?
 }
 
 /// Sets destination to `/FitB` (`HPDF_Destination_SetFitB`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Destination.set_fit_b(mut dst: Destination) fails { Error } {
+priv fn Destination.set_fit_b(mut dst: Destination) fails { Error } {
     reset_destination_array(mut dst, .FitB)?
 }
 
 /// Sets destination to `/FitBH top` (`HPDF_Destination_SetFitBH`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Destination.set_fit_bh(mut dst: Destination, top: f32) fails { Error } {
+priv fn Destination.set_fit_bh(mut dst: Destination, top: f32) fails { Error } {
     reset_destination_array(mut dst, .FitBH)?
-    dst.array.add_real(top)?
+    core_pdf_array_add_real(mut dst.array, top)?
 }
 
 /// Sets destination to `/FitBV left` (`HPDF_Destination_SetFitBV`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Destination.set_fit_bv(mut dst: Destination, left: f32) fails { Error } {
+priv fn Destination.set_fit_bv(mut dst: Destination, left: f32) fails { Error } {
     reset_destination_array(mut dst, .FitBV)?
-    dst.array.add_real(left)?
+    core_pdf_array_add_real(mut dst.array, left)?
 }
 
 /// Writes this destination array into `xref` at `dst.self_ref`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Destination.write_to_xref(dst: Destination, mut xref: Xref) fails { Error } {
-    xref.set_obj(dst.self_ref, .Array(dst.array.clone()))?
+priv fn Destination.write_to_xref(dst: Destination, mut xref: Xref) fails { Error } {
+    core_xref_set_obj(mut xref, dst.self_ref, .Array(dst.array.clone()))?
+}
+
+
+priv fn core_destination_duplicate(dst: Destination) -> Destination {
+    Destination.duplicate(dst)
+}
+
+
+priv fn core_destination_set_fit(mut dst: Destination) fails { Error } {
+    Destination.set_fit(mut dst)?
+}
+
+
+priv fn core_destination_set_fit_b(mut dst: Destination) fails { Error } {
+    Destination.set_fit_b(mut dst)?
+}
+
+
+priv fn core_destination_set_fit_bh(mut dst: Destination, top: f32) fails { Error } {
+    Destination.set_fit_bh(mut dst, top)?
+}
+
+
+priv fn core_destination_set_fit_bv(mut dst: Destination, left: f32) fails { Error } {
+    Destination.set_fit_bv(mut dst, left)?
+}
+
+
+priv fn core_destination_set_fit_h(mut dst: Destination, top: f32) fails { Error } {
+    Destination.set_fit_h(mut dst, top)?
+}
+
+
+priv fn core_destination_set_fit_r(mut dst: Destination, left: f32, bottom: f32, right: f32, top: f32) fails { Error } {
+    Destination.set_fit_r(mut dst, left, bottom, right, top)?
+}
+
+
+priv fn core_destination_set_fit_v(mut dst: Destination, left: f32) fails { Error } {
+    Destination.set_fit_v(mut dst, left)?
+}
+
+
+priv fn core_destination_set_xyz(mut dst: Destination, left: f32, top: f32, zoom: f32) fails { Error } {
+    Destination.set_xyz(mut dst, left, top, zoom)?
+}
+
+
+priv fn core_destination_validate(dst: Destination) -> bool {
+    Destination.validate(dst)
+}
+
+
+priv fn core_destination_write_to_xref(dst: Destination, mut xref: Xref) fails { Error } {
+    Destination.write_to_xref(dst, mut xref)?
+}
+
+
+priv fn core_destination_new(self_ref: ObjRef, page_ref: ObjRef, doc_id: u64) -> Destination fails { Error } {
+    Destination.new(self_ref, page_ref, doc_id)?
 }
 
 test "destination creation, modes, validation and xref write" {
-    let xref = Xref.new(0)
-    let page_ref = xref.reserve()?
-    let dst_ref = xref.reserve()?
+    let xref = core_xref_new(0)
+    let page_ref = core_xref_reserve(mut xref)?
+    let dst_ref = core_xref_reserve(mut xref)?
     let dst = Destination.new(dst_ref, page_ref, 1)?
     assert dst.validate()
 
-    let s0 = MemStream.new()
-    dst.array.write(mut s0)?
+    let s0 = core_mem_stream_new()
+    core_pdf_array_write(dst.array, mut s0)?
     assert s0.buf.to_str()? == "[1 0 R /Fit]"
 
     dst.set_xyz(10.0, 792.0, 1.5)?
-    let s1 = MemStream.new()
-    dst.array.write(mut s1)?
+    let s1 = core_mem_stream_new()
+    core_pdf_array_write(dst.array, mut s1)?
     assert s1.buf.to_str()? == "[1 0 R /XYZ 10 792 1.5]"
 
     assert (try dst.set_xyz(-1.0, 100.0, 1.0)) == .Err(.InvalidParameter)
@@ -182,39 +224,39 @@ test "destination creation, modes, validation and xref write" {
     assert (try dst.set_xyz(0.0, 100.0, 40.0)) == .Err(.InvalidParameter)
 
     dst.set_fit_h(700.0)?
-    let s2 = MemStream.new()
-    dst.array.write(mut s2)?
+    let s2 = core_mem_stream_new()
+    core_pdf_array_write(dst.array, mut s2)?
     assert s2.buf.to_str()? == "[1 0 R /FitH 700]"
 
     dst.set_fit_v(50.0)?
-    let s3 = MemStream.new()
-    dst.array.write(mut s3)?
+    let s3 = core_mem_stream_new()
+    core_pdf_array_write(dst.array, mut s3)?
     assert s3.buf.to_str()? == "[1 0 R /FitV 50]"
 
     dst.set_fit_r(10.0, 20.0, 300.0, 400.0)?
-    let s4 = MemStream.new()
-    dst.array.write(mut s4)?
+    let s4 = core_mem_stream_new()
+    core_pdf_array_write(dst.array, mut s4)?
     assert s4.buf.to_str()? == "[1 0 R /FitR 10 20 300 400]"
 
     dst.set_fit_b()?
-    let s5 = MemStream.new()
-    dst.array.write(mut s5)?
+    let s5 = core_mem_stream_new()
+    core_pdf_array_write(dst.array, mut s5)?
     assert s5.buf.to_str()? == "[1 0 R /FitB]"
 
     dst.set_fit_bh(600.0)?
-    let s6 = MemStream.new()
-    dst.array.write(mut s6)?
+    let s6 = core_mem_stream_new()
+    core_pdf_array_write(dst.array, mut s6)?
     assert s6.buf.to_str()? == "[1 0 R /FitBH 600]"
 
     dst.set_fit_bv(25.0)?
-    let s7 = MemStream.new()
-    dst.array.write(mut s7)?
+    let s7 = core_mem_stream_new()
+    core_pdf_array_write(dst.array, mut s7)?
     assert s7.buf.to_str()? == "[1 0 R /FitBV 25]"
 
     dst.set_fit()?
     dst.write_to_xref(mut xref)?
-    assert xref.get_entry_by_id(dst_ref.id).is_some()
+    assert core_xref_get_entry_by_id(xref, dst_ref.id).is_some()
 
-    let bad_dst = try Destination.new(dst_ref, ObjRef.new(0, 0), 1)
+    let bad_dst = try Destination.new(dst_ref, core_obj_ref_new(0, 0), 1)
     assert bad_dst.err() == .Some(.InvalidPage)
 }

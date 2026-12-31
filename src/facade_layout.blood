@@ -189,16 +189,16 @@ priv fn count_wrapped_lines(
     if width <= 1.0 {
         return 1
     }
-    let fi = FontRegistry.resolve(mut p.state.fonts, mut p.state.doc, style.font)?
+    let fi = font_registry_resolve(mut p.state.fonts, mut p.state.doc, style.font)?
     let font = p.state.fonts.entries[fi].font
-    let bytes = encode_text_for_font(font, text)
+    let bytes = font_registry_encode(p.state.fonts, fi, text)
     let all = bytes.view_of()
     let offset: u64 = 0
     let lines: u64 = 0
     while offset < all.len() {
         let rest = all[offset..all.len()]
         let measured = unwrap_core(
-            try font.measure_text(
+            try core_font_measure_text(font,
                 rest,
                 width,
                 style.size,

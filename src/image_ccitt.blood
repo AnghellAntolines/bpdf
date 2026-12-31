@@ -1,8 +1,3 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // CCITT Group 4 (T.6 / Fax4) 1-bit image encoder and loader ported from
@@ -12,19 +7,16 @@ namespace bpdf
 /// Replaces `black_is1: bool` to preserve a clean strongly-typed API without
 /// `lint[bool_param_flag]` while keeping the 7-parameter slot order.
 @derive(Copy, Eq, Show)
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub enum BitPolarity {
+priv enum BitPolarity {
     WhiteIs1,
     BlackIs1,
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn BitPolarity.from_bool(black_is1: bool) -> BitPolarity {
+priv fn BitPolarity.from_bool(black_is1: bool) -> BitPolarity {
     if black_is1 { .BlackIs1 } else { .WhiteIs1 }
 }
 
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn BitPolarity.is_black1(p: BitPolarity) -> bool {
+priv fn BitPolarity.is_black1(p: BitPolarity) -> bool {
     p == .BlackIs1
 }
 
@@ -337,14 +329,14 @@ priv fn ccitt_put_bits(mut st: CcittState, mut dst: MemStream, bits: u32, length
     while rem > st.bit {
         st.data = st.data | (bits >> (rem - st.bit))
         rem -= st.bit
-        dst.write_byte((st.data & 0xFF).to_u8())
+        core_mem_stream_write_byte(mut dst, (st.data & 0xFF).to_u8())
         st.data = 0
         st.bit = 8
     }
     st.data = st.data | ((bits & MSB_MASK[rem.to_u64()]) << (st.bit - rem))
     st.bit -= rem
     if st.bit == 0 {
-        dst.write_byte((st.data & 0xFF).to_u8())
+        core_mem_stream_write_byte(mut dst, (st.data & 0xFF).to_u8())
         st.data = 0
         st.bit = 8
     }
@@ -509,8 +501,7 @@ priv fn fax3_encode_2d_row(mut st: CcittState, mut dst: MemStream, bp: [u8]) {
 
 /// Encodes a 1-bit pixel buffer into a CCITT Group 4 (T.6) bitstream inside `dst`
 /// (`HPDF_Stream_CcittToStream`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn ccitt_to_stream(
+priv fn ccitt_to_stream(
     buf: [u8],
     mut dst: MemStream,
     width: u32,
@@ -546,15 +537,14 @@ pub fn ccitt_to_stream(
     ccitt_put_bits(mut st, mut dst, CCITT_EOL, 12)
     ccitt_put_bits(mut st, mut dst, CCITT_EOL, 12)
     if st.bit != 8 {
-        dst.write_byte((st.data & 0xFF).to_u8())
+        core_mem_stream_write_byte(mut dst, (st.data & 0xFF).to_u8())
     }
 }
 
 /// Loads a 1-bit image encoded with CCITT Group 4 (`HPDF_Image_Load1BitImageFromMem`).
 /// When `(compression_mode & COMP_IMAGE) != 0`, attaches `/Filter [/CCITTFaxDecode]`
 /// and `/DecodeParms [<< /K -1 /Columns width /Rows height /BlackIs1 ... >>]`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn Image.load_1bit_from_mem(
+priv fn core_image_load_1bit_from_mem(
     self_ref: ObjRef,
     doc_id: u64,
     buf: [u8],
@@ -565,24 +555,24 @@ pub fn Image.load_1bit_from_mem(
     top_is_first: bool,
     compression_mode: u32
 ) -> Image fails { Error } {
-    let img = Image.new_dict_stream(self_ref, doc_id)?
-    img.dict.add_name("ColorSpace", COL_GRAY)?
-    img.dict.add_number("Width", width.to_i32())?
-    img.dict.add_number("Height", height.to_i32())?
-    img.dict.add_number("BitsPerComponent", 1)?
+    let img = core_image_new_dict_stream(self_ref, doc_id)?
+    core_pdf_dict_add_name(mut img.dict, "ColorSpace", COL_GRAY)?
+    core_pdf_dict_add_number(mut img.dict, "Width", width.to_i32())?
+    core_pdf_dict_add_number(mut img.dict, "Height", height.to_i32())?
+    core_pdf_dict_add_number(mut img.dict, "BitsPerComponent", 1)?
 
-    let st = MemStream.new()
+    let st = core_mem_stream_new()
     ccitt_to_stream(buf, mut st, width, height, line_width, top_is_first)?
     img.dict.stream = .Some(move st)
 
     if (compression_mode & COMP_IMAGE) != 0 {
         img.dict.filter = STREAM_FILTER_CCITT_DECODE
-        let parms = PdfDict.new()
-        parms.add_number("K", -1)?
-        parms.add_number("Columns", width.to_i32())?
-        parms.add_number("Rows", height.to_i32())?
-        parms.add_boolean("BlackIs1", polarity.is_black1())?
-        img.dict.add_filter_params(move parms)?
+        let parms = core_pdf_dict_new()
+        core_pdf_dict_add_number(mut parms, "K", -1)?
+        core_pdf_dict_add_number(mut parms, "Columns", width.to_i32())?
+        core_pdf_dict_add_number(mut parms, "Rows", height.to_i32())?
+        core_pdf_dict_add_boolean(mut parms, "BlackIs1", polarity.is_black1())?
+        core_pdf_dict_add_filter_params(mut img.dict, move parms)?
     }
 
     img
@@ -601,18 +591,18 @@ test "image_ccitt encodes solid, alternating, and bottom-up 1-bit patterns" {
         0x00, 0x00,
         0xFF, 0xFF,
     ]
-    let img_top = Image.load_1bit_from_mem(
-        ObjRef.new(30, 0), 1, buf, 16, 4, 2, .BlackIs1, true, COMP_IMAGE
+    let img_top = core_image_load_1bit_from_mem(
+        core_obj_ref_new(30, 0), 1, buf, 16, 4, 2, .BlackIs1, true, COMP_IMAGE
     )?
-    assert img_top.validate()
-    assert img_top.get_width() == 16 && img_top.get_height() == 4
-    assert img_top.get_bits_per_component() == 1
-    assert img_top.get_color_space() == .Some("DeviceGray")
+    assert core_image_validate(img_top)
+    assert core_image_get_width(img_top) == 16 && core_image_get_height(img_top) == 4
+    assert core_image_get_bits_per_component(img_top) == 1
+    assert core_image_get_color_space(img_top) == .Some("DeviceGray")
     assert img_top.dict.filter == STREAM_FILTER_CCITT_DECODE
 
-    let s = MemStream.new()
-    img_top.dict.write(mut s)?
-    let v = s.view_of()
+    let s = core_mem_stream_new()
+    core_pdf_dict_write(img_top.dict, mut s)?
+    let v = core_mem_stream_view_of(s)
     assert ccitt_has_bytes(v, "/Filter [/CCITTFaxDecode]")
     assert ccitt_has_bytes(v, "/K -1")
     assert ccitt_has_bytes(v, "/Columns 16")
@@ -620,13 +610,13 @@ test "image_ccitt encodes solid, alternating, and bottom-up 1-bit patterns" {
     assert ccitt_has_bytes(v, "/BlackIs1 true")
 
     // Reversed row order (bottom-up) produces different CCITT stream bytes
-    let img_bot = Image.load_1bit_from_mem(
-        ObjRef.new(31, 0), 1, buf, 16, 4, 2, .WhiteIs1, false, COMP_IMAGE
+    let img_bot = core_image_load_1bit_from_mem(
+        core_obj_ref_new(31, 0), 1, buf, 16, 4, 2, .WhiteIs1, false, COMP_IMAGE
     )?
     if img_top.dict.stream is .Some(st_t) {
         if img_bot.dict.stream is .Some(st_b) {
-            assert !st_t.is_empty() && !st_b.is_empty()
-            assert std.bytes.cmp(st_t.view_of(), st_b.view_of()) != .Equal
+            assert !core_mem_stream_is_empty(st_t) && !core_mem_stream_is_empty(st_b)
+            assert std.bytes.cmp(core_mem_stream_view_of(st_t), core_mem_stream_view_of(st_b)) != .Equal
         } else {
             assert false
         }
@@ -636,17 +626,17 @@ test "image_ccitt encodes solid, alternating, and bottom-up 1-bit patterns" {
 
     // Multiple-of-8 width with all-white lines (tests end-of-line boundary without OOB)
     let white: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    let img_w = Image.load_1bit_from_mem(
-        ObjRef.new(32, 0), 1, white, 32, 4, 4, .WhiteIs1, true, COMP_NONE
+    let img_w = core_image_load_1bit_from_mem(
+        core_obj_ref_new(32, 0), 1, white, 32, 4, 4, .WhiteIs1, true, COMP_NONE
     )?
     assert img_w.dict.filter == STREAM_FILTER_NONE
     assert img_w.dict.filter_params.is_empty()
 
     // Error cases
-    assert (try Image.load_1bit_from_mem(
-        ObjRef.new(33, 0), 1, buf, 32, 4, 2, .BlackIs1, true, COMP_IMAGE
+    assert (try core_image_load_1bit_from_mem(
+        core_obj_ref_new(33, 0), 1, buf, 32, 4, 2, .BlackIs1, true, COMP_IMAGE
     )).err() == .Some(.InvalidImage)
-    assert (try Image.load_1bit_from_mem(
-        ObjRef.new(34, 0), 1, buf, 16, 0, 2, .BlackIs1, true, COMP_IMAGE
+    assert (try core_image_load_1bit_from_mem(
+        core_obj_ref_new(34, 0), 1, buf, 16, 0, 2, .BlackIs1, true, COMP_IMAGE
     )).err() == .Some(.InvalidImage)
 }

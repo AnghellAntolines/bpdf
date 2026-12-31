@@ -1,8 +1,3 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // PDF/A conformance, XMP metadata streams, and ICC/OutputIntent support ported from
@@ -35,8 +30,7 @@ priv fn pdfa_id_tag(pdfa_type: PdfAType) -> (str, PdfVer) {
 }
 
 /// Converts a PDF date string (`D:YYYYMMDDHHmmSS...`) to XMP ISO-8601 format (`ConvertDateToXMDate`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn convert_date_to_xm_date(pdf_date: str) -> str fails { Error } {
+priv fn convert_date_to_xm_date(pdf_date: str) -> str fails { Error } {
     let b = std.bytes.of_str(pdf_date)
     if b.len() < 16 || b[0] != 0x44 || b[1] != 0x3A { // "D:"
         fail .InvalidParameter
@@ -90,8 +84,7 @@ priv fn push_xml_escaped(mut out: std.bytes.Bytes, s: str) {
 /// Builds the XMP metadata XML packet and returns `(xml_bytes, min_pdf_ver)`.
 /// Returns `None` if `pdfa_type == .NonPdfA` or if no document info trigger attributes exist
 /// (matching `HPDF_PDFA_AddXmpMetadata`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn build_xmp_metadata_packet(
+priv fn build_xmp_metadata_packet(
     info: Info,
     pdfa_type: PdfAType,
     xmp_extensions: [str]
@@ -100,14 +93,14 @@ pub fn build_xmp_metadata_packet(
         return .None
     }
 
-    let dc_title = info.get_attr(.Title)
-    let dc_creator = info.get_attr(.Author)
-    let dc_desc = info.get_attr(.Subject)
-    let xmp_create = info.get_attr(.CreationDate)
-    let xmp_mod = info.get_attr(.ModDate)
-    let xmp_tool = info.get_attr(.Creator)
-    let pdf_kw = info.get_attr(.Keywords)
-    let pdf_prod = info.get_attr(.Producer)
+    let dc_title = core_info_get_attr(info, .Title)
+    let dc_creator = core_info_get_attr(info, .Author)
+    let dc_desc = core_info_get_attr(info, .Subject)
+    let xmp_create = core_info_get_attr(info, .CreationDate)
+    let xmp_mod = core_info_get_attr(info, .ModDate)
+    let xmp_tool = core_info_get_attr(info, .Creator)
+    let pdf_kw = core_info_get_attr(info, .Keywords)
+    let pdf_prod = core_info_get_attr(info, .Producer)
 
     let has_trigger = dc_title.is_some() || dc_creator.is_some() || dc_desc.is_some()
         || xmp_create.is_some() || xmp_mod.is_some() || xmp_tool.is_some() || pdf_kw.is_some()
@@ -185,20 +178,18 @@ pub fn build_xmp_metadata_packet(
 }
 
 /// Builds an uncompressed `/Metadata` `/Subtype /XML` stream dictionary (`HPDF_PDFA_AddXmpMetadata`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn build_xmp_metadata_dict(xml_bytes: [u8]) -> PdfDict fails { Error } {
-    let d = PdfDict.new_stream()
-    d.add_name("Type", "Metadata")?
-    d.add_name("Subtype", "XML")?
-    d.stream = .Some(MemStream.from_bytes(xml_bytes))
+priv fn build_xmp_metadata_dict(xml_bytes: [u8]) -> PdfDict fails { Error } {
+    let d = core_pdf_dict_new_stream()
+    core_pdf_dict_add_name(mut d, "Type", "Metadata")?
+    core_pdf_dict_add_name(mut d, "Subtype", "XML")?
+    d.stream = .Some(core_mem_stream_from_bytes(xml_bytes))
     d
 }
 
 /// Generates a 16-byte MD5 document identifier for trailer `/ID` (`HPDF_PDFA_GenerateID`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn generate_pdfa_id(seed_id: u64, info: Info) -> [u8; 16] {
-    let ctx = Md5Ctx.new()
-    ctx.update(std.bytes.of_str("libHaru").view_of())
+priv fn generate_pdfa_id(seed_id: u64, info: Info) -> [u8; 16] {
+    let ctx = core_md5_ctx_new()
+    core_md5_ctx_update(mut ctx, std.bytes.of_str("libHaru").view_of())
     let seq = std.sync.next_unique_id()
     let ids: [u8; 16] = [
         (seed_id & 0xFF).to_u8(),
@@ -218,19 +209,18 @@ pub fn generate_pdfa_id(seed_id: u64, info: Info) -> [u8; 16] {
         ((seq >> 48) & 0xFF).to_u8(),
         ((seq >> 56) & 0xFF).to_u8(),
     ]
-    ctx.update(ids)
-    if info.get_attr(.Title) is .Some(t) {
-        ctx.update(std.bytes.of_str(t).view_of())
+    core_md5_ctx_update(mut ctx, ids)
+    if core_info_get_attr(info, .Title) is .Some(t) {
+        core_md5_ctx_update(mut ctx, std.bytes.of_str(t).view_of())
     }
-    if info.get_attr(.CreationDate) is .Some(cd) {
-        ctx.update(std.bytes.of_str(cd).view_of())
+    if core_info_get_attr(info, .CreationDate) is .Some(cd) {
+        core_md5_ctx_update(mut ctx, std.bytes.of_str(cd).view_of())
     }
-    ctx.finish()
+    core_md5_ctx_finish(mut ctx)
 }
 
 /// ICC color profile stream (`HPDF_OutputIntent` / ICC dict returned by `LoadIccProfileFromFile`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub struct IccProfile {
+priv struct IccProfile {
     pub self_ref: ObjRef,
     pub doc_id: u64,
     pub dict: PdfDict,
@@ -239,8 +229,7 @@ pub struct IccProfile {
 
 /// Loads an ICC profile from bytes (`HPDF_ICC_LoadIccFromMem`).
 /// `num_component` must be 1 (`DeviceGray`), 3 (`DeviceRGB`), or 4 (`DeviceCMYK`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn IccProfile.load_from_mem(
+priv fn IccProfile.load_from_mem(
     self_ref: ObjRef,
     doc_id: u64,
     icc_data: [u8],
@@ -252,10 +241,10 @@ pub fn IccProfile.load_from_mem(
         4 => COL_CMYK,
         _ => fail .InvalidIccComponentNum,
     }
-    let dict = PdfDict.new_stream()
-    dict.add_number("N", num_component)?
-    dict.add_name("Alternate", alternate)?
-    dict.stream = .Some(MemStream.from_bytes(icc_data))
+    let dict = core_pdf_dict_new_stream()
+    core_pdf_dict_add_number(mut dict, "N", num_component)?
+    core_pdf_dict_add_name(mut dict, "Alternate", alternate)?
+    dict.stream = .Some(core_mem_stream_from_bytes(icc_data))
     IccProfile {
         self_ref: self_ref,
         doc_id: doc_id,
@@ -265,81 +254,95 @@ pub fn IccProfile.load_from_mem(
 }
 
 /// Loads an ICC profile from disk (`HPDF_LoadIccProfileFromFile`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn IccProfile.load_from_file(
+priv fn IccProfile.load_from_file(
     self_ref: ObjRef,
     doc_id: u64,
     icc_file_name: str,
     num_component: i32
 ) -> IccProfile needs { std.sys.Fs } fails { Error } {
-    let ms = MemStream.load_from_file(icc_file_name)?
-    IccProfile.load_from_mem(self_ref, doc_id, ms.view_of(), num_component)?
+    let ms = core_mem_stream_load_from_file(icc_file_name)?
+    IccProfile.load_from_mem(self_ref, doc_id, core_mem_stream_view_of(ms), num_component)?
 }
 
 /// Validates an `IccProfile`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn IccProfile.validate(p: IccProfile) -> bool {
+priv fn IccProfile.validate(p: IccProfile) -> bool {
     p.valid && p.self_ref.id > 0
 }
 
 /// Writes the ICC profile stream into `xref`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn IccProfile.write_to_xref(p: IccProfile, mut xref: Xref) fails { Error } {
-    xref.set_obj(p.self_ref, .Dict(p.dict.clone()))?
+priv fn IccProfile.write_to_xref(p: IccProfile, mut xref: Xref) fails { Error } {
+    core_xref_set_obj(mut xref, p.self_ref, .Dict(p.dict.clone()))?
 }
 
 /// Builds an `[/ICCBased icc_ref]` ColorSpace array (`HPDF_AddColorspaceFromProfile`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn add_colorspace_from_profile(icc_ref: ObjRef) -> PdfArray fails { Error } {
+priv fn add_colorspace_from_profile(icc_ref: ObjRef) -> PdfArray fails { Error } {
     if icc_ref.id == 0 {
         fail .InvalidObject
     }
-    let arr = PdfArray.new()
-    arr.add_name("ICCBased")?
-    arr.add_ref(icc_ref.id, icc_ref.gen)?
+    let arr = core_pdf_array_new()
+    core_pdf_array_add_name(mut arr, "ICCBased")?
+    core_pdf_array_add_ref(mut arr, icc_ref.id, icc_ref.gen)?
     arr
 }
 
 /// Builds an `OutputIntent` dictionary for PDF/A (`HPDF_PDFA_AppendOutputIntents`).
 /// Uses clean PDF key `"DestOutputProfile"` (without upstream's trailing space).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn build_pdfa_output_intent(icc_name: str, icc_ref: ObjRef) -> PdfDict fails { Error } {
+priv fn build_pdfa_output_intent(icc_name: str, icc_ref: ObjRef) -> PdfDict fails { Error } {
     if icc_ref.id == 0 {
         fail .InvalidObject
     }
-    let intent = PdfDict.new()
-    intent.add_name("Type", "OutputIntent")?
-    intent.add_name("S", "GTS_PDFA1")?
-    intent.add("OutputConditionIdentifier", PdfObj.string_from_str(icc_name)?)?
-    intent.add("OutputCondition", PdfObj.string_from_str(icc_name)?)?
-    intent.add("Info", PdfObj.string_from_str(icc_name)?)?
-    intent.add_ref("DestOutputProfile", icc_ref.id, icc_ref.gen)?
+    let intent = core_pdf_dict_new()
+    core_pdf_dict_add_name(mut intent, "Type", "OutputIntent")?
+    core_pdf_dict_add_name(mut intent, "S", "GTS_PDFA1")?
+    core_pdf_dict_add(mut intent, "OutputConditionIdentifier", core_pdf_obj_string_from_str(icc_name)?)?
+    core_pdf_dict_add(mut intent, "OutputCondition", core_pdf_obj_string_from_str(icc_name)?)?
+    core_pdf_dict_add(mut intent, "Info", core_pdf_obj_string_from_str(icc_name)?)?
+    core_pdf_dict_add_ref(mut intent, "DestOutputProfile", icc_ref.id, icc_ref.gen)?
     intent
 }
 
 /// Builds an `OutputIntent` dictionary for PDF/X (`HPDF_OutputIntent_New`).
 /// Uses clean PDF key `"DestOutputProfile"` (without upstream's trailing space).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn build_output_intent(
+priv fn build_output_intent(
     identifier: str,
     condition: str,
     registry: str,
     info_str: Option<str>,
     output_profile_ref: Option<ObjRef>
 ) -> PdfDict fails { Error } {
-    let intent = PdfDict.new()
-    intent.add_name("Type", "OutputIntent")?
-    intent.add_name("S", "GTS_PDFX")?
-    intent.add("OutputConditionIdentifier", PdfObj.string_from_str(identifier)?)?
-    intent.add("OutputCondition", PdfObj.string_from_str(condition)?)?
-    intent.add("RegistryName", PdfObj.string_from_str(registry)?)?
+    let intent = core_pdf_dict_new()
+    core_pdf_dict_add_name(mut intent, "Type", "OutputIntent")?
+    core_pdf_dict_add_name(mut intent, "S", "GTS_PDFX")?
+    core_pdf_dict_add(mut intent, "OutputConditionIdentifier", core_pdf_obj_string_from_str(identifier)?)?
+    core_pdf_dict_add(mut intent, "OutputCondition", core_pdf_obj_string_from_str(condition)?)?
+    core_pdf_dict_add(mut intent, "RegistryName", core_pdf_obj_string_from_str(registry)?)?
     if info_str is .Some(s) {
-        intent.add("Info", PdfObj.string_from_str(s)?)?
+        core_pdf_dict_add(mut intent, "Info", core_pdf_obj_string_from_str(s)?)?
     }
     if output_profile_ref is .Some(r) {
-        intent.add_ref("DestOutputProfile", r.id, r.gen)?
+        core_pdf_dict_add_ref(mut intent, "DestOutputProfile", r.id, r.gen)?
     }
     intent
+}
+
+
+priv fn core_icc_profile_validate(p: IccProfile) -> bool {
+    IccProfile.validate(p)
+}
+
+
+priv fn core_icc_profile_write_to_xref(p: IccProfile, mut xref: Xref) fails { Error } {
+    IccProfile.write_to_xref(p, mut xref)?
+}
+
+
+priv fn core_icc_profile_load_from_file(self_ref: ObjRef, doc_id: u64, icc_file_name: str, num_component: i32) -> IccProfile needs { std.sys.Fs } fails { Error } {
+    IccProfile.load_from_file(self_ref, doc_id, icc_file_name, num_component)?
+}
+
+
+priv fn core_icc_profile_load_from_mem(self_ref: ObjRef, doc_id: u64, icc_data: [u8], num_component: i32) -> IccProfile fails { Error } {
+    IccProfile.load_from_mem(self_ref, doc_id, icc_data, num_component)?
 }
 
 test "pdfa XMP date conversion, XMP metadata packet and ICC profile" {
@@ -349,12 +352,12 @@ test "pdfa XMP date conversion, XMP metadata packet and ICC profile" {
         assert convert_date_to_xm_date("D:20261231120000")? == "2026-12-31T12:00:00Z"
         assert (try convert_date_to_xm_date("bad")).err() == .Some(.InvalidParameter)
 
-        let info = Info.new(ObjRef.new(3, 0))
-        info.set_attr(.Title, "PDF/A & Test")?
-        info.set_attr(.Author, "bpdf")?
-        info.set_attr(.Subject, "Compliance")?
-        info.set_attr(.Creator, "libharu")?
-        info.set_date_attr(.CreationDate, Date {
+        let info = core_info_new(core_obj_ref_new(3, 0))
+        core_info_set_attr(mut info, .Title, "PDF/A & Test")?
+        core_info_set_attr(mut info, .Author, "bpdf")?
+        core_info_set_attr(mut info, .Subject, "Compliance")?
+        core_info_set_attr(mut info, .Creator, "libharu")?
+        core_info_set_date_attr(mut info, .CreationDate, Date {
             year: 2024, month: 1, day: 20, hour: 17, minutes: 10, seconds: 30,
             ind: 0x2B, off_hour: 1, off_minutes: 0,
         })?
@@ -375,24 +378,24 @@ test "pdfa XMP date conversion, XMP metadata packet and ICC profile" {
         }
 
         // Load real upstream ICC profile
-        let xref = Xref.new(0)
+        let xref = core_xref_new(0)
         let icc = IccProfile.load_from_file(
-            xref.reserve()?, 1, "upstream/libharu/demo/pdf_a/device_rgb.icc", 3
+            core_xref_reserve(mut xref)?, 1, "upstream/libharu/demo/pdf_a/device_rgb.icc", 3
         )?
         assert icc.validate()
         let cs = add_colorspace_from_profile(icc.self_ref)?
-        let ms_cs = MemStream.new()
-        cs.write(mut ms_cs)?
+        let ms_cs = core_mem_stream_new()
+        core_pdf_array_write(cs, mut ms_cs)?
         assert ms_cs.buf.to_str()? == "[/ICCBased 1 0 R]"
 
         let intent = build_pdfa_output_intent("sRGB", icc.self_ref)?
-        let ms_int = MemStream.new()
-        intent.write(mut ms_int)?
+        let ms_int = core_mem_stream_new()
+        core_pdf_dict_write(intent, mut ms_int)?
         let int_str = ms_int.buf.to_str()?
         assert int_str.contains("/Type /OutputIntent")
         assert int_str.contains("/S /GTS_PDFA1")
         assert int_str.contains("/DestOutputProfile 1 0 R")
 
-        assert (try IccProfile.load_from_mem(xref.reserve()?, 1, [1, 2, 3], 2)).err() == .Some(.InvalidIccComponentNum)
+        assert (try IccProfile.load_from_mem(core_xref_reserve(mut xref)?, 1, [1, 2, 3], 2)).err() == .Some(.InvalidIccComponentNum)
     }
 }

@@ -25,8 +25,8 @@ pub enum PdfError {
     LayoutOverflow { detail: str },
     /// Invalid argument supplied to a facade function.
     InvalidArgument { detail: str },
-    /// Any other low-level core error, preserved verbatim with context.
-    Core { error: Error, context: str },
+    /// Any other low-level internal error, preserved with numeric code and context.
+    Core { code: u32, detail: str, context: str },
 }
 
 /// Builds a readable Spanish message for a `PdfError`.
@@ -55,19 +55,14 @@ pub fn PdfError.message(e: PdfError) -> str {
         .InvalidArgument { detail } => {
             "Argumento inválido: ${detail}"
         }
-        .Core { error, context } => {
-            "Error del núcleo (${context}): ${error}"
+        .Core { code, detail, context } => {
+            "Error del núcleo (${context}, ${code}): ${detail}"
         }
     }
 }
 
-/// Classifies a low-level core `Error` into the matching `PdfError` variant.
-///
-/// ```
-/// let e = PdfError.from_error(.FileOpenError, "logo.png")
-/// assert e is .Io { .. }
-/// ```
-pub fn PdfError.from_error(error: Error, context: str) -> PdfError {
+/// Classifies a low-level internal `Error` into the matching `PdfError` variant.
+priv fn pdf_error_from_core(error: Error, context: str) -> PdfError {
     let detail = std.text.show(error)
     let ctx = context.clone()
     match error {
@@ -98,24 +93,23 @@ pub fn PdfError.from_error(error: Error, context: str) -> PdfError {
             detail: "${context}: ${detail}",
         },
         _ => .Core {
-            error: error,
+            code: core_error_code(error),
+            detail: detail,
             context: ctx,
         },
     }
 }
 
-/// Converts a core `Result<T, Error>` into `T` or a contextual `PdfError`.
-///
-/// Useful as an internal adapter; end users generally only handle `PdfError`.
-pub fn unwrap_core<T>(move result: Result<T, Error>, context: str) -> T fails { PdfError } {
+/// Converts an internal `Result<T, Error>` into `T` or a contextual `PdfError`.
+priv fn unwrap_core<T>(move result: Result<T, Error>, context: str) -> T fails { PdfError } {
     match move result {
         .Ok(value) => value,
-        .Err(error) => fail PdfError.from_error(error, context),
+        .Err(error) => fail pdf_error_from_core(error, context),
     }
 }
 
 /// Converts a file-system `IoError` into a `PdfError.Io`.
-pub fn io_error(path: str, context: str, detail: str) -> PdfError {
+priv fn io_error(path: str, context: str, detail: str) -> PdfError {
     .Io {
         path: path.clone(),
         context: context.clone(),

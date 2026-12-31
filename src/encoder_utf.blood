@@ -1,8 +1,3 @@
-// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
-// implementación de la fachada `src/facade*.blood` y para los tests heredados.
-// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
-// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
-
 namespace bpdf
 
 // UTF-8 CMap encoder ported from `src/hpdf_encoder_utf.c`.
@@ -11,22 +6,20 @@ priv const UTF8_NOTDEF_RANGE: CidRange = CidRange { from: 0x0000, to: 0x001F, ci
 priv const UTF8_SPACE_RANGE: CidRange = CidRange { from: 0x0000, to: 0xFFFF, cid: 0 }
 
 /// Creates an uninitialized `"UTF-8"` CMap encoder (for registration via `use_utf_encodings`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn new_utf8_encoder() -> Encoder {
-    Encoder.new_cmap(ENCODING_UTF8, true)
+priv fn new_utf8_encoder() -> Encoder {
+    core_encoder_new_cmap(ENCODING_UTF8, true)
 }
 
 /// Initializes an `Encoder` as a `"UTF-8"` CMap encoder (`UTF8_Init`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn init_utf8_encoder(mut e: Encoder) fails { Error } {
-    e.init_cmap_attr()?
+priv fn init_utf8_encoder(mut e: Encoder) fails { Error } {
+    core_encoder_init_cmap_attr(mut e)?
     let cid_ranges: [CidRange; 2] = [
         CidRange { from: 0x0000, to: 0xFFFF, cid: 0 },
         CidRange { from: 0xFFFF, to: 0xFFFF, cid: 0 },
     ]
-    e.add_cmap(cid_ranges)?
-    e.add_code_space_range(UTF8_SPACE_RANGE)?
-    e.add_notdef_range(UTF8_NOTDEF_RANGE)?
+    core_encoder_add_cmap(mut e, cid_ranges)?
+    core_encoder_add_code_space_range(mut e, UTF8_SPACE_RANGE)?
+    core_encoder_add_notdef_range(mut e, UTF8_NOTDEF_RANGE)?
     let taken = std.mem.replace(mut e.cmap, .None)
     match move taken {
         .Some(cm) => {
@@ -44,8 +37,7 @@ pub fn init_utf8_encoder(mut e: Encoder) fails { Error } {
 
 /// Advances UTF-8 byte classification inside `state` (`UTF8_Encoder_ByteType_Func`).
 /// Stores decoded UTF-8 byte accumulator in `state` instead of mutating the `Encoder`.
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn utf8_byte_type_step(text: [u8], mut state: ParseTextRec) -> ByteType {
+priv fn utf8_byte_type_step(text: [u8], mut state: ParseTextRec) -> ByteType {
     if state.index == 0 {
         state.utf8_current_byte = 0
     }
@@ -94,8 +86,7 @@ pub fn utf8_byte_type_step(text: [u8], mut state: ParseTextRec) -> ByteType {
 
 /// Decodes the UTF-8 byte sequence accumulated in `state` to UCS-2 (`UTF8_Encoder_ToUnicode_Func`).
 /// Code points outside the BMP (`> 0xFFFF`) map to ASCII space (`0x0020`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn utf8_state_to_unicode(state: ParseTextRec) -> u16 {
+priv fn utf8_state_to_unicode(state: ParseTextRec) -> u16 {
     let b0 = state.utf8_bytes[0].to_u32()
     let b1 = state.utf8_bytes[1].to_u32()
     let b2 = state.utf8_bytes[2].to_u32()
@@ -115,12 +106,26 @@ pub fn utf8_state_to_unicode(state: ParseTextRec) -> u16 {
 }
 
 /// Encodes a UTF-8 byte slice to big-endian UTF-16 bytes (`UTF8_Encoder_EncodeText_Func`).
-/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
-pub fn utf8_encode_text(e: Encoder, text: [u8]) -> Vec<u8> {
+priv fn utf8_encode_text(e: Encoder, text: [u8]) -> Vec<u8> {
     let out = std.bytes.Bytes.with_capacity(text.len() * 2)
-    let state = e.set_parse_text(text.len())
+    // Fast path: pure ASCII maps 1:1 to UTF-16BE scalars.
+    let ascii_only = for i in 0..text.len() {
+        if text[i] >= 0x80 {
+            break false
+        }
+    } else {
+        true
+    }
+    if ascii_only {
+        for i in 0..text.len() {
+            out.push_byte(0)
+            out.push_byte(text[i])
+        }
+        return std.bytes.Bytes.into_vec(move out)
+    }
+    let state = core_encoder_set_parse_text(e, text.len())
     for _i in 0..text.len() {
-        let btype = e.byte_type_step(text, mut state)
+        let btype = core_encoder_byte_type_step(e, text, mut state)
         if btype != .Trail {
             let u = utf8_state_to_unicode(state)
             out.push_u16_be(u)
@@ -131,10 +136,10 @@ pub fn utf8_encode_text(e: Encoder, text: [u8]) -> Vec<u8> {
 
 test "encoder_utf UTF-8 decoding, byte types and UTF-16BE encoding" {
     let enc = new_utf8_encoder()
-    assert enc.get_type() == .Uninitialized
-    enc.ensure_initialized()?
-    assert enc.get_type() == .DoubleByte
-    assert enc.get_writing_mode() == .Horizontal
+    assert core_encoder_get_type(enc) == .Uninitialized
+    core_encoder_ensure_initialized(mut enc)?
+    assert core_encoder_get_type(enc) == .DoubleByte
+    assert core_encoder_get_writing_mode(enc) == .Horizontal
 
     // "Aá€𝄞" -> 'A' (1B), 'á' U+00E1 (2B), '€' U+20AC (3B), '𝄞' U+1D11E (>FFFF -> 0x0020)
     let txt = "A\u{00E1}\u{20AC}\u{1D11E}"
@@ -142,14 +147,14 @@ test "encoder_utf UTF-8 decoding, byte types and UTF-16BE encoding" {
     let b = raw.view_of()
     assert b.len() == 10
 
-    assert enc.get_byte_type(b, 0) == .Single // 'A'
-    assert enc.get_byte_type(b, 1) == .Trail  // lead of 'á'
-    assert enc.get_byte_type(b, 2) == .Single // end of 'á'
-    assert enc.get_byte_type(b, 3) == .Trail  // byte 0 of '€'
-    assert enc.get_byte_type(b, 4) == .Trail  // byte 1 of '€'
-    assert enc.get_byte_type(b, 5) == .Single // byte 2 of '€'
+    assert core_encoder_get_byte_type(enc, b, 0) == .Single // 'A'
+    assert core_encoder_get_byte_type(enc, b, 1) == .Trail  // lead of 'á'
+    assert core_encoder_get_byte_type(enc, b, 2) == .Single // end of 'á'
+    assert core_encoder_get_byte_type(enc, b, 3) == .Trail  // byte 0 of '€'
+    assert core_encoder_get_byte_type(enc, b, 4) == .Trail  // byte 1 of '€'
+    assert core_encoder_get_byte_type(enc, b, 5) == .Single // byte 2 of '€'
 
-    let encoded = enc.encode_text(b)
+    let encoded = core_encoder_encode_text(enc, b)
     // 4 scalars -> 8 bytes UTF-16BE: 00 41, 00 E1, 20 AC, 00 20
     assert encoded.len() == 8
     assert encoded[0] == 0x00 && encoded[1] == 0x41
@@ -157,7 +162,7 @@ test "encoder_utf UTF-8 decoding, byte types and UTF-16BE encoding" {
     assert encoded[4] == 0x20 && encoded[5] == 0xAC
     assert encoded[6] == 0x00 && encoded[7] == 0x20
 
-    let pdf_str = enc.encode_pdf_string(b)
+    let pdf_str = core_encoder_encode_pdf_string(enc, b)
     assert pdf_str.len() == 10
     assert pdf_str[0] == 0xFE && pdf_str[1] == 0xFF
     assert pdf_str[6] == 0x20 && pdf_str[7] == 0xAC
