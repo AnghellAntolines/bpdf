@@ -1,0 +1,359 @@
+namespace bpdf
+
+// Streams and compression ported from `src/hpdf_streams.c` and `include/hpdf_streams.h`.
+// Backed directly by `std.bytes.Bytes` and `std.compress.deflate`.
+//
+// Modeled scope:
+// - Memory streams are ported directly (read/write/seek/tell/rewrite/escape helpers).
+// - File reader/writer and callback streams from libharu are modeled as whole-file
+//   `load_from_file` / `save_to_file` using `std.sys.Fs` (Blood has no streaming
+//   callback stream abstraction in F1); callback streams are not needed by the
+//   writer path.
+// - Encryption hooks (`HPDF_Encrypt`) belong to F5 (`src/encrypt.blood`) and are
+//   intentionally absent until that phase.
+
+pub const STREAM_SIG_BYTES: u32 = 0x5354524D
+pub const STREAM_FILTER_NONE: u32 = 0x0000
+pub const STREAM_FILTER_ASCIIHEX: u32 = 0x0100
+pub const STREAM_FILTER_ASCII85: u32 = 0x0200
+pub const STREAM_FILTER_FLATE_DECODE: u32 = 0x0400
+pub const STREAM_FILTER_DCT_DECODE: u32 = 0x0800
+pub const STREAM_FILTER_CCITT_DECODE: u32 = 0x1000
+
+@derive(Copy, Eq, Show)
+pub enum StreamType {
+    Unknown,
+    Callback,
+    File,
+    Memory,
+}
+
+@derive(Copy, Eq, Show)
+pub enum WhenceMode {
+    SeekSet,
+    SeekCur,
+    SeekEnd,
+}
+
+/// High-performance in-memory PDF stream backed by `std.bytes.Bytes`.
+pub struct MemStream {
+    pub buf: std.bytes.Bytes,
+    pub r_pos: u64,
+}
+
+pub fn MemStream.new() -> MemStream {
+    MemStream {
+        buf: std.bytes.Bytes.with_capacity(STREAM_BUF_SIZ),
+        r_pos: 0,
+    }
+}
+
+pub fn MemStream.with_capacity(cap: u64) -> MemStream {
+    MemStream {
+        buf: std.bytes.Bytes.with_capacity(cap),
+        r_pos: 0,
+    }
+}
+
+pub fn MemStream.from_bytes(data: [u8]) -> MemStream {
+    let b = std.bytes.Bytes.with_capacity(data.len())
+    b.push_bytes(data)
+    MemStream { buf: b, r_pos: 0 }
+}
+
+pub fn MemStream.len(s: MemStream) -> u64 {
+    s.buf.len()
+}
+
+/// Stream kind (only `.Memory` is implemented in F1).
+pub fn MemStream.stream_type(_s: MemStream) -> StreamType {
+    .Memory
+}
+
+/// `HPDF_MemStream_GetBufPtr`: returns the contiguous buffer view.
+pub fn MemStream.get_buf_ptr(s: MemStream) -> [u8] {
+    s.buf.view_of()
+}
+
+/// `HPDF_MemStream_GetBufCount`: number of bytes currently stored.
+pub fn MemStream.get_buf_count(s: MemStream) -> u64 {
+    s.buf.len()
+}
+
+/// `HPDF_MemStream_GetBufSize`: configured block size for new memory streams.
+pub fn MemStream.get_buf_size(_s: MemStream) -> u64 {
+    STREAM_BUF_SIZ
+}
+
+/// `HPDF_MemStream_FreeData`: drops buffered bytes, keeping the stream usable.
+pub fn MemStream.free_data(mut s: MemStream) {
+    s.clear()
+}
+
+/// `HPDF_Stream_Validate`: a memory stream is always structurally valid.
+pub fn MemStream.validate(s: MemStream) -> bool {
+    s.r_pos <= s.buf.len()
+}
+
+/// `HPDF_Stream_Flush`: no-op for an in-memory stream.
+pub fn MemStream.flush(_s: MemStream) {
+}
+
+pub fn MemStream.is_empty(s: MemStream) -> bool {
+    s.buf.is_empty()
+}
+
+pub fn MemStream.tell(s: MemStream) -> u64 {
+    s.r_pos
+}
+
+pub fn MemStream.eof(s: MemStream) -> bool {
+    s.r_pos >= s.buf.len()
+}
+
+pub fn MemStream.view_of(s: MemStream) -> [u8] {
+    s.buf.view_of()
+}
+
+pub fn MemStream.clear(mut s: MemStream) {
+    s.buf.clear()
+    s.r_pos = 0
+}
+
+pub fn MemStream.rewrite(mut s: MemStream, data: [u8]) {
+    s.buf.clear()
+    s.buf.push_bytes(data)
+    s.r_pos = 0
+}
+
+pub fn MemStream.seek(mut s: MemStream, offset: i64, mode: WhenceMode) fails { Error } {
+    let total = s.buf.len().to_i64()
+    let target = match mode {
+        .SeekSet => offset,
+        .SeekCur => s.r_pos.to_i64() + offset,
+        .SeekEnd => total + offset,
+    }
+    if target < 0 || target > total {
+        fail .InvalidParameter
+    }
+    s.r_pos = target.to_u64()
+}
+
+pub fn MemStream.read(mut s: MemStream, mut out: [u8]) -> u64 {
+    let avail = if s.r_pos < s.buf.len() { s.buf.len() - s.r_pos } else { 0 }
+    let to_read = if out.len() < avail { out.len() } else { avail }
+    let view = s.buf.view_of()
+    for i in 0..to_read {
+        out[i] = view[s.r_pos + i]
+    }
+    s.r_pos += to_read
+    to_read
+}
+
+pub fn MemStream.read_ln(mut s: MemStream) -> Option<Vec<u8>> {
+    if s.eof() {
+        return .None
+    }
+    let view = s.buf.view_of()
+    let total = view.len()
+    let start = s.r_pos
+    let end = start
+    while end < total {
+        let c = view[end]
+        if c == 0x0A || c == 0x0D {
+            break
+        }
+        end += 1
+    }
+    let line = view[start..end].to_vec()
+    if end < total {
+        if view[end] == 0x0D && end + 1 < total && view[end + 1] == 0x0A {
+            s.r_pos = end + 2
+        } else {
+            s.r_pos = end + 1
+        }
+    } else {
+        s.r_pos = end
+    }
+    .Some(line)
+}
+
+pub fn MemStream.write(mut s: MemStream, data: [u8]) {
+    s.buf.push_bytes(data)
+}
+
+pub fn MemStream.write_byte(mut s: MemStream, b: u8) {
+    s.buf.push_byte(b)
+}
+
+pub fn MemStream.write_str(mut s: MemStream, text: str) {
+    s.buf.push_str(text)
+}
+
+pub fn MemStream.write_int(mut s: MemStream, val: i32) {
+    push_itoa(mut s.buf, val)
+}
+
+pub fn MemStream.write_uint(mut s: MemStream, val: u32) {
+    s.buf.push_u64(val.to_u64())
+}
+
+pub fn MemStream.write_real(mut s: MemStream, val: f32) {
+    push_ftoa(mut s.buf, val)
+}
+
+fn hex_upper(nibble: u8) -> u8 {
+    let n = nibble & 0x0F
+    if n <= 9 { 0x30 + n } else { 0x41 + (n - 10) }
+}
+
+/// Writes a PDF name (`/Name`), escaping special bytes as `#XX` (up to `LIMIT_MAX_NAME_LEN`).
+pub fn MemStream.write_escape_name(mut s: MemStream, name: str) {
+    let bytes = std.bytes.of_str(name)
+    let len = if bytes.len() > LIMIT_MAX_NAME_LEN { LIMIT_MAX_NAME_LEN } else { bytes.len() }
+    s.buf.push_byte(0x2F) // '/'
+    for i in 0..len {
+        let c = bytes[i]
+        if c == 0x20 || needs_escape(c) {
+            s.buf.push_byte(0x23) // '#'
+            s.buf.push_byte(hex_upper(c >> 4))
+            s.buf.push_byte(hex_upper(c & 0x0F))
+        } else {
+            s.buf.push_byte(c)
+        }
+    }
+}
+
+/// Writes a PDF literal string `(...)`, escaping special bytes as `\OOO` octal.
+pub fn MemStream.write_escape_text(mut s: MemStream, text: [u8]) {
+    s.buf.push_byte(0x28) // '('
+    for i in 0..text.len() {
+        let c = text[i]
+        if needs_escape(c) {
+            s.buf.push_byte(0x5C) // '\'
+            s.buf.push_byte(0x30 + ((c >> 6) & 0x07))
+            s.buf.push_byte(0x30 + ((c >> 3) & 0x07))
+            s.buf.push_byte(0x30 + (c & 0x07))
+        } else {
+            s.buf.push_byte(c)
+        }
+    }
+    s.buf.push_byte(0x29) // ')'
+}
+
+pub fn MemStream.write_escape_str(mut s: MemStream, text: str) {
+    let bytes = std.bytes.of_str(text)
+    s.write_escape_text(bytes.view_of())
+}
+
+/// Writes raw bytes as uppercase hexadecimal pairs (without `<` / `>` delimiters).
+pub fn MemStream.write_binary(mut s: MemStream, data: [u8]) {
+    for i in 0..data.len() {
+        let c = data[i]
+        s.buf.push_byte(hex_upper(c >> 4))
+        s.buf.push_byte(hex_upper(c & 0x0F))
+    }
+}
+
+/// Writes `src` contents into `dst`, applying `filter` (e.g. `STREAM_FILTER_FLATE_DECODE`).
+/// Matches libharu: only `/FlateDecode` transforms the bytes; any other filter
+/// (DCTDecode, CCITTFaxDecode, etc.) is written verbatim, since those streams
+/// are already encoded by the caller.
+pub fn MemStream.write_to_stream(src: MemStream, mut dst: MemStream, filter: u32) {
+    if (filter & STREAM_FILTER_FLATE_DECODE) != 0 {
+        let compressed = std.compress.deflate.deflate_zlib(src.view_of())
+        dst.write(compressed.view_of())
+        return
+    }
+    dst.write(src.view_of())
+}
+
+/// Decompresses zlib-wrapped deflate bytes (PDF `/FlateDecode`).
+pub fn inflate_zlib(data: [u8]) -> Vec<u8> fails { Error } {
+    std.compress.deflate.inflate_zlib(data, std.compress.deflate.Options.default()) catch {
+        _ => fail .ZlibError
+    }
+}
+
+/// Writes the stream contents to a file on disk (or MemFs in tests).
+pub fn MemStream.save_to_file(s: MemStream, path: str) needs { std.sys.Fs } fails { Error } {
+    std.sys.Fs.write(path, s.buf.view_of().to_vec()) catch {
+        std.sys.IoError { .. } => fail .FileIoError
+    }
+}
+
+/// Loads a file from disk (or MemFs in tests) into a `MemStream`.
+pub fn MemStream.load_from_file(path: str) -> MemStream needs { std.sys.Fs } fails { Error } {
+    let data = std.sys.Fs.read(path) catch {
+        std.sys.IoError { .. } => fail .FileOpenError
+    }
+    MemStream.from_bytes(data.view_of())
+}
+
+test "streams write and escape" {
+    let s = MemStream.new()
+    s.write_escape_name("Type")
+    s.write_byte(0x20)
+    s.write_escape_name("A B")
+    s.write_byte(0x20)
+    s.write_escape_str("hi(1)")
+    s.write_byte(0x20)
+    let bin: [u8; 2] = [0x0A, 0xFF]
+    s.write_binary(bin)
+    let out = s.buf.to_str()?
+    assert out == "/Type /A#20B (hi\\0501\\051) 0AFF"
+}
+
+test "streams seek, read, and read_ln" {
+    let s = MemStream.from_bytes(std.bytes.of_str("line1\r\nline2\nline3").view_of())
+    let l1 = s.read_ln()
+    assert l1.is_some()
+    let l2 = s.read_ln()
+    assert l2.is_some()
+    let l3 = s.read_ln()
+    assert l3.is_some()
+    assert s.eof()
+    assert s.read_ln().is_none()
+
+    s.seek(0, .SeekSet)?
+    let buf: [u8; 5] = [0, 0, 0, 0, 0]
+    let n = s.read(mut buf)
+    assert n == 5
+    assert buf[0] == 0x6C && buf[4] == 0x31
+}
+
+test "streams deflate and inflate round-trip" {
+    let src = MemStream.new()
+    for _i in 0..20 {
+        src.write_str("BT /F1 12 Tf 72 720 Td (Hello bpdf!) Tj ET\n")
+    }
+    let dst = MemStream.new()
+    src.write_to_stream(mut dst, STREAM_FILTER_FLATE_DECODE)
+    assert dst.len() < src.len()
+    let restored = inflate_zlib(dst.view_of())?
+    assert restored.len() == src.len()
+    assert std.bytes.cmp(restored.view_of(), src.view_of()) == .Equal
+}
+
+test "streams metadata, validate and DCT passthrough" {
+    let s = MemStream.from_bytes(std.bytes.of_str("raw-jpeg-ish").view_of())
+    assert s.stream_type() == .Memory
+    assert s.get_buf_count() == 12
+    assert s.get_buf_ptr().len() == 12
+    assert s.validate()
+    s.flush()
+    let dst = MemStream.new()
+    s.write_to_stream(mut dst, STREAM_FILTER_DCT_DECODE)
+    assert std.bytes.cmp(dst.view_of(), s.view_of()) == .Equal
+    s.free_data()
+    assert s.len() == 0 && s.validate()
+}
+
+test "streams file save and load via MemFs" {
+    provide { std.sys.MemFs } {
+        let s = MemStream.from_bytes(std.bytes.of_str("%PDF-1.4\n").view_of())
+        s.save_to_file("/test.pdf")?
+        let loaded = MemStream.load_from_file("/test.pdf")?
+        assert std.bytes.cmp(loaded.view_of(), s.view_of()) == .Equal
+    }
+}

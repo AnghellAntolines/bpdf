@@ -1,0 +1,555 @@
+namespace bpdf
+
+// PDF object model ported from `include/hpdf_objects.h` and:
+// - `src/hpdf_objects.c`, `hpdf_null.c`, `hpdf_boolean.c`, `hpdf_number.c`,
+//   `hpdf_real.c`, `hpdf_name.c`, `hpdf_string.c`, `hpdf_binary.c`,
+//   `hpdf_direct.c`, `hpdf_array.c`, `hpdf_dict.c`.
+
+/// Indirect object reference (`id gen R`).
+@derive(Copy, Eq, Show)
+pub struct ObjRef {
+    pub id: u32,
+    pub gen: u16,
+}
+
+pub fn ObjRef.new(id: u32, gen: u16) -> ObjRef {
+    ObjRef { id: id, gen: gen }
+}
+
+/// Object class tags matching `HPDF_OCLASS_*`.
+@derive(Copy, Eq, Show)
+pub enum ObjClass {
+    Null,
+    Boolean,
+    Number,
+    Real,
+    Name,
+    String,
+    Binary,
+    Array,
+    Dict,
+    Direct,
+    Ref,
+}
+
+/// Key-value entry in a `PdfDict`.
+pub struct DictEntry {
+    pub key: str,
+    pub value: PdfObj,
+}
+
+/// PDF dictionary object, optionally carrying a content stream.
+pub struct PdfDict {
+    pub entries: Vec<DictEntry>,
+    pub stream: Option<MemStream>,
+    pub filter: u32,
+    pub hidden: bool,
+}
+
+/// PDF array object.
+pub struct PdfArray {
+    pub items: Vec<PdfObj>,
+}
+
+/// Unified PDF object value.
+pub enum PdfObj {
+    Null,
+    Boolean(bool),
+    Number(i32),
+    Real(f32),
+    Name(str),
+    String(Vec<u8>),
+    Binary(Vec<u8>),
+    Direct(Vec<u8>),
+    Ref(ObjRef),
+    Array(PdfArray),
+    Dict(PdfDict),
+}
+
+// --- Constructors & validation ---
+
+pub fn PdfObj.null() -> PdfObj {
+    .Null
+}
+
+pub fn PdfObj.boolean(v: bool) -> PdfObj {
+    .Boolean(v)
+}
+
+pub fn PdfObj.number(v: i32) -> PdfObj {
+    .Number(v)
+}
+
+pub fn PdfObj.real(v: f32) -> PdfObj fails { Error } {
+    if v > LIMIT_MAX_REAL || v < LIMIT_MIN_REAL {
+        fail .RealOutOfRange
+    }
+    .Real(v)
+}
+
+pub fn PdfObj.name(s: str) -> PdfObj fails { Error } {
+    if s.len() == 0 {
+        fail .NameInvalidValue
+    }
+    if s.len() > LIMIT_MAX_NAME_LEN {
+        fail .NameOutOfRange
+    }
+    .Name(s.clone())
+}
+
+pub fn PdfObj.string_from_str(s: str) -> PdfObj fails { Error } {
+    if s.len() > LIMIT_MAX_STRING_LEN {
+        fail .StringOutOfRange
+    }
+    .String(std.bytes.of_str(s))
+}
+
+pub fn PdfObj.string_from_bytes(b: [u8]) -> PdfObj fails { Error } {
+    if b.len() > LIMIT_MAX_STRING_LEN {
+        fail .StringOutOfRange
+    }
+    .String(b.to_vec())
+}
+
+pub fn PdfObj.binary(b: [u8]) -> PdfObj fails { Error } {
+    if b.len() > LIMIT_MAX_STRING_LEN {
+        fail .BinaryLengthErr
+    }
+    .Binary(b.to_vec())
+}
+
+pub fn PdfObj.direct(b: [u8]) -> PdfObj {
+    .Direct(b.to_vec())
+}
+
+pub fn PdfObj.indirect_ref(id: u32, gen: u16) -> PdfObj {
+    .Ref(ObjRef.new(id, gen))
+}
+
+pub fn PdfObj.obj_class(obj: view PdfObj) -> ObjClass {
+    match obj {
+        .Null => .Null,
+        .Boolean(_) => .Boolean,
+        .Number(_) => .Number,
+        .Real(_) => .Real,
+        .Name(_) => .Name,
+        .String(_) => .String,
+        .Binary(_) => .Binary,
+        .Direct(_) => .Direct,
+        .Ref(_) => .Ref,
+        .Array(_) => .Array,
+        .Dict(_) => .Dict,
+    }
+}
+
+/// Compares two byte slices lexicographically (matching `HPDF_String_Cmp`).
+pub fn string_cmp(a: [u8], b: [u8]) -> Ordering {
+    std.bytes.cmp(a, b)
+}
+
+// --- PdfArray ---
+
+pub fn PdfArray.new() -> PdfArray {
+    PdfArray { items: Vec.new() }
+}
+
+pub fn PdfArray.from_box(r: Rect) -> PdfArray fails { Error } {
+    let arr = PdfArray.new()
+    arr.add_real(r.left)?
+    arr.add_real(r.bottom)?
+    arr.add_real(r.right)?
+    arr.add_real(r.top)?
+    arr
+}
+
+pub fn PdfArray.len(arr: PdfArray) -> u64 {
+    arr.items.len()
+}
+
+pub fn PdfArray.clear(mut arr: PdfArray) {
+    arr.items.clear()
+}
+
+pub fn PdfArray.add(mut arr: PdfArray, move item: PdfObj) fails { Error } {
+    if arr.items.len() >= LIMIT_MAX_ARRAY {
+        fail .ArrayCountErr
+    }
+    arr.items.push(move item)
+}
+
+/// Inserts `item` before `index` (`HPDF_Array_Insert`). In Blood the target is
+/// identified by position instead of by object pointer identity.
+pub fn PdfArray.insert(mut arr: PdfArray, index: u64, move item: PdfObj) fails { Error } {
+    if index >= arr.items.len() {
+        fail .ArrayItemNotFound
+    }
+    if arr.items.len() >= LIMIT_MAX_ARRAY {
+        fail .ArrayCountErr
+    }
+    let tail: Vec<PdfObj> = Vec.new()
+    while arr.items.len() > index {
+        let v = arr.items.pop() catch { NotFound => fail .ArrayItemNotFound }
+        tail.push(move v)
+    }
+    arr.items.push(move item)
+    while tail.len() > 0 {
+        let v = tail.pop() catch { NotFound => fail .ArrayItemNotFound }
+        arr.items.push(move v)
+    }
+}
+
+pub fn PdfArray.add_number(mut arr: PdfArray, v: i32) fails { Error } {
+    arr.add(.Number(v))?
+}
+
+pub fn PdfArray.add_real(mut arr: PdfArray, v: f32) fails { Error } {
+    let r = PdfObj.real(v)?
+    arr.add(move r)?
+}
+
+pub fn PdfArray.add_null(mut arr: PdfArray) fails { Error } {
+    arr.add(.Null)?
+}
+
+pub fn PdfArray.add_name(mut arr: PdfArray, s: str) fails { Error } {
+    let n = PdfObj.name(s)?
+    arr.add(move n)?
+}
+
+pub fn PdfArray.add_ref(mut arr: PdfArray, id: u32, gen: u16) fails { Error } {
+    arr.add(.Ref(ObjRef.new(id, gen)))?
+}
+
+pub fn PdfArray.get_view(arr: PdfArray, index: u64) -> Option<view PdfObj> {
+    arr.items.get_view(index)
+}
+
+// --- PdfDict ---
+
+pub fn PdfDict.new() -> PdfDict {
+    PdfDict {
+        entries: Vec.new(),
+        stream: .None,
+        filter: STREAM_FILTER_NONE,
+        hidden: false,
+    }
+}
+
+pub fn PdfDict.new_stream() -> PdfDict {
+    PdfDict {
+        entries: Vec.new(),
+        stream: .Some(MemStream.new()),
+        filter: STREAM_FILTER_NONE,
+        hidden: false,
+    }
+}
+
+pub fn PdfDict.len(d: PdfDict) -> u64 {
+    d.entries.len()
+}
+
+pub fn PdfDict.find_index(d: PdfDict, key: str) -> Option<u64> {
+    for i in 0..d.entries.len() {
+        if d.entries[i].key == key {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Inserts or replaces `key` in `d` (matching `HPDF_Dict_Add`).
+pub fn PdfDict.add(mut d: PdfDict, key: str, move value: PdfObj) fails { Error } {
+    if key.len() == 0 || key.len() > LIMIT_MAX_NAME_LEN {
+        fail .NameOutOfRange
+    }
+    if d.find_index(key) is .Some(idx) {
+        d.entries[idx].value = move value
+        return
+    }
+    if d.entries.len() >= LIMIT_MAX_DICT_ELEMENT {
+        fail .DictCountErr
+    }
+    d.entries.push(DictEntry { key: key.clone(), value: move value })
+}
+
+pub fn PdfDict.add_name(mut d: PdfDict, key: str, value: str) fails { Error } {
+    let n = PdfObj.name(value)?
+    d.add(key, move n)?
+}
+
+pub fn PdfDict.add_number(mut d: PdfDict, key: str, value: i32) fails { Error } {
+    d.add(key, .Number(value))?
+}
+
+pub fn PdfDict.add_real(mut d: PdfDict, key: str, value: f32) fails { Error } {
+    let r = PdfObj.real(value)?
+    d.add(key, move r)?
+}
+
+pub fn PdfDict.add_boolean(mut d: PdfDict, key: str, value: bool) fails { Error } {
+    d.add(key, .Boolean(value))?
+}
+
+pub fn PdfDict.add_ref(mut d: PdfDict, key: str, id: u32, gen: u16) fails { Error } {
+    d.add(key, .Ref(ObjRef.new(id, gen)))?
+}
+
+pub fn PdfDict.get_view(d: PdfDict, key: str) -> Option<view PdfObj> {
+    if d.find_index(key) is .Some(idx) {
+        return .Some(d.entries[idx].value)
+    }
+    .None
+}
+
+pub fn PdfDict.remove(mut d: PdfDict, key: str) -> bool {
+    if d.find_index(key) is .Some(idx) {
+        let last = d.entries.len() - 1
+        if idx != last {
+            let tail = d.entries.pop() catch { NotFound => return false }
+            d.entries[idx] = move tail
+        } else {
+            let _ = d.entries.pop() catch { NotFound => return false }
+        }
+        return true
+    }
+    false
+}
+
+// --- Serialization to MemStream ---
+
+pub fn PdfArray.write(arr: PdfArray, mut out: MemStream) fails { Error } {
+    out.write_byte(0x5B) // '['
+    for i in 0..arr.items.len() {
+        arr.items[i].write(mut out)?
+        if i + 1 < arr.items.len() {
+            out.write_byte(0x20) // ' '
+        }
+    }
+    out.write_byte(0x5D) // ']'
+}
+
+pub fn PdfDict.write(d: PdfDict, mut out: MemStream) fails { Error } {
+    if d.hidden {
+        return
+    }
+
+    // Prepare stream payload if this dict has a stream
+    let has_stream = d.stream.is_some()
+    let payload = MemStream.new()
+    if d.stream is .Some(st) {
+        st.write_to_stream(mut payload, d.filter)
+    }
+
+    out.write_str("<<\n")
+
+    // Mirrors HPDF_Dict_Write: when a stream is present, `/Filter` is derived
+    // from `filter` as an array of names (Flate, DCT, CCITT in that order).
+    // Note: `Length` is written as a direct integer here (valid PDF) rather
+    // than requiring an indirect `Length` object as libharu does.
+    if has_stream && d.filter != STREAM_FILTER_NONE {
+        out.write_str("/Filter [")
+        let first = true
+        if (d.filter & STREAM_FILTER_FLATE_DECODE) != 0 {
+            out.write_str("/FlateDecode")
+            first = false
+        }
+        if (d.filter & STREAM_FILTER_DCT_DECODE) != 0 {
+            if !first { out.write_byte(0x20) }
+            out.write_str("/DCTDecode")
+            first = false
+        }
+        if (d.filter & STREAM_FILTER_CCITT_DECODE) != 0 {
+            if !first { out.write_byte(0x20) }
+            out.write_str("/CCITTFaxDecode")
+            first = false
+        }
+        out.write_str("]\n")
+    }
+
+    let wrote_length = false
+    for i in 0..d.entries.len() {
+        let entry = d.entries[i]
+        if entry.key == "Filter" && has_stream {
+            continue
+        }
+        if entry.key == "Length" && has_stream {
+            out.write_escape_name("Length")
+            out.write_byte(0x20)
+            out.write_uint(payload.len().to_u32())
+            out.write_byte(0x0A)
+            wrote_length = true
+            continue
+        }
+        out.write_escape_name(entry.key)
+        out.write_byte(0x20)
+        entry.value.write(mut out)?
+        out.write_byte(0x0A)
+    }
+
+    if has_stream && !wrote_length {
+        out.write_escape_name("Length")
+        out.write_byte(0x20)
+        out.write_uint(payload.len().to_u32())
+        out.write_byte(0x0A)
+    }
+
+    out.write_str(">>")
+
+    if has_stream {
+        out.write_str("\nstream\n")
+        out.write(payload.view_of())
+        out.write_str("\nendstream")
+    }
+}
+
+/// Serializes any `PdfObj` into `out` in PDF syntax.
+pub fn PdfObj.write(obj: PdfObj, mut out: MemStream) fails { Error } {
+    match obj {
+        .Null => out.write_str("null"),
+        .Boolean(v) => {
+            if v {
+                out.write_str("true")
+            } else {
+                out.write_str("false")
+            }
+        }
+        .Number(v) => out.write_int(v),
+        .Real(v) => out.write_real(v),
+        .Name(s) => out.write_escape_name(s),
+        .String(b) => out.write_escape_text(b.view_of()),
+        .Binary(b) => {
+            if b.is_empty() {
+                out.write_str("<>")
+            } else {
+                out.write_byte(0x3C) // '<'
+                out.write_binary(b.view_of())
+                out.write_byte(0x3E) // '>'
+            }
+        }
+        .Direct(b) => out.write(b.view_of()),
+        .Ref(r) => {
+            out.write_uint(r.id)
+            out.write_byte(0x20)
+            out.write_uint(r.gen.to_u32())
+            out.write_str(" R")
+        }
+        .Array(arr) => arr.write(mut out)?,
+        .Dict(d) => d.write(mut out)?,
+    }
+}
+
+test "objects primitive serialization" {
+    let s = MemStream.new()
+    PdfObj.null().write(mut s)?
+    s.write_byte(0x20)
+    PdfObj.boolean(true).write(mut s)?
+    s.write_byte(0x20)
+    PdfObj.boolean(false).write(mut s)?
+    s.write_byte(0x20)
+    PdfObj.number(-42).write(mut s)?
+    s.write_byte(0x20)
+    let r = PdfObj.real(3.5)?
+    r.write(mut s)?
+    s.write_byte(0x20)
+    let n = PdfObj.name("Type")?
+    n.write(mut s)?
+    s.write_byte(0x20)
+    let st = PdfObj.string_from_str("hello")?
+    st.write(mut s)?
+    s.write_byte(0x20)
+    let bin_empty = PdfObj.binary([])?
+    bin_empty.write(mut s)?
+    s.write_byte(0x20)
+    let bin_data: [u8; 2] = [0xDE, 0xAD]
+    let bin = PdfObj.binary(bin_data)?
+    bin.write(mut s)?
+    s.write_byte(0x20)
+    PdfObj.indirect_ref(5, 0).write(mut s)?
+
+    let text = s.buf.to_str()?
+    assert text == "null true false -42 3.5 /Type (hello) <> <DEAD> 5 0 R"
+}
+
+test "objects array and dict serialization" {
+    let box_arr = PdfArray.from_box(Rect.new(0.0, 0.0, 612.0, 792.0))?
+    let dict = PdfDict.new()
+    dict.add_name("Type", "Page")?
+    dict.add_ref("Parent", 2, 0)?
+    dict.add("MediaBox", .Array(move box_arr))?
+
+    let s = MemStream.new()
+    dict.write(mut s)?
+    let out = s.buf.to_str()?
+    assert out == "<<\n/Type /Page\n/Parent 2 0 R\n/MediaBox [0 0 612 792]\n>>"
+}
+
+test "objects dict stream with flate" {
+    let dict = PdfDict.new_stream()
+    dict.filter = STREAM_FILTER_FLATE_DECODE
+    let st = MemStream.new()
+    st.write_str("q 0 0 100 100 re f Q\n")
+    dict.stream = .Some(move st)
+    let s = MemStream.new()
+    dict.write(mut s)?
+    let v = s.view_of()
+    let n = v.len()
+    assert std.bytes.find(v, 0, n, std.bytes.of_str("/Filter [/FlateDecode]").view_of()) < n
+    assert std.bytes.find(v, 0, n, std.bytes.of_str("/Length ").view_of()) < n
+    assert std.bytes.find(v, 0, n, std.bytes.of_str("\nstream\n").view_of()) < n
+    assert std.bytes.find(v, 0, n, std.bytes.of_str("\nendstream").view_of()) < n
+}
+
+test "objects dict stream with DCT and CCITT filters" {
+    let dict = PdfDict.new_stream()
+    dict.filter = STREAM_FILTER_DCT_DECODE | STREAM_FILTER_CCITT_DECODE
+    let st = MemStream.new()
+    st.write_str("encoded-image-bytes")
+    dict.stream = .Some(move st)
+    let s = MemStream.new()
+    dict.write(mut s)?
+    let text = s.buf.to_str()?
+    assert text.contains("/Filter [/DCTDecode /CCITTFaxDecode]")
+    assert text.contains("stream\nencoded-image-bytes\nendstream")
+}
+
+test "objects array insert, dict remove and validation errors" {
+    let arr = PdfArray.new()
+    arr.add_number(1)?
+    arr.add_number(3)?
+    arr.insert(1, .Number(2))?
+    arr.insert(2, .Number(4))?
+    assert arr.len() == 4
+    if arr.get_view(0) is .Some(v0) { assert v0.obj_class() == .Number }
+    let arr_text = MemStream.new()
+    arr.write(mut arr_text)?
+    assert arr_text.buf.to_str()? == "[1 2 4 3]"
+    let bad = try arr.insert(9, .Number(5))
+    assert bad.is_err()
+
+    let dict = PdfDict.new()
+    dict.add_number("A", 1)?
+    dict.add_number("B", 2)?
+    dict.add_number("A", 3)?
+    assert dict.len() == 2
+    if dict.get_view("A") is .Some(va) {
+        let ta = MemStream.new()
+        va.write(mut ta)?
+        assert ta.buf.to_str()? == "3"
+    } else {
+        assert false
+    }
+    assert dict.remove("B")
+    assert !dict.remove("B")
+    assert dict.len() == 1
+
+    let empty_name = try PdfObj.name("")
+    assert empty_name.is_err()
+    let long_buf = std.bytes.Bytes.new()
+    for _i in 0..128 {
+        long_buf.push_byte(0x61)
+    }
+    let long_res = try PdfObj.name(long_buf.to_str()?)
+    assert long_res.is_err()
+    let real_res = try PdfObj.real(LIMIT_MAX_REAL * 2.0)
+    assert real_res.is_err()
+}

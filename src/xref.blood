@@ -1,0 +1,274 @@
+namespace bpdf
+
+// Cross-reference table and trailer ported from `src/hpdf_xref.c` and `include/hpdf_objects.h`.
+
+@derive(Copy, Eq, Show)
+pub enum XrefEntryType {
+    Free,
+    InUse,
+}
+
+pub struct XrefEntry {
+    pub entry_type: XrefEntryType,
+    pub byte_offset: u64,
+    pub gen_no: u16,
+    pub obj: PdfObj,
+}
+
+pub struct Xref {
+    pub start_offset: u32,
+    pub entries: Vec<XrefEntry>,
+    pub addr: u64,
+    pub trailer: PdfDict,
+    /// Flat history of previous xref sections (nearest first), used for
+    /// incremental updates (`/Prev`) as in `HPDF_Xref_Rec::prev`.
+    pub prev: Vec<Xref>,
+}
+
+pub fn Xref.new(start_offset: u32) -> Xref {
+    let entries: Vec<XrefEntry> = Vec.with_capacity(DEFAULT_XREF_ENTRY_NUM)
+    if start_offset == 0 {
+        entries.push(XrefEntry {
+            entry_type: .Free,
+            byte_offset: 0,
+            gen_no: MAX_GENERATION_NUM,
+            obj: .Null,
+        })
+    }
+    Xref {
+        start_offset: start_offset,
+        entries: move entries,
+        addr: 0,
+        trailer: PdfDict.new(),
+        prev: Vec.new(),
+    }
+}
+
+/// Creates an xref section linked to a previous one (incremental update).
+pub fn Xref.new_with_prev(start_offset: u32, move prev: Xref) -> Xref {
+    let x = Xref.new(start_offset)
+    x.prev.push(move prev)
+    x
+}
+
+pub fn Xref.len(x: Xref) -> u64 {
+    x.entries.len()
+}
+
+fn find_local(x: Xref, obj_id: u32) -> Option<view XrefEntry> {
+    if obj_id < x.start_offset {
+        return .None
+    }
+    // Object id 0 with start_offset 0 is the free-list head, not a lookupable
+    // indirect object (upstream `HPDF_Xref_GetEntryByObjectId` returns NULL).
+    if x.start_offset == 0 && obj_id == 0 {
+        return .None
+    }
+    let idx = (obj_id - x.start_offset).to_u64()
+    if idx >= x.entries.len() {
+        return .None
+    }
+    x.entries.get_view(idx)
+}
+
+/// Adds an indirect object to `xref` and returns its `ObjRef` (`id 0 R`).
+pub fn Xref.add(mut x: Xref, move obj: PdfObj) -> ObjRef fails { Error } {
+    if x.entries.len() >= LIMIT_MAX_XREF_ELEMENT {
+        fail .XrefCountErr
+    }
+    let idx = x.entries.len()
+    let id = x.start_offset + idx.to_u32()
+    x.entries.push(XrefEntry {
+        entry_type: .InUse,
+        byte_offset: 0,
+        gen_no: 0,
+        obj: move obj,
+    })
+    ObjRef.new(id, 0)
+}
+
+pub fn Xref.get_entry_view(x: Xref, index: u64) -> Option<view XrefEntry> {
+    x.entries.get_view(index)
+}
+
+pub fn Xref.get_entry_by_id(x: Xref, obj_id: u32) -> Option<view XrefEntry> {
+    if find_local(x, obj_id) is .Some(e) {
+        return .Some(e)
+    }
+    for i in 0..x.prev.len() {
+        if find_local(x.prev[i], obj_id) is .Some(e) {
+            return .Some(e)
+        }
+    }
+    .None
+}
+
+pub fn Xref.set_root(mut x: Xref, root: ObjRef) fails { Error } {
+    x.trailer.add_ref("Root", root.id, root.gen)?
+}
+
+fn write_objects(mut xr: Xref, mut stream: MemStream) fails { Error } {
+    let start_idx: u64 = if xr.start_offset == 0 { 1 } else { 0 }
+    let count = xr.entries.len()
+    for i in start_idx..count {
+        let obj_id = xr.start_offset + i.to_u32()
+        let gen_no = xr.entries[i].gen_no
+        xr.entries[i].byte_offset = stream.len()
+
+        stream.write_uint(obj_id)
+        stream.write_byte(0x20)
+        stream.write_uint(gen_no.to_u32())
+        stream.write_str(" obj\n")
+
+        xr.entries[i].obj.write(mut stream)?
+
+        stream.write_str("\nendobj\n")
+    }
+}
+
+fn write_table(mut xr: Xref, mut stream: MemStream) {
+    xr.addr = stream.len()
+    let count = xr.entries.len()
+    stream.write_str("xref\n")
+    stream.write_uint(xr.start_offset)
+    stream.write_byte(0x20)
+    stream.buf.push_u64(count)
+    stream.write_byte(0x0A)
+    for i in 0..count {
+        let entry = xr.entries[i]
+        push_itoa_padded(mut stream.buf, entry.byte_offset, BYTE_OFFSET_LEN)
+        stream.write_byte(0x20)
+        push_itoa_padded(mut stream.buf, entry.gen_no.to_u64(), GEN_NO_LEN)
+        match entry.entry_type {
+            .Free => stream.write_str(" f\r\n"),
+            .InUse => stream.write_str(" n\r\n"),
+        }
+    }
+}
+
+/// Writes all indirect objects, the `xref` table(s), `trailer`, `startxref`,
+/// and `%%EOF` to `stream`. Supports a flat previous-xref history (`/Prev`)
+/// like `HPDF_Xref_WriteToStream`. Encryption hooks are deferred to F5.
+pub fn Xref.write_to_stream(mut x: Xref, mut stream: MemStream) fails { Error } {
+    write_objects(mut x, mut stream)?
+    for i in 0..x.prev.len() {
+        write_objects(mut x.prev[i], mut stream)?
+    }
+
+    write_table(mut x, mut stream)
+    for i in 0..x.prev.len() {
+        write_table(mut x.prev[i], mut stream)
+    }
+
+    let max_obj_id = (x.entries.len() + x.start_offset.to_u64()).to_i32()
+    x.trailer.add_number("Size", max_obj_id)?
+
+    if x.prev.len() > 0 {
+        let prev_addr = x.prev[0].addr
+        x.trailer.add_number("Prev", prev_addr.to_i32())?
+    }
+
+    stream.write_str("trailer\n")
+    x.trailer.write(mut stream)?
+    stream.write_str("\nstartxref\n")
+    stream.buf.push_u64(x.addr)
+    stream.write_str("\n%%EOF\n")
+}
+
+test "xref numbering and entry lookup" {
+    let xref = Xref.new(0)
+    assert xref.len() == 1
+    let r1 = xref.add(PdfObj.number(42))?
+    let r2 = xref.add(PdfObj.boolean(true))?
+    assert r1.id == 1 && r1.gen == 0
+    assert r2.id == 2 && r2.gen == 0
+    assert xref.len() == 3
+
+    assert xref.get_entry_by_id(0).is_none()
+    if xref.get_entry_view(0) is .Some(e0) {
+        assert e0.entry_type == .Free && e0.gen_no == MAX_GENERATION_NUM
+    } else {
+        assert false
+    }
+    if xref.get_entry_by_id(1) is .Some(e1) {
+        assert e1.entry_type == .InUse && e1.gen_no == 0
+    } else {
+        assert false
+    }
+    assert xref.get_entry_by_id(99).is_none()
+}
+
+test "xref incremental update with prev and trailer Prev" {
+    let base = Xref.new(0)
+    let r1 = base.add(PdfObj.number(1))?
+    base.set_root(r1)?
+    let out1 = MemStream.new()
+    base.write_to_stream(mut out1)?
+
+    let upd = Xref.new_with_prev(4, move base)
+    let r2 = upd.add(PdfObj.number(2))?
+    assert r2.id == 4
+    let out2 = MemStream.new()
+    out2.write_str(PdfVer.V14.header())
+    upd.write_to_stream(mut out2)?
+    let text = out2.buf.to_str()?
+    assert text.contains("\ntrailer\n")
+    assert text.contains("/Prev ")
+    assert text.contains("/Size 5")
+    // Previous object 1 and new object 4 are both still resolvable.
+    assert upd.get_entry_by_id(1).is_some()
+    assert upd.get_entry_by_id(4).is_some()
+}
+
+test "milestone 1 minimal valid blank PDF" {
+    let out = MemStream.new()
+    out.write_str(PdfVer.V14.header())
+
+    let xref = Xref.new(0)
+
+    // Object 1: /Catalog
+    let catalog = PdfDict.new()
+    catalog.add_name("Type", "Catalog")?
+    catalog.add_ref("Pages", 2, 0)?
+    let catalog_ref = xref.add(.Dict(move catalog))?
+
+    // Object 2: /Pages
+    let kids = PdfArray.new()
+    kids.add_ref(3, 0)?
+    let pages = PdfDict.new()
+    pages.add_name("Type", "Pages")?
+    pages.add("Kids", .Array(move kids))?
+    pages.add_number("Count", 1)?
+    let pages_ref = xref.add(.Dict(move pages))?
+
+    // Object 3: /Page (blank A4 page)
+    let media_box = PdfArray.from_box(Rect.new(0.0, 0.0, DEF_PAGE_WIDTH, DEF_PAGE_HEIGHT))?
+    let page = PdfDict.new()
+    page.add_name("Type", "Page")?
+    page.add("Parent", .Ref(pages_ref))?
+    page.add("MediaBox", .Array(move media_box))?
+    let _page_ref = xref.add(.Dict(move page))?
+
+    xref.set_root(catalog_ref)?
+    xref.write_to_stream(mut out)?
+
+    let pdf_str = out.buf.to_str()?
+
+    // Verify header, xref, trailer, /Root, startxref, and %%EOF
+    assert pdf_str.starts_with("%PDF-1.4\n")
+    assert pdf_str.contains("\n1 0 obj\n")
+    assert pdf_str.contains("/Type /Catalog")
+    assert pdf_str.contains("/Type /Pages")
+    assert pdf_str.contains("/Type /Page")
+    assert pdf_str.contains("/MediaBox [0 0 595.27")
+    assert pdf_str.contains("\nxref\n0 4\n0000000000 65535 f\r\n")
+    assert pdf_str.contains("\ntrailer\n<<\n/Root 1 0 R\n/Size 4\n>>\n")
+    assert pdf_str.ends_with("\n%%EOF\n")
+
+    // Verify startxref offset points to the exact position of "xref\n"
+    let xref_needle = std.bytes.of_str("xref\n")
+    let v = out.view_of()
+    let xref_pos = std.bytes.find(v, 0, v.len(), xref_needle.view_of())
+    assert xref_pos == xref.addr
+    assert pdf_str.contains("\nstartxref\n${xref.addr}\n%%EOF\n")
+}
