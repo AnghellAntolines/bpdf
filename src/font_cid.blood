@@ -1,3 +1,8 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // CID / Type0 Unicode font object, CMap stream generation, metrics, and
@@ -20,6 +25,7 @@ priv fn cid_range_to_hex_into(mut out: std.bytes.Bytes, from: u16, to: u16) {
     uint16_to_hex_into(mut out, to, width)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn write_cmap_sections_from_slices(
     csr: [CidRange],
     notdef: [CidRange],
@@ -74,6 +80,7 @@ pub fn write_cmap_sections_from_slices(
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn fill_cid_to_gid_from_slices(
     cmap_h: [CidRange],
     cmap_v: [CidRange],
@@ -136,6 +143,7 @@ pub fn fill_cid_to_gid_from_slices(
 }
 
 /// Builds a PDF `/CMap` stream object from `encoder` (`CreateCMap` in `hpdf_font_cid.c`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn build_cmap_dict(encoder: Encoder, filter: u32) -> PdfDict fails { Error } {
     let .Some(cm) = encoder.cmap else { fail .InvalidEncoder }
     let cmap = PdfDict.new_stream()
@@ -201,6 +209,7 @@ pub fn build_cmap_dict(encoder: Encoder, filter: u32) -> PdfDict fails { Error }
 }
 
 /// Creates a Type0 (CID or TrueType Unicode) `Font` instance (`HPDF_Type0Font_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.new_type0(
     self_ref: ObjRef,
     descendant_ref: ObjRef,
@@ -273,6 +282,7 @@ priv fn default_dw2(f: Font) -> i32 {
 }
 
 /// Computes `TextWidth` for a Type0 (CID or UTF-8 TrueType) font (`TextWidth` in `hpdf_font_cid.c`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn type0_font_text_width(f: Font, text: [u8]) -> TextWidth {
     let tw = TextWidth { numchars: 0, numwords: 0, width: 0, numspace: 0 }
     let dw2 = default_dw2(f)
@@ -315,6 +325,7 @@ pub fn type0_font_text_width(f: Font, text: [u8]) -> TextWidth {
 }
 
 /// Measures text fitting inside `width` (`MeasureText` in `hpdf_font_cid.c`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn type0_font_measure_text(
     f: Font,
     text: [u8],
@@ -398,6 +409,7 @@ priv fn build_cid_system_info(cm: CMapEncoderAttr) -> PdfDict fails { Error } {
 
 /// Materializes the Type0 font, CMap stream, descendant CIDFontType0/2, CIDToGIDMap,
 /// and FontDescriptor into `xref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.type0_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xref) fails { Error } {
     let desc_ref = f.descendant_ref ?? fail .InvalidFont
     let .Some(cm) = f.encoder.cmap else { fail .InvalidEncoder }

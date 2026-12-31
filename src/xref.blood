@@ -1,13 +1,20 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Cross-reference table and trailer ported from `src/hpdf_xref.c` and `include/hpdf_objects.h`.
 
 @derive(Copy, Eq, Show)
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub enum XrefEntryType {
     Free,
     InUse,
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct XrefEntry {
     pub entry_type: XrefEntryType,
     pub byte_offset: u64,
@@ -15,6 +22,7 @@ pub struct XrefEntry {
     pub obj: PdfObj,
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct Xref {
     pub start_offset: u32,
     pub entries: Vec<XrefEntry>,
@@ -25,6 +33,7 @@ pub struct Xref {
     pub prev: Vec<Xref>,
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Xref.new(start_offset: u32) -> Xref {
     let entries: Vec<XrefEntry> = Vec.with_capacity(DEFAULT_XREF_ENTRY_NUM)
     if start_offset == 0 {
@@ -45,12 +54,14 @@ pub fn Xref.new(start_offset: u32) -> Xref {
 }
 
 /// Creates an xref section linked to a previous one (incremental update).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Xref.new_with_prev(start_offset: u32, move prev: Xref) -> Xref {
     let x = Xref.new(start_offset)
     x.prev.push(move prev)
     x
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Xref.len(x: Xref) -> u64 {
     x.entries.len()
 }
@@ -72,6 +83,7 @@ fn find_local(x: Xref, obj_id: u32) -> Option<view XrefEntry> {
 }
 
 /// Adds an indirect object to `xref` and returns its `ObjRef` (`id 0 R`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Xref.add(mut x: Xref, move obj: PdfObj) -> ObjRef fails { Error } {
     if x.entries.len() >= LIMIT_MAX_XREF_ELEMENT {
         fail .XrefCountErr
@@ -88,11 +100,13 @@ pub fn Xref.add(mut x: Xref, move obj: PdfObj) -> ObjRef fails { Error } {
 }
 
 /// Reserves an indirect object slot in `xref` (initially `.Null`) and returns its `ObjRef`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Xref.reserve(mut x: Xref) -> ObjRef fails { Error } {
     x.add(.Null)?
 }
 
 /// Replaces the indirect object stored at `target` in the current `xref` section.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Xref.set_obj(mut x: Xref, target: ObjRef, move obj: PdfObj) fails { Error } {
     if target.id < x.start_offset || (x.start_offset == 0 && target.id == 0) {
         fail .InvalidObjId
@@ -106,10 +120,12 @@ pub fn Xref.set_obj(mut x: Xref, target: ObjRef, move obj: PdfObj) fails { Error
     x.entries[idx].obj = move obj
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Xref.get_entry_view(x: Xref, index: u64) -> Option<view XrefEntry> {
     x.entries.get_view(index)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Xref.get_entry_by_id(x: Xref, obj_id: u32) -> Option<view XrefEntry> {
     if find_local(x, obj_id) is .Some(e) {
         return .Some(e)
@@ -122,6 +138,7 @@ pub fn Xref.get_entry_by_id(x: Xref, obj_id: u32) -> Option<view XrefEntry> {
     .None
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Xref.set_root(mut x: Xref, root: ObjRef) fails { Error } {
     x.trailer.add_ref("Root", root.id, root.gen)?
 }
@@ -168,6 +185,7 @@ fn write_table(mut xr: Xref, mut stream: MemStream) {
 
 /// Writes all indirect objects, the `xref` table(s), `trailer`, `startxref`,
 /// and `%%EOF` to `stream`, encrypting strings/binaries/streams when `enc` is `.Some`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Xref.write_to_stream_encrypted(
     mut x: Xref,
     mut stream: MemStream,
@@ -201,6 +219,7 @@ pub fn Xref.write_to_stream_encrypted(
 /// Writes all indirect objects, the `xref` table(s), `trailer`, `startxref`,
 /// and `%%EOF` to `stream`. Supports a flat previous-xref history (`/Prev`)
 /// like `HPDF_Xref_WriteToStream`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Xref.write_to_stream(mut x: Xref, mut stream: MemStream) fails { Error } {
     let no_enc: Option<Encrypt> = .None
     x.write_to_stream_encrypted(mut stream, mut no_enc)?

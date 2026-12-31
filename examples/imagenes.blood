@@ -1,0 +1,37 @@
+namespace bpdf
+
+// Inserción de PNG, JPEG y píxeles crudos con distintos modos de ajuste.
+
+pub fn example_imagenes(out_path: str) needs { std.sys.Fs } fails { PdfError } {
+    let pdf = Pdf.new()
+        .compression(.All)
+        .metadata(Metadata {
+            title: "Imágenes de ejemplo",
+            ..Metadata.default()
+        })?
+    let p = pdf.begin_page(.A4)?
+    p.title("PNG, JPEG y Raw")?
+    p.image_file(
+        "upstream/libharu/demo/pngsuite/basn2c08.png",
+        50.0, 650.0, 120.0, 120.0, .Contain
+    )?
+    p.text(50.0, 635.0, ".Contain", TextStyle.default().size(9.0))?
+    p.image_file(
+        "upstream/libharu/demo/images/rgb.jpg",
+        190.0, 650.0, 120.0, 120.0, .Cover
+    )?
+    p.text(190.0, 635.0, ".Cover", TextStyle.default().size(9.0))?
+    p.image_file(
+        "upstream/libharu/demo/images/gray.jpg",
+        330.0, 650.0, 120.0, 120.0, .Stretch
+    )?
+    p.text(330.0, 635.0, ".Stretch", TextStyle.default().size(9.0))?
+    let pixels: [u8; 18] = [
+        255, 0, 0, 0, 255, 0, 0, 0, 255,
+        255, 255, 0, 0, 255, 255, 255, 0, 255,
+    ]
+    p.image_raw(pixels, 3, 2, .Rgb, 8, 50.0, 450.0, 180.0, 120.0, .Contain)?
+    p.text(50.0, 435.0, "Raw RGB 3x2", TextStyle.default().size(9.0))?
+    let pdf = p.finish()
+    pdf.save_to_file(out_path)?
+}

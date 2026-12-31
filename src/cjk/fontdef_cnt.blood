@@ -1,11 +1,18 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Traditional Chinese (CNT) CID font definitions and width tables ported from
 // `src/hpdf_fontdef_cnt.c` (`MingLiU`).
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const FONT_MINGLIU: str = "MingLiU"
 pub const FONT_MINGLIU_BOLD: str = "MingLiU,Bold"
 pub const FONT_MINGLIU_ITALIC: str = "MingLiU,Italic"
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const FONT_MINGLIU_BOLD_ITALIC: str = "MingLiU,BoldItalic"
 
 priv const MING_LIU_W_ARRAY: [CidWidth; 196] = [
@@ -207,10 +214,12 @@ priv const MING_LIU_W_ARRAY: [CidWidth; 196] = [
     CidWidth { cid: 0xFFFF, width: 0 },
 ]
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn cnt_cid_get_width(cid: u16, dw: i16) -> i16 {
     bsearch_cid_width(MING_LIU_W_ARRAY, cid, dw)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn cnt_cid_write_w(mut w_arr: PdfArray) fails { Error } {
     cid_write_w_from_slice(MING_LIU_W_ARRAY, mut w_arr)?
 }
@@ -229,6 +238,7 @@ priv fn init_mingliu(mut fd: FontDef, style: CidFontStyle) fails { Error } {
 }
 
 /// Initializes a Traditional Chinese CID `FontDef` if `fd.base_font` matches one.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn init_cjk_fontdef_cnt(mut fd: FontDef) -> bool fails { Error } {
     match fd.base_font {
         "MingLiU" => { init_mingliu(mut fd, CidFontStyle { bold: false, italic: false })?; true }
@@ -241,6 +251,7 @@ pub fn init_cjk_fontdef_cnt(mut fd: FontDef) -> bool fails { Error } {
 
 /// Registers the 4 Traditional Chinese CID fonts (`MingLiU` and Bold/Italic variants)
 /// in `doc` (`HPDF_UseCNTFonts`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Document.use_cnt_fonts(mut doc: Document) fails { Error } {
     let names: [str; 4] = [
         FONT_MINGLIU, FONT_MINGLIU_BOLD, FONT_MINGLIU_ITALIC, FONT_MINGLIU_BOLD_ITALIC,

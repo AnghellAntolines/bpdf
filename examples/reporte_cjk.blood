@@ -1,0 +1,33 @@
+namespace bpdf
+
+// Reporte multilingüe CJK: japonés, coreano, chino simplificado y chino
+// tradicional, usando UTF-8 directo y fuentes CID con registro perezoso.
+
+pub fn example_reporte_cjk(out_path: str) needs { std.sys.Fs } fails { PdfError } {
+    let pdf = Pdf.new()
+        .compression(.All)
+        .metadata(Metadata {
+            title: "Reporte CJK",
+            author: "Equipo bpdf",
+            ..Metadata.default()
+        })?
+    let p = pdf.begin_page(.A4)?
+    p.title("Reporte multilingüe")?
+    p.text(60.0, 740.0, "日本語テスト こんにちは世界", TextStyle.default()
+        .font(FontSpec.jp()).size(18.0))?
+    let _jp = p.bookmark("日本語")?
+    p.next_page()?
+    p.text(60.0, 780.0, "한국어 테스트 안녕하세요", TextStyle.default()
+        .font(FontSpec.kr()).size(18.0))?
+    let _kr = p.bookmark("한국어")?
+    p.next_page()?
+    p.text(60.0, 780.0, "简体中文测试 你好世界", TextStyle.default()
+        .font(FontSpec.cns()).size(18.0))?
+    let _cns = p.bookmark("简体中文")?
+    p.next_page()?
+    p.text(60.0, 780.0, "繁體中文測試 你好世界", TextStyle.default()
+        .font(FontSpec.cnt()).size(18.0))?
+    let _cnt = p.bookmark("繁體中文")?
+    let pdf = p.finish()
+    pdf.save_to_file(out_path)?
+}

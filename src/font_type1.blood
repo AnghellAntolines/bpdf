@@ -1,9 +1,15 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Type1 font object, metric calculation, and PDF serialization ported from
 // `src/hpdf_font_type1.c`.
 
 /// Creates a Type1 `Font` instance (`HPDF_Type1Font_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.new_type1(
     self_ref: ObjRef,
     move fontdef: FontDef,
@@ -54,6 +60,7 @@ pub fn Font.new_type1(
 }
 
 /// Computes `TextWidth` for a Type1 single-byte font (`Type1Font_TextWidth`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn type1_font_text_width(f: Font, text: [u8]) -> TextWidth fails { Error } {
     if f.widths.len() < 256 {
         fail .FontInvalidWidthsTable
@@ -79,6 +86,7 @@ pub fn type1_font_text_width(f: Font, text: [u8]) -> TextWidth fails { Error } {
 }
 
 /// Measures text fitting inside `width` (`Type1Font_MeasureText`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn type1_font_measure_text(
     f: Font,
     text: [u8],
@@ -115,6 +123,7 @@ pub fn type1_font_measure_text(
 
 /// Materializes the Type1 `/Font` dictionary (plus `/Widths`, `/Encoding`, and `/FontDescriptor`
 /// when non-Base14) into `xref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.type1_write_to_xref(f: Font, mut fontdef: FontDef, mut xref: Xref) fails { Error } {
     let out = f.dict.clone()
     let is_base14 = if fontdef.type1 is .Some(t1) { t1.is_base14font } else { false }

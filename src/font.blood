@@ -1,9 +1,15 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Font instance abstraction and metric queries ported from
 // `src/hpdf_font.c` and `include/hpdf_font.h`.
 
 @derive(Copy, Eq, Show)
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub enum FontType {
     Type1,
     TrueType,
@@ -17,6 +23,7 @@ pub enum FontType {
 
 /// PDF font instance (`HPDF_Font_Rec`) combining a `FontDef`, an `Encoder`,
 /// cached single-byte widths, and its PDF indirect object reference.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct Font {
     pub self_ref: ObjRef,
     pub font_type: FontType,
@@ -34,11 +41,13 @@ pub struct Font {
 }
 
 /// Validates a `Font` handle (`HPDF_Font_Validate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.validate(f: Font) -> bool {
     f.valid && f.fontdef.validate() && f.encoder.validate()
 }
 
 /// Returns the PostScript/base font name (`HPDF_Font_GetFontName`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.get_font_name(f: Font) -> str {
     if !f.validate() {
         return ""
@@ -47,6 +56,7 @@ pub fn Font.get_font_name(f: Font) -> str {
 }
 
 /// Returns the encoder name (`HPDF_Font_GetEncodingName`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.get_encoding_name(f: Font) -> str {
     if !f.validate() {
         return ""
@@ -55,6 +65,7 @@ pub fn Font.get_encoding_name(f: Font) -> str {
 }
 
 /// Returns the width in 1000-unit em space for Unicode `code` (`HPDF_Font_GetUnicodeWidth`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.get_unicode_width(f: Font, code: u16) -> i32 {
     if !f.validate() {
         return 0
@@ -83,6 +94,7 @@ pub fn Font.get_unicode_width(f: Font, code: u16) -> i32 {
 }
 
 /// Returns the font bounding box (`HPDF_Font_GetBBox`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.get_bbox(f: Font) -> Rect {
     if f.validate() {
         return f.fontdef.font_bbox
@@ -91,6 +103,7 @@ pub fn Font.get_bbox(f: Font) -> Rect {
 }
 
 /// Returns font ascent (`HPDF_Font_GetAscent`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.get_ascent(f: Font) -> i32 {
     if f.validate() {
         return f.fontdef.ascent.to_i32()
@@ -99,6 +112,7 @@ pub fn Font.get_ascent(f: Font) -> i32 {
 }
 
 /// Returns font descent (`HPDF_Font_GetDescent`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.get_descent(f: Font) -> i32 {
     if f.validate() {
         return f.fontdef.descent.to_i32()
@@ -107,6 +121,7 @@ pub fn Font.get_descent(f: Font) -> i32 {
 }
 
 /// Returns font x-height (`HPDF_Font_GetXHeight`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.get_x_height(f: Font) -> u32 {
     if f.validate() {
         return f.fontdef.x_height.to_u32()
@@ -115,6 +130,7 @@ pub fn Font.get_x_height(f: Font) -> u32 {
 }
 
 /// Returns font cap-height (`HPDF_Font_GetCapHeight`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.get_cap_height(f: Font) -> u32 {
     if f.validate() {
         return f.fontdef.cap_height.to_u32()
@@ -123,6 +139,7 @@ pub fn Font.get_cap_height(f: Font) -> u32 {
 }
 
 /// Computes `TextWidth` metrics for `text` (`HPDF_Font_TextWidth`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.text_width(f: Font, text: [u8]) -> TextWidth fails { Error } {
     if !f.validate() {
         return TextWidth { numchars: 0, numwords: 0, width: 0, numspace: 0 }
@@ -140,6 +157,7 @@ pub fn Font.text_width(f: Font, text: [u8]) -> TextWidth fails { Error } {
 
 /// Measures how many bytes of `text` fit within `width` (`HPDF_Font_MeasureText`),
 /// returning `(byte_len, real_width)`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.measure_text(
     f: Font,
     text: [u8],
@@ -164,6 +182,7 @@ pub fn Font.measure_text(
 }
 
 /// Returns a lightweight copy of `f` without raw binary font streams (`font_data` / `tt.stream`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.clone_lightweight(f: Font) -> Font {
     Font {
         self_ref: f.self_ref,
@@ -184,6 +203,7 @@ pub fn Font.clone_lightweight(f: Font) -> Font {
 
 /// Creates a PDF `/FontDescriptor` dictionary and optional embedded font stream in `xref`,
 /// caching `fontdef.descriptor_ref` so multiple encodings share one descriptor.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ensure_font_descriptor(
     mut fontdef: FontDef,
     filter: u32,

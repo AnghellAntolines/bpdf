@@ -1,3 +1,8 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // PDF/A conformance, XMP metadata streams, and ICC/OutputIntent support ported from
@@ -30,6 +35,7 @@ priv fn pdfa_id_tag(pdfa_type: PdfAType) -> (str, PdfVer) {
 }
 
 /// Converts a PDF date string (`D:YYYYMMDDHHmmSS...`) to XMP ISO-8601 format (`ConvertDateToXMDate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn convert_date_to_xm_date(pdf_date: str) -> str fails { Error } {
     let b = std.bytes.of_str(pdf_date)
     if b.len() < 16 || b[0] != 0x44 || b[1] != 0x3A { // "D:"
@@ -84,6 +90,7 @@ priv fn push_xml_escaped(mut out: std.bytes.Bytes, s: str) {
 /// Builds the XMP metadata XML packet and returns `(xml_bytes, min_pdf_ver)`.
 /// Returns `None` if `pdfa_type == .NonPdfA` or if no document info trigger attributes exist
 /// (matching `HPDF_PDFA_AddXmpMetadata`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn build_xmp_metadata_packet(
     info: Info,
     pdfa_type: PdfAType,
@@ -178,6 +185,7 @@ pub fn build_xmp_metadata_packet(
 }
 
 /// Builds an uncompressed `/Metadata` `/Subtype /XML` stream dictionary (`HPDF_PDFA_AddXmpMetadata`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn build_xmp_metadata_dict(xml_bytes: [u8]) -> PdfDict fails { Error } {
     let d = PdfDict.new_stream()
     d.add_name("Type", "Metadata")?
@@ -187,6 +195,7 @@ pub fn build_xmp_metadata_dict(xml_bytes: [u8]) -> PdfDict fails { Error } {
 }
 
 /// Generates a 16-byte MD5 document identifier for trailer `/ID` (`HPDF_PDFA_GenerateID`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn generate_pdfa_id(seed_id: u64, info: Info) -> [u8; 16] {
     let ctx = Md5Ctx.new()
     ctx.update(std.bytes.of_str("libHaru").view_of())
@@ -220,6 +229,7 @@ pub fn generate_pdfa_id(seed_id: u64, info: Info) -> [u8; 16] {
 }
 
 /// ICC color profile stream (`HPDF_OutputIntent` / ICC dict returned by `LoadIccProfileFromFile`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct IccProfile {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -229,6 +239,7 @@ pub struct IccProfile {
 
 /// Loads an ICC profile from bytes (`HPDF_ICC_LoadIccFromMem`).
 /// `num_component` must be 1 (`DeviceGray`), 3 (`DeviceRGB`), or 4 (`DeviceCMYK`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn IccProfile.load_from_mem(
     self_ref: ObjRef,
     doc_id: u64,
@@ -254,6 +265,7 @@ pub fn IccProfile.load_from_mem(
 }
 
 /// Loads an ICC profile from disk (`HPDF_LoadIccProfileFromFile`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn IccProfile.load_from_file(
     self_ref: ObjRef,
     doc_id: u64,
@@ -265,16 +277,19 @@ pub fn IccProfile.load_from_file(
 }
 
 /// Validates an `IccProfile`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn IccProfile.validate(p: IccProfile) -> bool {
     p.valid && p.self_ref.id > 0
 }
 
 /// Writes the ICC profile stream into `xref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn IccProfile.write_to_xref(p: IccProfile, mut xref: Xref) fails { Error } {
     xref.set_obj(p.self_ref, .Dict(p.dict.clone()))?
 }
 
 /// Builds an `[/ICCBased icc_ref]` ColorSpace array (`HPDF_AddColorspaceFromProfile`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn add_colorspace_from_profile(icc_ref: ObjRef) -> PdfArray fails { Error } {
     if icc_ref.id == 0 {
         fail .InvalidObject
@@ -287,6 +302,7 @@ pub fn add_colorspace_from_profile(icc_ref: ObjRef) -> PdfArray fails { Error } 
 
 /// Builds an `OutputIntent` dictionary for PDF/A (`HPDF_PDFA_AppendOutputIntents`).
 /// Uses clean PDF key `"DestOutputProfile"` (without upstream's trailing space).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn build_pdfa_output_intent(icc_name: str, icc_ref: ObjRef) -> PdfDict fails { Error } {
     if icc_ref.id == 0 {
         fail .InvalidObject
@@ -303,6 +319,7 @@ pub fn build_pdfa_output_intent(icc_name: str, icc_ref: ObjRef) -> PdfDict fails
 
 /// Builds an `OutputIntent` dictionary for PDF/X (`HPDF_OutputIntent_New`).
 /// Uses clean PDF key `"DestOutputProfile"` (without upstream's trailing space).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn build_output_intent(
     identifier: str,
     condition: str,

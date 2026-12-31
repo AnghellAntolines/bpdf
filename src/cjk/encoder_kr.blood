@@ -1,12 +1,19 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Korean CMap encoders (`KSCms-UHC-H`, `KSCms-UHC-HW-H`, `KSCms-UHC-HW-V`,
 // `KSC-EUC-H`, `KSC-EUC-V`) and Unicode tables ported from `src/hpdf_encoder_kr.c`
 // (`CMAP_ARRAY_KSCms_UHC_HW_V` and `CMAP_ARRAY_KSC_EUC_V` share the identical table).
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const ENCODING_KSCMS_UHC_H: str = "KSCms-UHC-H"
 pub const ENCODING_KSCMS_UHC_HW_H: str = "KSCms-UHC-HW-H"
 pub const ENCODING_KSCMS_UHC_HW_V: str = "KSCms-UHC-HW-V"
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const ENCODING_KSC_EUC_H: str = "KSC-EUC-H"
 pub const ENCODING_KSC_EUC_V: str = "KSC-EUC-V"
 
@@ -27559,21 +27566,25 @@ priv const KSC_EUC_CSR: [CidRange; 2] = [
 ]
 
 /// KSCms-UHC (CP949) lead-byte predicate (`KSCms_UHC_IsLeadByte`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ksc_ms_uhc_is_lead_byte(b: u8) -> bool {
     b >= 0x81 && b <= 0xFE
 }
 
 /// KSCms-UHC (CP949) trail-byte predicate (`KSCms_UHC_IsTrialByte`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ksc_ms_uhc_is_trail_byte(b: u8) -> bool {
     b >= 0x41 && b <= 0xFE
 }
 
 /// KSC-EUC lead-byte predicate (`KSC_EUC_IsLeadByte`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ksc_euc_is_lead_byte(b: u8) -> bool {
     b >= 0xA1 && b <= 0xFE
 }
 
 /// KSC-EUC trail-byte predicate (`KSC_EUC_IsTrialByte`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ksc_euc_is_trail_byte(b: u8) -> bool {
     b >= 0xA0 && b <= 0xFE
 }
@@ -27581,6 +27592,7 @@ pub fn ksc_euc_is_trail_byte(b: u8) -> bool {
 priv const KR_NOTDEF_1: [CidRange; 1] = [CidRange { from: 0x00, to: 0x1F, cid: 1 }]
 priv const KR_NOTDEF_8094: [CidRange; 1] = [CidRange { from: 0x00, to: 0x1F, cid: 8094 }]
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn kr_cjk_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     match builtin {
         .KscMsUhcH => bsearch_cmap_ranges_opt(CMAP_ARRAY_KSCms_UHC_H, code) ?? 0,
@@ -27602,6 +27614,7 @@ pub fn kr_cjk_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn kr_cjk_to_unicode(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     match builtin {
         .KscMsUhcH | .KscMsUhcHwH | .KscMsUhcHwV => bsearch_unicode_entries(CP949_UNICODE_ARRAY, code),
@@ -27610,6 +27623,7 @@ pub fn kr_cjk_to_unicode(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn kr_cjk_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) -> Option<u16> {
     match builtin {
         .KscMsUhcH | .KscMsUhcHwH | .KscMsUhcHwV => find_code_by_unicode(CP949_UNICODE_ARRAY, unicode),
@@ -27618,6 +27632,7 @@ pub fn kr_cjk_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) -> Opt
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn kr_cjk_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
     match builtin {
         .KscMsUhcH => write_cmap_sections_from_slices(KSCMS_UHC_CSR, KR_NOTDEF_1, CMAP_ARRAY_KSCms_UHC_H, [], mut s),
@@ -27629,6 +27644,7 @@ pub fn kr_cjk_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn kr_cjk_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp_map: Vec<u16>) -> u32 {
     match builtin {
         .KscMsUhcH => fill_cid_to_gid_from_slices(CMAP_ARRAY_KSCms_UHC_H, [], CP949_UNICODE_ARRAY, fontdef, mut tmp_map),
@@ -27640,6 +27656,7 @@ pub fn kr_cjk_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn kr_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
     match builtin {
         .KscMsUhcH => materialize_builtin_cmap(mut cm, KSCMS_UHC_CSR, KR_NOTDEF_1, CMAP_ARRAY_KSCms_UHC_H, [], CP949_UNICODE_ARRAY, []),
@@ -27652,6 +27669,7 @@ pub fn kr_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
 }
 
 /// Initializes a Korean CMap `Encoder` if `e.name` matches one.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn init_cjk_encoder_kr(mut e: Encoder) -> bool fails { Error } {
     match e.name {
         "KSCms-UHC-H" => {
@@ -27680,6 +27698,7 @@ pub fn init_cjk_encoder_kr(mut e: Encoder) -> bool fails { Error } {
 
 /// Registers the 5 Korean CMap encoders (`KSCms-UHC-H`, `KSCms-UHC-HW-H`,
 /// `KSCms-UHC-HW-V`, `KSC-EUC-H`, `KSC-EUC-V`) in `doc` (`HPDF_UseKREncodings`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Document.use_kr_encodings(mut doc: Document) fails { Error } {
     let names: [str; 5] = [
         ENCODING_KSCMS_UHC_H, ENCODING_KSCMS_UHC_HW_H, ENCODING_KSCMS_UHC_HW_V,

@@ -1,3 +1,8 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // UTF-8 CMap encoder ported from `src/hpdf_encoder_utf.c`.
@@ -6,11 +11,13 @@ priv const UTF8_NOTDEF_RANGE: CidRange = CidRange { from: 0x0000, to: 0x001F, ci
 priv const UTF8_SPACE_RANGE: CidRange = CidRange { from: 0x0000, to: 0xFFFF, cid: 0 }
 
 /// Creates an uninitialized `"UTF-8"` CMap encoder (for registration via `use_utf_encodings`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn new_utf8_encoder() -> Encoder {
     Encoder.new_cmap(ENCODING_UTF8, true)
 }
 
 /// Initializes an `Encoder` as a `"UTF-8"` CMap encoder (`UTF8_Init`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn init_utf8_encoder(mut e: Encoder) fails { Error } {
     e.init_cmap_attr()?
     let cid_ranges: [CidRange; 2] = [
@@ -37,6 +44,7 @@ pub fn init_utf8_encoder(mut e: Encoder) fails { Error } {
 
 /// Advances UTF-8 byte classification inside `state` (`UTF8_Encoder_ByteType_Func`).
 /// Stores decoded UTF-8 byte accumulator in `state` instead of mutating the `Encoder`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn utf8_byte_type_step(text: [u8], mut state: ParseTextRec) -> ByteType {
     if state.index == 0 {
         state.utf8_current_byte = 0
@@ -86,6 +94,7 @@ pub fn utf8_byte_type_step(text: [u8], mut state: ParseTextRec) -> ByteType {
 
 /// Decodes the UTF-8 byte sequence accumulated in `state` to UCS-2 (`UTF8_Encoder_ToUnicode_Func`).
 /// Code points outside the BMP (`> 0xFFFF`) map to ASCII space (`0x0020`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn utf8_state_to_unicode(state: ParseTextRec) -> u16 {
     let b0 = state.utf8_bytes[0].to_u32()
     let b1 = state.utf8_bytes[1].to_u32()
@@ -106,6 +115,7 @@ pub fn utf8_state_to_unicode(state: ParseTextRec) -> u16 {
 }
 
 /// Encodes a UTF-8 byte slice to big-endian UTF-16 bytes (`UTF8_Encoder_EncodeText_Func`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn utf8_encode_text(e: Encoder, text: [u8]) -> Vec<u8> {
     let out = std.bytes.Bytes.with_capacity(text.len() * 2)
     let state = e.set_parse_text(text.len())

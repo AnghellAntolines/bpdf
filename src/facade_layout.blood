@@ -1,0 +1,350 @@
+namespace bpdf
+
+// Composition helpers built on top of the facade primitives: headers, footers,
+// ruler lines, boxes and a simple paginating table.
+
+/// Column definition for `Table`.
+pub struct TableColumn {
+    pub title: str,
+    pub width: f32,
+    pub align: TextAlign,
+}
+
+/// Creates a table column with a header title, width in points, and alignment.
+pub fn TableColumn.new(title: str, width: f32, align: TextAlign) -> TableColumn {
+    TableColumn { title: title.clone(), width: width, align: align }
+}
+
+// --- Headers, footers and rulers ---
+
+priv fn header_footer_rect(p: PdfPage, top_strip: bool) -> Rect {
+    let w = p.width()
+    let h = p.height()
+    let m = p.margins
+    if top_strip {
+        let bottom = if h - m.top < h - 2.0 { h - m.top } else { h - 2.0 }
+        Rect.new(m.left, bottom, w - m.right, h - 2.0)
+    } else {
+        let top = if m.bottom > 18.0 { m.bottom - 4.0 } else { 22.0 }
+        Rect.new(m.left, 6.0, w - m.right, top)
+    }
+}
+
+/// Draws a centered header inside the top margin strip.
+pub fn PdfPage.header(
+    mut p: PdfPage,
+    text: str,
+    style: TextStyle
+) needs { std.sys.Fs } fails { PdfError } {
+    let rect = header_footer_rect(p, true)
+    let _ = draw_text_rect_for_document(
+        mut p.state.doc,
+        mut p.state.fonts,
+        p.page_idx,
+        rect,
+        text,
+        style,
+        .Center,
+    )?
+}
+
+/// Draws a centered footer inside the bottom margin strip.
+pub fn PdfPage.footer(
+    mut p: PdfPage,
+    text: str,
+    style: TextStyle
+) needs { std.sys.Fs } fails { PdfError } {
+    let rect = header_footer_rect(p, false)
+    let _ = draw_text_rect_for_document(
+        mut p.state.doc,
+        mut p.state.fonts,
+        p.page_idx,
+        rect,
+        text,
+        style,
+        .Center,
+    )?
+}
+
+/// Registers an automatic "Página X de Y" footer drawn on every page at save time.
+pub fn PdfPage.footer_page_numbers(mut p: PdfPage, style: TextStyle) {
+    p.state.auto_footer = .Some(style.clone())
+    p.state.footer_applied = false
+}
+
+/// Draws a horizontal rule spanning the content width at ordinate `y`.
+pub fn PdfPage.horizontal_rule(
+    mut p: PdfPage,
+    y: f32,
+    color: Color
+) fails { PdfError } {
+    let w = p.width()
+    let x1 = p.margins.left
+    let x2 = w - p.margins.right
+    p.line(x1, y, x2, y, color, 1.0)?
+}
+
+/// Draws a horizontal rule with explicit width.
+pub fn PdfPage.horizontal_rule_width(
+    mut p: PdfPage,
+    y: f32,
+    color: Color,
+    width: f32
+) fails { PdfError } {
+    let w = p.width()
+    let x1 = p.margins.left
+    let x2 = w - p.margins.right
+    p.line(x1, y, x2, y, color, width)?
+}
+
+/// Draws a box with `ShapeStyle` (alias of `PdfPage.rect`).
+pub fn PdfPage.box(mut p: PdfPage, rect: Rect, style: ShapeStyle) fails { PdfError } {
+    p.rect(rect, style)?
+}
+
+/// Alias of `PdfPage.paragraph` retained for the layout API name.
+pub fn PdfPage.paragraph_rect(
+    mut p: PdfPage,
+    rect: Rect,
+    text: str,
+    style: TextStyle
+) -> u64 needs { std.sys.Fs } fails { PdfError } {
+    p.paragraph(rect, text, style)?
+}
+
+// --- Table ---
+
+/// Simple data table with column widths, text wrapping, optional borders and
+/// automatic page breaks.
+///
+/// ```
+/// let table = Table.new([
+///     TableColumn.new("Producto", 260.0, .Left),
+///     TableColumn.new("Importe", 100.0, .Right),
+/// ])
+/// table.add_row(["Diseño", "120.00"])
+/// let bottom = p.table(p.margins.left, top, table)?
+/// ```
+pub struct Table {
+    pub columns: Vec<TableColumn>,
+    pub rows: Vec<Vec<str>>,
+    pub header_style: TextStyle,
+    pub body_style: TextStyle,
+    pub border: Option<Color>,
+    pub padding: f32,
+}
+
+/// Creates a table with the given columns and default styles.
+pub fn Table.new(columns: [TableColumn]) -> Table {
+    let cols: Vec<TableColumn> = Vec.with_capacity(columns.len())
+    for i in 0..columns.len() {
+        cols.push(columns[i].clone())
+    }
+    Table {
+        columns: move cols,
+        rows: Vec.new(),
+        header_style: TextStyle.default().font(FontSpec.helvetica_bold()).size(10.0),
+        body_style: TextStyle.default().size(10.0),
+        border: .Some(Color.gray(0.65)),
+        padding: 3.0,
+    }
+}
+
+/// Appends a row of cell strings.
+pub fn Table.add_row(mut t: Table, cells: [str]) {
+    let row: Vec<str> = Vec.with_capacity(cells.len())
+    for i in 0..cells.len() {
+        row.push(cells[i].clone())
+    }
+    t.rows.push(move row)
+}
+
+/// Returns total table width.
+pub fn Table.total_width(t: Table) -> f32 {
+    let total: f32 = 0.0
+    for i in 0..t.columns.len() {
+        total += t.columns[i].width
+    }
+    total
+}
+
+priv fn table_has_header(t: Table) -> bool {
+    for i in 0..t.columns.len() {
+        if !t.columns[i].title.is_empty() {
+            return true
+        }
+    }
+    false
+}
+
+priv fn count_wrapped_lines(
+    mut p: PdfPage,
+    text: str,
+    style: TextStyle,
+    width: f32
+) -> u64 needs { std.sys.Fs } fails { PdfError } {
+    if text.is_empty() {
+        return 1
+    }
+    if width <= 1.0 {
+        return 1
+    }
+    let fi = FontRegistry.resolve(mut p.state.fonts, mut p.state.doc, style.font)?
+    let font = p.state.fonts.entries[fi].font
+    let bytes = encode_text_for_font(font, text)
+    let all = bytes.view_of()
+    let offset: u64 = 0
+    let lines: u64 = 0
+    while offset < all.len() {
+        let rest = all[offset..all.len()]
+        let measured = unwrap_core(
+            try font.measure_text(
+                rest,
+                width,
+                style.size,
+                style.char_space,
+                style.word_space,
+                true,
+            ),
+            "medir celda de tabla",
+        )?
+        let consumed = measured.0
+        if consumed == 0 {
+            lines += 1
+            break
+        }
+        offset += consumed
+        lines += 1
+    }
+    if lines == 0 { 1 } else { lines }
+}
+
+priv fn table_row_height(
+    mut p: PdfPage,
+    table: Table,
+    cells: Vec<str>,
+    style: TextStyle
+) -> f32 needs { std.sys.Fs } fails { PdfError } {
+    let max_lines: u64 = 1
+    let inner_w = if table.padding * 2.0 < 10.0 { 10.0 } else { table.padding * 2.0 }
+    for i in 0..table.columns.len() {
+        if i < cells.len() {
+            let avail = table.columns[i].width - inner_w
+            let lines = count_wrapped_lines(mut p, cells[i], style, if avail > 1.0 { avail } else { 1.0 })?
+            if lines > max_lines { max_lines = lines }
+        }
+    }
+    let leading = if style.leading > 0.0 { style.leading } else { style.size * 1.2 }
+    let h = leading * max_lines.to_f32() + table.padding * 2.0 + 2.0
+    if h < 4.0 { 4.0 } else { h }
+}
+
+priv fn draw_table_row(
+    mut p: PdfPage,
+    table: Table,
+    cells: Vec<str>,
+    x: f32,
+    top_y: f32,
+    row_height: f32,
+    style: TextStyle,
+    is_header: bool
+) needs { std.sys.Fs } fails { PdfError } {
+    let bottom_y = top_y - row_height
+    if table.border is .Some(bc) {
+        let total = Table.total_width(table)
+        p.line(x, bottom_y, x + total, bottom_y, bc, 0.5)?
+        if is_header {
+            p.line(x, top_y, x + total, top_y, bc, 0.5)?
+        }
+    }
+    let cx = x
+    for i in 0..table.columns.len() {
+        let col = table.columns[i]
+        let cw = col.width
+        if table.border is .Some(bc2) {
+            p.line(cx, top_y, cx, bottom_y, bc2, 0.5)?
+        }
+        if i < cells.len() && !cells[i].is_empty() {
+            let pad = table.padding
+            let rect = Rect.new(
+                cx + pad,
+                bottom_y + pad,
+                cx + cw - pad,
+                top_y - pad,
+            )
+            if rect.right > rect.left && rect.top > rect.bottom {
+                let _ = draw_text_rect_for_document(
+                    mut p.state.doc,
+                    mut p.state.fonts,
+                    p.page_idx,
+                    rect,
+                    cells[i],
+                    style,
+                    col.align,
+                )?
+            }
+        }
+        cx += cw
+    }
+    if table.border is .Some(bc3) {
+        p.line(cx, top_y, cx, bottom_y, bc3, 0.5)?
+    }
+}
+
+/// Draws `table` starting at `(x, top)` and returns the final `y`.
+/// When a row does not fit above the bottom margin, a new page is started
+/// automatically and the header row is repeated.
+pub fn PdfPage.table(
+    mut p: PdfPage,
+    x: f32,
+    top: f32,
+    table: Table
+) -> f32 needs { std.sys.Fs } fails { PdfError } {
+    if table.columns.is_empty() {
+        fail .InvalidArgument { detail: "la tabla no tiene columnas" }
+    }
+    let y = top
+    let header_exists = table_has_header(table)
+
+    // Header row (also repeated after page breaks).
+    let header_cells: Vec<str> = Vec.with_capacity(table.columns.len())
+    for i in 0..table.columns.len() {
+        header_cells.push(table.columns[i].title.clone())
+    }
+    if header_exists {
+        let hh = table_row_height(mut p, table, header_cells, table.header_style)?
+        if y - hh < p.margins.bottom {
+            p.next_page()?
+            y = p.height() - p.margins.top
+        }
+        draw_table_row(
+            mut p, table, header_cells, x, y, hh, table.header_style, true
+        )?
+        y -= hh
+    }
+
+    for r in 0..table.rows.len() {
+        let row_cells = table.rows[r].clone()
+        let rh = table_row_height(mut p, table, row_cells, table.body_style)?
+        if y - rh < p.margins.bottom {
+            p.next_page()?
+            y = p.height() - p.margins.top
+            if header_exists {
+                let hc2: Vec<str> = Vec.with_capacity(table.columns.len())
+                for i in 0..table.columns.len() {
+                    hc2.push(table.columns[i].title.clone())
+                }
+                let hh2 = table_row_height(mut p, table, hc2, table.header_style)?
+                draw_table_row(
+                    mut p, table, hc2, x, y, hh2, table.header_style, true
+                )?
+                y -= hh2
+            }
+        }
+        draw_table_row(
+            mut p, table, row_cells, x, y, rh, table.body_style, false
+        )?
+        y -= rh
+    }
+    y
+}

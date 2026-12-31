@@ -1,0 +1,46 @@
+namespace bpdf
+
+// Factura de ejemplo con encabezado, tabla paginada, totales y pie con
+// numeración automática de páginas (menos de 80 líneas).
+
+pub fn example_factura(out_path: str) needs { std.sys.Fs } fails { PdfError } {
+    let pdf = Pdf.new()
+        .compression(.All)
+        .metadata(Metadata {
+            title: "Factura 2026-0001",
+            author: "Equipo bpdf",
+            subject: "Factura de ejemplo",
+            ..Metadata.default()
+        })?
+    let p = pdf.begin_page(.A4)?
+    p.set_margins_all(40.0)
+    p.header("bpdf Servicios S.L.", TextStyle.default()
+        .font(FontSpec.helvetica_bold()).size(9.0))?
+    p.footer_page_numbers(TextStyle.default().size(9.0))
+    p.footer("Factura emitida con bpdf", TextStyle.default().size(8.0))?
+    p.title("Factura 2026-0001")?
+    p.text(40.0, 740.0, "Cliente: Ejemplo S.A.", TextStyle.default().size(10.0))?
+    p.horizontal_rule(725.0, Color.gray(0.4))?
+
+    let table = Table.new([
+        TableColumn.new("Descripción", 300.0, .Left),
+        TableColumn.new("Cant.", 60.0, .Right),
+        TableColumn.new("Precio", 80.0, .Right),
+        TableColumn.new("Importe", 80.0, .Right),
+    ])
+    table.border = .Some(Color.gray(0.6))
+    for i in 0..30 {
+        table.add_row([
+            "Servicio de consultoría técnica número ${i + 1}",
+            "${i + 1}",
+            "10.00",
+            "${(i + 1) * 10}.00",
+        ])
+    }
+    table.add_row(["TOTAL", "", "", "4650.00"])
+    let _bottom = p.table(40.0, 710.0, table)?
+    p.text(360.0, 80.0, "Vencimiento: 30 días", TextStyle.default().size(9.0))?
+    p.horizontal_rule(70.0, Color.gray(0.4))?
+    let pdf = p.finish()
+    pdf.save_to_file(out_path)?
+}

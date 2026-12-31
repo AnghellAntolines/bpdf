@@ -22,3 +22,12 @@ Estas reglas aplican a **todas las interacciones futuras** sobre este repositori
    - Verificar siempre al terminar con:
      - `python3 scripts/port_status.py --strict`
      - `blood check && blood lint && blood test`
+
+4. **Fachada amigable y compatibilidad del núcleo:**
+   - Toda funcionalidad nueva de alto nivel va en la fachada (`src/facade*.blood`), delegando en el núcleo existente sin duplicar lógica pesada ni resucitar copias por página.
+   - La API del núcleo portada de libharu (`lib.blood` y `src/*.blood` que no son `facade*.blood`) está **deprecada**: se marca con `/// Deprecated: ...` y cabecera de archivo; no se amplía ni se usa en código nuevo salvo como implementación interna de la fachada. No eliminarla todavía.
+   - La fachada `src/facade*.blood` debe cubrir todas las acciones (incluidas anotaciones, U3D/3D, cifrado, PDF/A, imágenes y configuración avanzada); añadir tests en `src/facade_tests.blood` y ejemplos compilables en `examples/`.
+
+5. **Tarea pendiente en prompt posterior (no ejecutar todavía):**
+   - Seguir `PLAN_REFACTOR_NUCLEO.md`: eliminar las marcas de deprecación del núcleo y refactorizarlo para que el código portado de libharu sea privado/interno, dejando la fachada `src/facade*.blood` como única API pública.
+   - El usuario indicó que ese refactor se realizará en otro prompt; no adelantarlo ni eliminar el núcleo en este momento.

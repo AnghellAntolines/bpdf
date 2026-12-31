@@ -1,9 +1,15 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Page tree (`/Pages`) and page (`/Page`) management ported from
 // `src/hpdf_pages.c` and `include/hpdf_pages.h`.
 
 /// Returns `(width, height)` in points for predefined `PageSize` and `PageDirection`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_size_dimensions(size: PageSize, direction: PageDirection) -> (f32, f32) {
     let base: (f32, f32) = match size {
         .Letter => (612.0, 792.0),
@@ -26,6 +32,7 @@ pub fn page_size_dimensions(size: PageSize, direction: PageDirection) -> (f32, f
 }
 
 /// A PDF content or form stream bound to an indirect object reference.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct ContentStream {
     pub self_ref: ObjRef,
     pub stream: MemStream,
@@ -33,6 +40,7 @@ pub struct ContentStream {
 }
 
 /// Builds a `PdfDict` stream object from `ContentStream`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ContentStream.to_pdf_dict(cs: ContentStream) -> PdfDict {
     let d = PdfDict.new()
     d.stream = .Some(cs.stream.clone())
@@ -42,12 +50,14 @@ pub fn ContentStream.to_pdf_dict(cs: ContentStream) -> PdfDict {
 
 /// Child entry of a `/Pages` tree node.
 @derive(Copy, Eq, Show)
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub enum PagesKid {
     Node(u64),
     Page(u64),
 }
 
 /// Intermediate or root `/Pages` node in the document page tree.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct PagesNode {
     pub self_ref: ObjRef,
     pub parent_idx: Option<u64>,
@@ -57,6 +67,7 @@ pub struct PagesNode {
 }
 
 /// Creates a `/Pages` node bound to `self_ref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PagesNode.new(self_ref: ObjRef, parent_idx: Option<u64>, parent_ref: Option<ObjRef>) -> PagesNode fails { Error } {
     let dict = PdfDict.new()
     dict.add_name("Type", "Pages")?
@@ -73,6 +84,7 @@ pub fn PagesNode.new(self_ref: ObjRef, parent_idx: Option<u64>, parent_ref: Opti
 }
 
 /// Validates that `node` represents a `/Pages` dictionary.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PagesNode.validate(node: PagesNode) -> bool {
     if node.dict.get_view("Type") is .Some(v) {
         if v is .Name(s) {
@@ -83,6 +95,7 @@ pub fn PagesNode.validate(node: PagesNode) -> bool {
 }
 
 /// Lightweight per-page cached font metadata and O(1) glyph usage bitsets.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct PageFontEntry {
     pub self_ref: ObjRef,
     pub local_name: str,
@@ -105,6 +118,7 @@ pub struct PageFontEntry {
 }
 
 /// Single PDF `/Page` object, its `/Resources`, graphics state stack, and active content stream.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct Page {
     pub self_ref: ObjRef,
     pub parent_idx: Option<u64>,
@@ -145,6 +159,7 @@ fn build_default_resources() -> PdfDict fails { Error } {
 }
 
 /// Creates a new blank A4 `/Page` bound to `self_ref` with initial content stream `contents_ref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.new(self_ref: ObjRef, contents_ref: ObjRef) -> Page fails { Error } {
     let dict = PdfDict.new()
     dict.add_name("Type", "Page")?
@@ -185,11 +200,13 @@ pub fn Page.new(self_ref: ObjRef, contents_ref: ObjRef) -> Page fails { Error } 
 }
 
 /// Validates that `page` is an active `/Page` object.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.validate(p: Page) -> bool {
     p.valid && !p.removed
 }
 
 /// Verifies `p` is valid and that `(p.gmode & mode_mask) != 0`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.check_state(p: Page, mode_mask: u32) fails { Error } {
     if !p.validate() {
         fail .InvalidPage
@@ -200,6 +217,7 @@ pub fn Page.check_state(p: Page, mode_mask: u32) fails { Error } {
 }
 
 /// Sets the compression filter flags (e.g. `STREAM_FILTER_FLATE_DECODE`) for the active content stream.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_filter(mut p: Page, filter: u32) {
     p.active_filter = filter
 }
@@ -225,6 +243,7 @@ fn read_box_from_array(arr: PdfArray) -> Rect {
 }
 
 /// Reads `/MediaBox` directly from `p`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_media_box(p: Page) -> Rect {
     if !p.validate() {
         return Rect.new(0.0, 0.0, 0.0, 0.0)
@@ -238,16 +257,19 @@ pub fn Page.get_media_box(p: Page) -> Rect {
 }
 
 /// Returns page width (`MediaBox.right`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_width(p: Page) -> f32 {
     p.get_media_box().right
 }
 
 /// Returns page height (`MediaBox.top`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_height(p: Page) -> f32 {
     p.get_media_box().top
 }
 
 /// Updates one component (`0..4`) of a page box array (`MediaBox`, `CropBox`, etc.).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_box_value(mut p: Page, name: str, index: u64, value: f32) fails { Error } {
     if !p.validate() {
         fail .InvalidPage
@@ -275,6 +297,7 @@ pub fn Page.set_box_value(mut p: Page, name: str, index: u64, value: f32) fails 
 }
 
 /// Sets the page width (`MediaBox` right coordinate) within `[MIN_PAGE_WIDTH, MAX_PAGE_WIDTH]`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_width(mut p: Page, value: f32) fails { Error } {
     if value < MIN_PAGE_WIDTH || value > MAX_PAGE_WIDTH {
         fail .PageInvalidSize
@@ -283,6 +306,7 @@ pub fn Page.set_width(mut p: Page, value: f32) fails { Error } {
 }
 
 /// Sets the page height (`MediaBox` top coordinate) within `[MIN_PAGE_HEIGHT, MAX_PAGE_HEIGHT]`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_height(mut p: Page, value: f32) fails { Error } {
     if value < MIN_PAGE_HEIGHT || value > MAX_PAGE_HEIGHT {
         fail .PageInvalidSize
@@ -291,6 +315,7 @@ pub fn Page.set_height(mut p: Page, value: f32) fails { Error } {
 }
 
 /// Sets page dimensions from a predefined `PageSize` and `PageDirection`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_size(mut p: Page, size: PageSize, direction: PageDirection) fails { Error } {
     if !p.validate() {
         fail .InvalidPage
@@ -301,6 +326,7 @@ pub fn Page.set_size(mut p: Page, size: PageSize, direction: PageDirection) fail
 }
 
 /// Sets one of the page boundary boxes (`MediaBox`, `CropBox`, `BleedBox`, `TrimBox`, `ArtBox`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_boundary(
     mut p: Page,
     boundary: PageBoundary,
@@ -324,6 +350,7 @@ pub fn Page.set_boundary(
 }
 
 /// Sets page `/Rotate` (must be a multiple of 90 degrees).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_rotate(mut p: Page, angle: u16) fails { Error } {
     if !p.validate() {
         fail .InvalidPage
@@ -335,6 +362,7 @@ pub fn Page.set_rotate(mut p: Page, angle: u16) fails { Error } {
 }
 
 /// Sets page `/PZ` preferred zoom factor within `[0.08, 32.0]`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_zoom(mut p: Page, zoom: f32) fails { Error } {
     if !p.validate() {
         fail .InvalidPage
@@ -361,21 +389,25 @@ priv fn register_resource_ref(mut dict: PdfDict, prefix: str, target_ref: ObjRef
 }
 
 /// Registers (or retrieves) the local `/Font` resource name (`F1`, `F2`, ...) for `font_ref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_local_font_name(mut p: Page, font_ref: ObjRef) -> str fails { Error } {
     register_resource_ref(mut p.fonts_res, "F", font_ref, true)?
 }
 
 /// Registers (or retrieves) the local `/XObject` resource name (`X1`, `X2`, ...) for `xobj_ref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_xobject_name(mut p: Page, xobj_ref: ObjRef) -> str fails { Error } {
     register_resource_ref(mut p.xobjects_res, "X", xobj_ref, true)?
 }
 
 /// Registers (or retrieves) the local `/ExtGState` resource name (`E1`, `E2`, ...) for `eg_ref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_ext_gstate_name(mut p: Page, eg_ref: ObjRef) -> str fails { Error } {
     register_resource_ref(mut p.ext_gstates_res, "E", eg_ref, true)?
 }
 
 /// Registers (or retrieves) the local `/Shading` resource name (`Sh0`, `Sh1`, ...) for `shading_ref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_shading_name(mut p: Page, shading_ref: ObjRef) -> str fails { Error } {
     register_resource_ref(mut p.shadings_res, "Sh", shading_ref, false)?
 }
@@ -732,6 +764,7 @@ priv fn cjk_entry_measure_text(
     (text.len(), w)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PageFontEntry.text_width(e: PageFontEntry, text: [u8]) -> TextWidth fails { Error } {
     if !e.valid {
         return TextWidth { numchars: 0, numwords: 0, width: 0, numspace: 0 }
@@ -749,6 +782,7 @@ pub fn PageFontEntry.text_width(e: PageFontEntry, text: [u8]) -> TextWidth fails
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PageFontEntry.measure_text(
     e: PageFontEntry,
     text: [u8],
@@ -823,6 +857,7 @@ priv fn PageFontEntry.record_type0_tt_bytes(mut e: PageFontEntry, text: [u8]) {
 
 /// Registers (or reuses) lightweight font metadata inside `p.page_fonts`,
 /// returning its local index.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.register_page_font(mut p: Page, font: Font) -> u64 fails { Error } {
     for i in 0..p.page_fonts.len() {
         if p.page_fonts[i].self_ref == font.self_ref {
@@ -835,6 +870,7 @@ pub fn Page.register_page_font(mut p: Page, font: Font) -> u64 fails { Error } {
 }
 
 /// Records all character/Unicode codes in `text` for font index `font_idx`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.record_rendered_bytes(mut p: Page, font_idx: u64, text: [u8]) {
     if font_idx >= p.page_fonts.len() || text.is_empty() {
         return
@@ -854,6 +890,7 @@ pub fn Page.record_rendered_bytes(mut p: Page, font_idx: u64, text: [u8]) {
 }
 
 /// Returns the active `Font` on `p` (`HPDF_Page_GetCurrentFont`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_current_font(p: Page) -> Option<Font> {
     if !p.validate() {
         return .None
@@ -866,11 +903,13 @@ pub fn Page.get_current_font(p: Page) -> Option<Font> {
     .None
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_current_font_ref(p: Page) -> Option<ObjRef> {
     if p.validate() { return p.gstate.current().font_ref }
     .None
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_current_font_size(p: Page) -> f32 {
     if p.validate() {
         let cur = p.gstate.current()
@@ -880,6 +919,7 @@ pub fn Page.get_current_font_size(p: Page) -> f32 {
 }
 
 /// Computes the rendered width of `text` in user units (`HPDF_Page_TextWidth`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.text_width_bytes(p: Page, text: [u8]) -> f32 fails { Error } {
     if !p.validate() || text.is_empty() {
         return 0.0
@@ -900,6 +940,7 @@ pub fn Page.text_width_bytes(p: Page, text: [u8]) -> f32 fails { Error } {
 }
 
 /// Computes the rendered width of UTF-8/ASCII `text` in user units (`HPDF_Page_TextWidth`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.text_width(p: Page, text: str) -> f32 fails { Error } {
     let bytes: [u8] = text
     p.text_width_bytes(bytes)?
@@ -907,6 +948,7 @@ pub fn Page.text_width(p: Page, text: str) -> f32 fails { Error } {
 
 /// Measures how many bytes of `text` fit within `width` (`HPDF_Page_MeasureText`),
 /// returning `(byte_count, real_width)`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.measure_text_bytes(
     p: Page,
     text: [u8],
@@ -935,36 +977,43 @@ pub fn Page.measure_text_bytes(
 }
 
 /// String wrapper around `Page.measure_text_bytes` (`HPDF_Page_MeasureText`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.measure_text(p: Page, text: str, width: f32, wordwrap: bool) -> (u64, f32) fails { Error } {
     let bytes: [u8] = text
     p.measure_text_bytes(bytes, width, wordwrap)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_trans_matrix(p: Page) -> TransMatrix {
     if p.validate() { return p.gstate.current().trans_matrix }
     TransMatrix.identity()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_line_width(p: Page) -> f32 {
     if p.validate() { return p.gstate.current().line_width }
     DEF_LINEWIDTH
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_line_cap(p: Page) -> LineCap {
     if p.validate() { return p.gstate.current().line_cap }
     DEF_LINECAP
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_line_join(p: Page) -> LineJoin {
     if p.validate() { return p.gstate.current().line_join }
     DEF_LINEJOIN
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_miter_limit(p: Page) -> f32 {
     if p.validate() { return p.gstate.current().miter_limit }
     DEF_MITERLIMIT
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_dash(p: Page) -> DashMode {
     if p.validate() { return p.gstate.current().dash_mode }
     DashMode {
@@ -974,49 +1023,59 @@ pub fn Page.get_dash(p: Page) -> DashMode {
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_flat(p: Page) -> f32 {
     if p.validate() { return p.gstate.current().flatness }
     DEF_FLATNESS
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_word_space(p: Page) -> f32 {
     if p.validate() { return p.gstate.current().word_space }
     DEF_WORDSPACE
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_char_space(p: Page) -> f32 {
     if p.validate() { return p.gstate.current().char_space }
     DEF_CHARSPACE
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_horizontal_scalling(p: Page) -> f32 {
     if p.validate() { return p.gstate.current().h_scalling }
     DEF_HSCALING
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_horizontal_scaling(p: Page) -> f32 {
     p.get_horizontal_scalling()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_text_leading(p: Page) -> f32 {
     if p.validate() { return p.gstate.current().text_leading }
     DEF_LEADING
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_text_rendering_mode(p: Page) -> TextRenderingMode {
     if p.validate() { return p.gstate.current().rendering_mode }
     DEF_RENDERING_MODE
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_text_rise(p: Page) -> f32 {
     if p.validate() { return p.gstate.current().text_rise }
     DEF_RISE
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_text_raise(p: Page) -> f32 {
     p.get_text_rise()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_rgb_fill(p: Page) -> RgbColor {
     if p.validate() {
         let cur = p.gstate.current()
@@ -1025,6 +1084,7 @@ pub fn Page.get_rgb_fill(p: Page) -> RgbColor {
     RgbColor.new(0.0, 0.0, 0.0)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_rgb_stroke(p: Page) -> RgbColor {
     if p.validate() {
         let cur = p.gstate.current()
@@ -1033,6 +1093,7 @@ pub fn Page.get_rgb_stroke(p: Page) -> RgbColor {
     RgbColor.new(0.0, 0.0, 0.0)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_cmyk_fill(p: Page) -> CmykColor {
     if p.validate() {
         let cur = p.gstate.current()
@@ -1041,6 +1102,7 @@ pub fn Page.get_cmyk_fill(p: Page) -> CmykColor {
     CmykColor.new(0.0, 0.0, 0.0, 0.0)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_cmyk_stroke(p: Page) -> CmykColor {
     if p.validate() {
         let cur = p.gstate.current()
@@ -1049,6 +1111,7 @@ pub fn Page.get_cmyk_stroke(p: Page) -> CmykColor {
     CmykColor.new(0.0, 0.0, 0.0, 0.0)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_gray_fill(p: Page) -> f32 {
     if p.validate() {
         let cur = p.gstate.current()
@@ -1057,6 +1120,7 @@ pub fn Page.get_gray_fill(p: Page) -> f32 {
     0.0
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_gray_stroke(p: Page) -> f32 {
     if p.validate() {
         let cur = p.gstate.current()
@@ -1065,31 +1129,37 @@ pub fn Page.get_gray_stroke(p: Page) -> f32 {
     0.0
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_stroking_color_space(p: Page) -> Option<ColorSpace> {
     if p.validate() { return .Some(p.gstate.current().cs_stroke) }
     .None
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_filling_color_space(p: Page) -> Option<ColorSpace> {
     if p.validate() { return .Some(p.gstate.current().cs_fill) }
     .None
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_text_matrix(p: Page) -> TransMatrix {
     if p.validate() { return p.text_matrix }
     TransMatrix.identity()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_gstate_depth(p: Page) -> u32 {
     if p.validate() { return p.gstate.depth() }
     0
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_gmode(p: Page) -> u32 {
     if p.validate() { return p.gmode }
     0
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_current_pos(p: Page) -> Point {
     if p.validate() && (p.gmode & GMODE_PATH_OBJECT) != 0 {
         return p.cur_pos
@@ -1097,6 +1167,7 @@ pub fn Page.get_current_pos(p: Page) -> Point {
     Point.new(0.0, 0.0)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.get_current_text_pos(p: Page) -> Point {
     if p.validate() && (p.gmode & GMODE_TEXT_OBJECT) != 0 {
         return p.text_pos
@@ -1106,6 +1177,7 @@ pub fn Page.get_current_text_pos(p: Page) -> Point {
 
 /// Creates a Form XObject stream displaying `image` inside `rect` (`HPDF_Page_CreateXObjectFromImage`).
 /// When `zoom` is true, scales the image by `(rect.right - rect.left, top - bottom)`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn create_xobject_from_image(
     xobj_ref: ObjRef,
     rect: Rect,
@@ -1165,6 +1237,7 @@ pub fn create_xobject_from_image(
 }
 
 /// Creates a Form XObject stream painted as a solid white rectangle (`HPDF_Page_CreateXObjectAsWhiteRect`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn create_xobject_as_white_rect(xobj_ref: ObjRef, rect: Rect) -> PdfDict fails { Error } {
     let bottom = if rect.top < rect.bottom { rect.top } else { rect.bottom }
     let top = if rect.top < rect.bottom { rect.bottom } else { rect.top }
@@ -1210,6 +1283,7 @@ pub fn create_xobject_as_white_rect(xobj_ref: ObjRef, rect: Rect) -> PdfDict fai
 }
 
 /// Closes any unclosed path/text block and restores unmatched `q` graphics states before serialization.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.before_write(mut p: Page) fails { Error } {
     if !p.validate() {
         return
@@ -1226,11 +1300,13 @@ pub fn Page.before_write(mut p: Page) fails { Error } {
 }
 
 /// Appends an annotation indirect reference to `p.annots` (`AddAnnotation`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.add_annotation_ref(mut p: Page, annot_ref: ObjRef) {
     p.annots.push(annot_ref)
 }
 
 /// Builds a complete `/Page` `PdfDict` including assembled `/Resources`, `/Contents`, and `/Annots`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.build_pdf_dict(p: Page) -> PdfDict fails { Error } {
     let out = p.dict.clone()
 
@@ -1276,6 +1352,7 @@ pub fn Page.build_pdf_dict(p: Page) -> PdfDict fails { Error } {
 }
 
 /// Writes this page's dictionary and all its owned content streams into `xref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.write_to_xref(p: Page, mut xref: Xref) fails { Error } {
     let page_dict = p.build_pdf_dict()?
     xref.set_obj(p.self_ref, .Dict(move page_dict))?
@@ -1294,6 +1371,7 @@ pub fn Page.write_to_xref(p: Page, mut xref: Xref) fails { Error } {
 // --- PagesTree: hierarchical /Pages management ---
 
 /// Hierarchical tree of `/Pages` nodes and `/Page` leaves.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct PagesTree {
     pub nodes: Vec<PagesNode>,
     pub pages: Vec<Page>,
@@ -1301,6 +1379,7 @@ pub struct PagesTree {
 }
 
 /// Creates a new `PagesTree` with a single root `/Pages` node at index `0`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PagesTree.new(root_ref: ObjRef) -> PagesTree fails { Error } {
     let nodes: Vec<PagesNode> = Vec.with_capacity(4)
     nodes.push(PagesNode.new(root_ref, .None, .None)?)
@@ -1312,6 +1391,7 @@ pub fn PagesTree.new(root_ref: ObjRef) -> PagesTree fails { Error } {
 }
 
 /// Appends a child `/Pages` node under `parent_idx` and returns its node index.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PagesTree.add_pages_node(mut t: PagesTree, parent_idx: u64, node_ref: ObjRef) -> u64 fails { Error } {
     if parent_idx >= t.nodes.len() {
         fail .InvalidPages
@@ -1324,6 +1404,7 @@ pub fn PagesTree.add_pages_node(mut t: PagesTree, parent_idx: u64, node_ref: Obj
 }
 
 /// Registers an existing `Page` under `/Pages` node `parent_idx` and returns its stable `page_idx`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PagesTree.add_page(mut t: PagesTree, parent_idx: u64, move page: Page) -> u64 fails { Error } {
     if parent_idx >= t.nodes.len() {
         fail .InvalidPages
@@ -1344,6 +1425,7 @@ pub fn PagesTree.add_page(mut t: PagesTree, parent_idx: u64, move page: Page) ->
 }
 
 /// Inserts `page` immediately before `target_page_idx` in its parent `/Pages` node and document order.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PagesTree.insert_page_before(mut t: PagesTree, target_page_idx: u64, move page: Page) -> u64 fails { Error } {
     if target_page_idx >= t.pages.len() || t.pages[target_page_idx].removed {
         fail .InvalidPage
@@ -1405,6 +1487,7 @@ pub fn PagesTree.insert_page_before(mut t: PagesTree, target_page_idx: u64, move
 }
 
 /// Removes `page_idx` from its parent `/Pages` node and logical page order.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PagesTree.remove_page(mut t: PagesTree, page_idx: u64) fails { Error } {
     if page_idx >= t.pages.len() || t.pages[page_idx].removed {
         fail .InvalidPage
@@ -1434,6 +1517,7 @@ pub fn PagesTree.remove_page(mut t: PagesTree, page_idx: u64) fails { Error } {
 }
 
 /// Recursively counts non-removed pages under `/Pages` node `node_idx`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PagesTree.count_pages_in_node(t: PagesTree, node_idx: u64) -> u32 {
     if node_idx >= t.nodes.len() {
         return 0
@@ -1454,6 +1538,7 @@ pub fn PagesTree.count_pages_in_node(t: PagesTree, node_idx: u64) -> u32 {
 }
 
 /// Total number of active pages in the tree.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PagesTree.total_pages(t: PagesTree) -> u32 {
     t.count_pages_in_node(0)
 }
@@ -1463,6 +1548,7 @@ fn is_inheritable_key(key: str) -> bool {
 }
 
 /// Searches `page_idx` and then walks its ancestor `/Pages` nodes for an inheritable entry.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PagesTree.get_inheritable_item(t: PagesTree, page_idx: u64, key: str) -> Option<view PdfObj> {
     if page_idx >= t.pages.len() || t.pages[page_idx].removed {
         return .None
@@ -1487,6 +1573,7 @@ pub fn PagesTree.get_inheritable_item(t: PagesTree, page_idx: u64, key: str) -> 
 }
 
 /// Resolves `/MediaBox` for `page_idx` (including inheritance from parent `/Pages` nodes).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PagesTree.get_media_box(t: PagesTree, page_idx: u64) -> Rect {
     if t.get_inheritable_item(page_idx, "MediaBox") is .Some(v) {
         if v is .Array(arr) {
@@ -1497,6 +1584,7 @@ pub fn PagesTree.get_media_box(t: PagesTree, page_idx: u64) -> Rect {
 }
 
 /// Sets an inheritable boundary box on `/Pages` node `node_idx`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PagesTree.set_node_boundary(mut t: PagesTree, node_idx: u64, boundary: PageBoundary, rect: Rect) fails { Error } {
     if node_idx >= t.nodes.len() {
         fail .InvalidPages
@@ -1514,6 +1602,7 @@ pub fn PagesTree.set_node_boundary(mut t: PagesTree, node_idx: u64, boundary: Pa
 
 /// Runs `before_write` on all active pages, updates `/Kids` and `/Count` on all
 /// `/Pages` nodes, and writes all nodes, pages, and streams into `xref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PagesTree.prepare_and_write_to_xref(mut t: PagesTree, mut xref: Xref) fails { Error } {
     for i in 0..t.pages.len() {
         if !t.pages[i].removed {

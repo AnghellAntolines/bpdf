@@ -1,3 +1,8 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // PDF Annotations ported from `src/hpdf_annotation.c` and `include/hpdf_annotation.h`.
@@ -91,6 +96,7 @@ priv fn stamp_annot_name_str(name: StampAnnotName) -> str {
 }
 
 /// Returns the PDF `/F` bitmask bit corresponding to `flag`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn annot_flgs_bit(flag: AnnotFlgs) -> u32 {
     match flag {
         .Invisible => 1,
@@ -105,12 +111,14 @@ pub fn annot_flgs_bit(flag: AnnotFlgs) -> u32 {
 
 /// Display options for 3D annotations (`HPDF_Page_Create3DAnnot`).
 @derive(Copy, Eq, Show)
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct Annot3DOptions {
     pub show_toolbar: bool,
     pub show_nav_panel: bool,
 }
 
 /// PDF Annotation dictionary (`HPDF_Annotation`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct Annotation {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -142,6 +150,7 @@ priv fn encode_annot_bytes(text: [u8], encoder: Option<Encoder>) -> PdfObj fails
 }
 
 /// Creates a generic annotation dictionary of `annot_type` at `rect` (`HPDF_Annotation_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.new(
     self_ref: ObjRef,
     doc_id: u64,
@@ -163,6 +172,7 @@ pub fn Annotation.new(
 }
 
 /// Creates a Widget annotation (`HPDF_WidgetAnnot_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.widget_new(
     self_ref: ObjRef,
     doc_id: u64,
@@ -172,6 +182,7 @@ pub fn Annotation.widget_new(
 }
 
 /// Creates a Link annotation targeting an optional `Destination` (`HPDF_LinkAnnot_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.link_new(
     self_ref: ObjRef,
     doc_id: u64,
@@ -189,6 +200,7 @@ pub fn Annotation.link_new(
 }
 
 /// Creates a URI Link annotation (`HPDF_URILinkAnnot_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.uri_link_new(
     self_ref: ObjRef,
     doc_id: u64,
@@ -208,6 +220,7 @@ pub fn Annotation.uri_link_new(
 }
 
 /// Creates a 3D annotation referencing `u3d_ref` and optional appearance `ap_ref` (`HPDF_3DAnnot_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.annot_3d_new(
     self_ref: ObjRef,
     doc_id: u64,
@@ -243,6 +256,7 @@ pub fn Annotation.annot_3d_new(
 
 /// Creates a markup annotation (`Text`, `FreeText`, `Line`, `Square`, `Circle`, `Highlight`, etc.)
 /// with UTF-8/ASCII `text` and optional `Encoder` (`HPDF_MarkupAnnot_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.markup_new(
     self_ref: ObjRef,
     doc_id: u64,
@@ -258,6 +272,7 @@ pub fn Annotation.markup_new(
 }
 
 /// Byte-slice variant of `Annotation.markup_new` for non-UTF-8 single/double-byte encodings.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.markup_new_bytes(
     self_ref: ObjRef,
     doc_id: u64,
@@ -273,6 +288,7 @@ pub fn Annotation.markup_new_bytes(
 }
 
 /// Creates a Popup annotation attached to `parent_ref` (`HPDF_PopupAnnot_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.popup_new(
     self_ref: ObjRef,
     doc_id: u64,
@@ -288,6 +304,7 @@ pub fn Annotation.popup_new(
 }
 
 /// Creates a Stamp annotation (`HPDF_StampAnnot_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.stamp_new(
     self_ref: ObjRef,
     doc_id: u64,
@@ -304,6 +321,7 @@ pub fn Annotation.stamp_new(
 }
 
 /// Byte-slice variant of `Annotation.stamp_new`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.stamp_new_bytes(
     self_ref: ObjRef,
     doc_id: u64,
@@ -320,6 +338,7 @@ pub fn Annotation.stamp_new_bytes(
 }
 
 /// Creates a Projection annotation (`HPDF_ProjectionAnnot_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.projection_new(
     self_ref: ObjRef,
     doc_id: u64,
@@ -334,6 +353,7 @@ pub fn Annotation.projection_new(
 }
 
 /// Byte-slice variant of `Annotation.projection_new`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.projection_new_bytes(
     self_ref: ObjRef,
     doc_id: u64,
@@ -348,6 +368,7 @@ pub fn Annotation.projection_new_bytes(
 }
 
 /// Validates that `annot` is an initialized `/Annot` dictionary (`HPDF_Annotation_Validate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.validate(annot: Annotation) -> bool {
     if !annot.valid || annot.self_ref.id == 0 {
         return false
@@ -375,6 +396,7 @@ priv fn check_annot_subtype(annot: Annotation, expected: AnnotType) fails { Erro
 }
 
 /// Sets the owning page `/P` entry on `annot`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.set_page_ref(mut annot: Annotation, page_ref: ObjRef) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -383,6 +405,7 @@ pub fn Annotation.set_page_ref(mut annot: Annotation, page_ref: ObjRef) fails { 
 }
 
 /// Sets the `/F` annotation flags bitmask.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.set_flags(mut annot: Annotation, flags: u32) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -393,6 +416,7 @@ pub fn Annotation.set_flags(mut annot: Annotation, flags: u32) fails { Error } {
 /// Sets `/BS` border style (`HPDF_Annotation_SetBorderStyle`).
 /// Emits `/D [dash_on dash_off dash_phase]` when `dash_phase != 0` (upstream 2.4.6
 /// mistakenly appends `dash_off` instead of `dash_phase`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.set_border_style(
     mut annot: Annotation,
     subtype: BSSubtype,
@@ -430,6 +454,7 @@ pub fn Annotation.set_border_style(
 }
 
 /// Sets a `/JavaScript` action on a Link annotation (`HPDF_LinkAnnot_SetJavaScript`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.link_set_javascript(mut annot: Annotation, js_ref: ObjRef) fails { Error } {
     check_annot_subtype(annot, .Link)?
     if js_ref.id == 0 {
@@ -442,6 +467,7 @@ pub fn Annotation.link_set_javascript(mut annot: Annotation, js_ref: ObjRef) fai
 }
 
 /// Sets `/Border` on a Link annotation (`HPDF_LinkAnnot_SetBorderStyle`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.link_set_border_style(
     mut annot: Annotation,
     width: f32,
@@ -466,6 +492,7 @@ pub fn Annotation.link_set_border_style(
 }
 
 /// Sets `/H` highlight mode on a Link annotation (`HPDF_LinkAnnot_SetHighlightMode`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.link_set_highlight_mode(
     mut annot: Annotation,
     mode: AnnotHighlightMode
@@ -482,24 +509,28 @@ pub fn Annotation.link_set_highlight_mode(
 }
 
 /// Sets `/Name` icon on a Text annotation (`HPDF_TextAnnot_SetIcon`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.text_set_icon(mut annot: Annotation, icon: AnnotIcon) fails { Error } {
     check_annot_subtype(annot, .TextNotes)?
     annot.dict.add_name("Name", annot_icon_name(icon))?
 }
 
 /// Sets `/Open` on a Text annotation (`HPDF_TextAnnot_SetOpened`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.text_set_opened(mut annot: Annotation, opened: bool) fails { Error } {
     check_annot_subtype(annot, .TextNotes)?
     annot.dict.add_boolean("Open", opened)?
 }
 
 /// Sets `/Open` on a Popup annotation (`HPDF_PopupAnnot_SetOpened`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.popup_set_opened(mut annot: Annotation, opened: bool) fails { Error } {
     check_annot_subtype(annot, .Popup)?
     annot.dict.add_boolean("Open", opened)?
 }
 
 /// Sets `/C` to an RGB color array (`HPDF_Annot_SetRGBColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.set_rgb_color(mut annot: Annotation, color: RgbColor) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -512,6 +543,7 @@ pub fn Annotation.set_rgb_color(mut annot: Annotation, color: RgbColor) fails { 
 }
 
 /// Sets `/C` to a CMYK color array (`HPDF_Annot_SetCMYKColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.set_cmyk_color(mut annot: Annotation, color: CmykColor) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -525,6 +557,7 @@ pub fn Annotation.set_cmyk_color(mut annot: Annotation, color: CmykColor) fails 
 }
 
 /// Sets `/C` to a Gray color array (`HPDF_Annot_SetGrayColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.set_gray_color(mut annot: Annotation, color: f32) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -535,6 +568,7 @@ pub fn Annotation.set_gray_color(mut annot: Annotation, color: f32) fails { Erro
 }
 
 /// Sets `/C` to an empty transparent color array (`HPDF_Annot_SetNoColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.set_no_color(mut annot: Annotation) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -543,6 +577,7 @@ pub fn Annotation.set_no_color(mut annot: Annotation) fails { Error } {
 }
 
 /// Sets `/T` markup title (`HPDF_MarkupAnnot_SetTitle`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.markup_set_title(mut annot: Annotation, name: str) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -551,6 +586,7 @@ pub fn Annotation.markup_set_title(mut annot: Annotation, name: str) fails { Err
 }
 
 /// Sets `/Subj` markup subject (`HPDF_MarkupAnnot_SetSubject`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.markup_set_subject(mut annot: Annotation, name: str) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -559,6 +595,7 @@ pub fn Annotation.markup_set_subject(mut annot: Annotation, name: str) fails { E
 }
 
 /// Sets `/CreationDate` on a markup annotation (`HPDF_MarkupAnnot_SetCreationDate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.markup_set_creation_date(mut annot: Annotation, value: Date) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -568,6 +605,7 @@ pub fn Annotation.markup_set_creation_date(mut annot: Annotation, value: Date) f
 }
 
 /// Sets `/CA` opacity on a markup annotation (`HPDF_MarkupAnnot_SetTransparency`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.markup_set_transparency(mut annot: Annotation, value: f32) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -576,6 +614,7 @@ pub fn Annotation.markup_set_transparency(mut annot: Annotation, value: f32) fai
 }
 
 /// Sets `/IT` intent on a markup annotation (`HPDF_MarkupAnnot_SetIntent`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.markup_set_intent(mut annot: Annotation, intent: AnnotIntent) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -584,6 +623,7 @@ pub fn Annotation.markup_set_intent(mut annot: Annotation, intent: AnnotIntent) 
 }
 
 /// Links a popup annotation via `/Popup` (`HPDF_MarkupAnnot_SetPopup`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.markup_set_popup(mut annot: Annotation, popup_ref: ObjRef) fails { Error } {
     if !annot.validate() || popup_ref.id == 0 {
         fail .InvalidAnnotation
@@ -592,6 +632,7 @@ pub fn Annotation.markup_set_popup(mut annot: Annotation, popup_ref: ObjRef) fai
 }
 
 /// Sets `/RD` rectangle difference (`HPDF_MarkupAnnot_SetRectDiff`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.markup_set_rect_diff(mut annot: Annotation, rect: Rect) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -601,6 +642,7 @@ pub fn Annotation.markup_set_rect_diff(mut annot: Annotation, rect: Rect) fails 
 }
 
 /// Sets `/BE` cloudy border effect (`HPDF_MarkupAnnot_SetCloudEffect`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.markup_set_cloud_effect(mut annot: Annotation, cloud_intensity: i32) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -612,6 +654,7 @@ pub fn Annotation.markup_set_cloud_effect(mut annot: Annotation, cloud_intensity
 }
 
 /// Sets `/IC` interior RGB color (`HPDF_MarkupAnnot_SetInteriorRGBColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.markup_set_interior_rgb_color(mut annot: Annotation, color: RgbColor) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -624,6 +667,7 @@ pub fn Annotation.markup_set_interior_rgb_color(mut annot: Annotation, color: Rg
 }
 
 /// Sets `/IC` interior CMYK color (`HPDF_MarkupAnnot_SetInteriorCMYKColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.markup_set_interior_cmyk_color(mut annot: Annotation, color: CmykColor) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -637,6 +681,7 @@ pub fn Annotation.markup_set_interior_cmyk_color(mut annot: Annotation, color: C
 }
 
 /// Sets `/IC` interior Gray color (`HPDF_MarkupAnnot_SetInteriorGrayColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.markup_set_interior_gray_color(mut annot: Annotation, color: f32) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -647,6 +692,7 @@ pub fn Annotation.markup_set_interior_gray_color(mut annot: Annotation, color: f
 }
 
 /// Sets `/IC` interior transparent (`[]`) (`HPDF_MarkupAnnot_SetInteriorTransparent`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.markup_set_interior_transparent(mut annot: Annotation) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -655,6 +701,7 @@ pub fn Annotation.markup_set_interior_transparent(mut annot: Annotation) fails {
 }
 
 /// Sets `/QuadPoints` on text markup annotations (`HPDF_TextMarkupAnnot_SetQuadPoints`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.text_markup_set_quad_points(
     mut annot: Annotation,
     lb: Point,
@@ -678,6 +725,7 @@ pub fn Annotation.text_markup_set_quad_points(
 }
 
 /// Attaches `/ExData` referencing a 3D annotation and 3D view (`HPDF_Annot_Set3DView`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.set_3d_view(
     mut annot: Annotation,
     annot3d_ref: ObjRef,
@@ -695,6 +743,7 @@ pub fn Annotation.set_3d_view(
 }
 
 /// Sets `/LE` line ending styles on a FreeText annotation (`HPDF_FreeTextAnnot_SetLineEndingStyle`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.free_text_set_line_ending_style(
     mut annot: Annotation,
     start_style: LineAnnotEndingStyle,
@@ -710,6 +759,7 @@ pub fn Annotation.free_text_set_line_ending_style(
 }
 
 /// Sets `/DS` default style string on a FreeText annotation (`HPDF_FreeTextAnnot_SetDefaultStyle`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.free_text_set_default_style(mut annot: Annotation, style: str) fails { Error } {
     if !annot.validate() {
         fail .InvalidAnnotation
@@ -718,6 +768,7 @@ pub fn Annotation.free_text_set_default_style(mut annot: Annotation, style: str)
 }
 
 /// Sets a 3-point `/CL` callout line on a FreeText annotation (`HPDF_FreeTextAnnot_Set3PointCalloutLine`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.free_text_set_3point_callout_line(
     mut annot: Annotation,
     start_pt: Point,
@@ -738,6 +789,7 @@ pub fn Annotation.free_text_set_3point_callout_line(
 }
 
 /// Sets a 2-point `/CL` callout line on a FreeText annotation (`HPDF_FreeTextAnnot_Set2PointCalloutLine`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.free_text_set_2point_callout_line(
     mut annot: Annotation,
     start_pt: Point,
@@ -755,6 +807,7 @@ pub fn Annotation.free_text_set_2point_callout_line(
 }
 
 /// Sets `/L` endpoints and `/LE` ending styles on a Line annotation (`HPDF_LineAnnot_SetPosition`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.line_set_position(
     mut annot: Annotation,
     start_pt: Point,
@@ -779,6 +832,7 @@ pub fn Annotation.line_set_position(
 }
 
 /// Sets `/LL`, `/LLE`, `/LLO` leader lines on a Line annotation (`HPDF_LineAnnot_SetLeader`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.line_set_leader(
     mut annot: Annotation,
     leader_len: i32,
@@ -794,6 +848,7 @@ pub fn Annotation.line_set_leader(
 }
 
 /// Sets `/Cap`, `/CP`, `/CO` caption options on a Line annotation (`HPDF_LineAnnot_SetCaption`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.line_set_caption(
     mut annot: Annotation,
     show_caption: bool,
@@ -813,6 +868,7 @@ pub fn Annotation.line_set_caption(
 }
 
 /// Sets `/ExData` on a Projection annotation (`HPDF_ProjectionAnnot_SetExData`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.projection_set_ex_data(mut annot: Annotation, exdata_ref: ObjRef) fails { Error } {
     if !annot.validate() || exdata_ref.id == 0 {
         fail .InvalidObject
@@ -821,6 +877,7 @@ pub fn Annotation.projection_set_ex_data(mut annot: Annotation, exdata_ref: ObjR
 }
 
 /// Writes `annot` dictionary into `xref` at `annot.self_ref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Annotation.write_to_xref(annot: Annotation, mut xref: Xref) fails { Error } {
     xref.set_obj(annot.self_ref, .Dict(annot.dict.clone()))?
 }

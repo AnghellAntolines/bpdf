@@ -1,3 +1,8 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Internal PDF link/outline destinations ported from `src/hpdf_destination.c`
@@ -17,6 +22,7 @@ priv fn destination_type_name(t: DestinationType) -> str {
 }
 
 /// Indirect PDF destination array (`[page_ref /Type params...]`, `HPDF_Destination`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct Destination {
     pub self_ref: ObjRef,
     pub page_ref: ObjRef,
@@ -26,6 +32,7 @@ pub struct Destination {
 }
 
 /// Creates a new `Destination` targeting `page_ref` with default `/Fit` mode (`HPDF_Destination_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Destination.new(self_ref: ObjRef, page_ref: ObjRef, doc_id: u64) -> Destination fails { Error } {
     if page_ref.id == 0 {
         fail .InvalidPage
@@ -43,6 +50,7 @@ pub fn Destination.new(self_ref: ObjRef, page_ref: ObjRef, doc_id: u64) -> Desti
 }
 
 /// Creates a deep copy of `dst`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Destination.duplicate(dst: Destination) -> Destination {
     Destination {
         self_ref: dst.self_ref,
@@ -54,6 +62,7 @@ pub fn Destination.duplicate(dst: Destination) -> Destination {
 }
 
 /// Validates that `dst` is well-formed and targets a valid page (`HPDF_Destination_Validate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Destination.validate(dst: Destination) -> bool {
     if !dst.valid || dst.self_ref.id == 0 || dst.page_ref.id == 0 || dst.array.len() < 2 {
         return false
@@ -76,6 +85,7 @@ priv fn reset_destination_array(mut dst: Destination, dst_type: DestinationType)
 }
 
 /// Sets destination to `/XYZ left top zoom` (`HPDF_Destination_SetXYZ`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Destination.set_xyz(mut dst: Destination, left: f32, top: f32, zoom: f32) fails { Error } {
     if !dst.validate() {
         fail .InvalidDestination
@@ -90,23 +100,27 @@ pub fn Destination.set_xyz(mut dst: Destination, left: f32, top: f32, zoom: f32)
 }
 
 /// Sets destination to `/Fit` (`HPDF_Destination_SetFit`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Destination.set_fit(mut dst: Destination) fails { Error } {
     reset_destination_array(mut dst, .Fit)?
 }
 
 /// Sets destination to `/FitH top` (`HPDF_Destination_SetFitH`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Destination.set_fit_h(mut dst: Destination, top: f32) fails { Error } {
     reset_destination_array(mut dst, .FitH)?
     dst.array.add_real(top)?
 }
 
 /// Sets destination to `/FitV left` (`HPDF_Destination_SetFitV`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Destination.set_fit_v(mut dst: Destination, left: f32) fails { Error } {
     reset_destination_array(mut dst, .FitV)?
     dst.array.add_real(left)?
 }
 
 /// Sets destination to `/FitR left bottom right top` (`HPDF_Destination_SetFitR`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Destination.set_fit_r(
     mut dst: Destination,
     left: f32,
@@ -122,23 +136,27 @@ pub fn Destination.set_fit_r(
 }
 
 /// Sets destination to `/FitB` (`HPDF_Destination_SetFitB`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Destination.set_fit_b(mut dst: Destination) fails { Error } {
     reset_destination_array(mut dst, .FitB)?
 }
 
 /// Sets destination to `/FitBH top` (`HPDF_Destination_SetFitBH`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Destination.set_fit_bh(mut dst: Destination, top: f32) fails { Error } {
     reset_destination_array(mut dst, .FitBH)?
     dst.array.add_real(top)?
 }
 
 /// Sets destination to `/FitBV left` (`HPDF_Destination_SetFitBV`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Destination.set_fit_bv(mut dst: Destination, left: f32) fails { Error } {
     reset_destination_array(mut dst, .FitBV)?
     dst.array.add_real(left)?
 }
 
 /// Writes this destination array into `xref` at `dst.self_ref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Destination.write_to_xref(dst: Destination, mut xref: Xref) fails { Error } {
     xref.set_obj(dst.self_ref, .Array(dst.array.clone()))?
 }

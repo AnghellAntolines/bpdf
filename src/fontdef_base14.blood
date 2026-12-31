@@ -1,20 +1,30 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Standard Base14 font definitions and metric tables ported from
 // `src/hpdf_fontdef_base14.c`.
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const FONT_COURIER: str = "Courier"
 pub const FONT_COURIER_BOLD: str = "Courier-Bold"
 pub const FONT_COURIER_OBLIQUE: str = "Courier-Oblique"
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const FONT_COURIER_BOLD_OBLIQUE: str = "Courier-BoldOblique"
 pub const FONT_HELVETICA: str = "Helvetica"
 pub const FONT_HELVETICA_BOLD: str = "Helvetica-Bold"
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const FONT_HELVETICA_OBLIQUE: str = "Helvetica-Oblique"
 pub const FONT_HELVETICA_BOLD_OBLIQUE: str = "Helvetica-BoldOblique"
 pub const FONT_TIMES_ROMAN: str = "Times-Roman"
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const FONT_TIMES_BOLD: str = "Times-Bold"
 pub const FONT_TIMES_ITALIC: str = "Times-Italic"
 pub const FONT_TIMES_BOLD_ITALIC: str = "Times-BoldItalic"
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const FONT_SYMBOL: str = "Symbol"
 pub const FONT_ZAPF_DINGBATS: str = "ZapfDingbats"
 
@@ -4351,6 +4361,7 @@ priv fn bsearch_char_data(arr: [CharData], unicode: u16, fallback: i16) -> i16 {
 }
 
 /// Looks up the advance width for `unicode` in a Base14 `CHAR_DATA_*` table.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn base14_get_width(id: Base14Id, unicode: u16, fallback: i16) -> i16 {
     match id {
         .Courier => bsearch_char_data(CHAR_DATA_COURIER, unicode, fallback),
@@ -4372,6 +4383,7 @@ pub fn base14_get_width(id: Base14Id, unicode: u16, fallback: i16) -> i16 {
 }
 
 /// Creates a standard Base14 font definition (`HPDF_Base14FontDef_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.new_base14(font_name: str) -> FontDef fails { Error } {
     let meta = find_base14_meta(font_name) ?? fail .InvalidFontName
     let fd = FontDef.new_type1()

@@ -1,24 +1,35 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Korean CID font definitions and width tables ported from
 // `src/hpdf_fontdef_kr.c` (`DotumChe`, `Dotum`, `BatangChe`, `Batang`;
 // `DotumChe` and `BatangChe` share the identical fixed-width table).
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const FONT_DOTUMCHE: str = "DotumChe"
 pub const FONT_DOTUMCHE_BOLD: str = "DotumChe,Bold"
 pub const FONT_DOTUMCHE_ITALIC: str = "DotumChe,Italic"
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const FONT_DOTUMCHE_BOLD_ITALIC: str = "DotumChe,BoldItalic"
 pub const FONT_DOTUM: str = "Dotum"
 pub const FONT_DOTUM_BOLD: str = "Dotum,Bold"
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const FONT_DOTUM_ITALIC: str = "Dotum,Italic"
 pub const FONT_DOTUM_BOLD_ITALIC: str = "Dotum,BoldItalic"
 pub const FONT_BATANGCHE: str = "BatangChe"
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const FONT_BATANGCHE_BOLD: str = "BatangChe,Bold"
 pub const FONT_BATANGCHE_ITALIC: str = "BatangChe,Italic"
 pub const FONT_BATANGCHE_BOLD_ITALIC: str = "BatangChe,BoldItalic"
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const FONT_BATANG: str = "Batang"
 pub const FONT_BATANG_BOLD: str = "Batang,Bold"
 pub const FONT_BATANG_ITALIC: str = "Batang,Italic"
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const FONT_BATANG_BOLD_ITALIC: str = "Batang,BoldItalic"
 
 priv const DOTUMCHE_W_ARRAY: [CidWidth; 191] = [
@@ -1013,6 +1024,7 @@ priv const BATANG_W_ARRAY: [CidWidth; 393] = [
     CidWidth { cid: 0xFFFF, width: 0 },
 ]
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn kr_cid_get_width(builtin: CidBuiltinWidths, cid: u16, dw: i16) -> i16 {
     match builtin {
         .DotumChe => bsearch_cid_width(DOTUMCHE_W_ARRAY, cid, dw),
@@ -1022,6 +1034,7 @@ pub fn kr_cid_get_width(builtin: CidBuiltinWidths, cid: u16, dw: i16) -> i16 {
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn kr_cid_write_w(builtin: CidBuiltinWidths, mut w_arr: PdfArray) fails { Error } {
     match builtin {
         .DotumChe => cid_write_w_from_slice(DOTUMCHE_W_ARRAY, mut w_arr)?,
@@ -1084,6 +1097,7 @@ priv fn init_batang(mut fd: FontDef, style: CidFontStyle) fails { Error } {
 }
 
 /// Initializes a Korean CID `FontDef` if `fd.base_font` matches one.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn init_cjk_fontdef_kr(mut fd: FontDef) -> bool fails { Error } {
     match fd.base_font {
         "DotumChe" => { init_dotumche(mut fd, CidFontStyle { bold: false, italic: false })?; true }
@@ -1108,6 +1122,7 @@ pub fn init_cjk_fontdef_kr(mut fd: FontDef) -> bool fails { Error } {
 
 /// Registers the 16 Korean CID fonts (`DotumChe`, `Dotum`, `BatangChe`, `Batang`
 /// and Bold/Italic variants) in `doc` (`HPDF_UseKRFonts`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Document.use_kr_fonts(mut doc: Document) fails { Error } {
     let names: [str; 16] = [
         FONT_DOTUMCHE, FONT_DOTUMCHE_BOLD, FONT_DOTUMCHE_ITALIC, FONT_DOTUMCHE_BOLD_ITALIC,

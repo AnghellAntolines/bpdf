@@ -1,12 +1,19 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // PDF Standard Security Handler (MD5 + ARC4/RC4, Revisions 2 & 3, 40-128 bit)
 // ported from `src/hpdf_encrypt.c`, `src/hpdf_encryptdict.c`,
 // `include/hpdf_encrypt.h`, and `include/hpdf_encryptdict.h`.
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const ENCRYPT_ID_LEN: u64 = 16
 pub const ENCRYPT_PASSWD_LEN: u64 = 32
 pub const ENCRYPT_KEY_MAX: u64 = 16
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const ENCRYPT_MD5_KEY_LEN: u64 = 16
 pub const ENCRYPT_PERMISSION_PAD: i32 = -64 // 0xFFFFFFC0
 pub const ARC4_BUF_SIZE: u64 = 256
@@ -21,6 +28,7 @@ priv const PADDING_STRING: [u8; 32] = [
 // --- MD5 message-digest algorithm (RFC 1321 / Colin Plumb) ---
 
 /// MD5 hashing context (`HPDF_MD5_CTX`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct Md5Ctx {
     pub buf: [u32; 4],
     pub bits_lo: u32,
@@ -29,6 +37,7 @@ pub struct Md5Ctx {
 }
 
 /// Initializes a fresh `Md5Ctx` (`HPDF_MD5Init`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Md5Ctx.new() -> Md5Ctx {
     Md5Ctx {
         buf: [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476],
@@ -179,6 +188,7 @@ priv fn md5_transform(mut buf: [u32; 4], in_block: [u8; 64]) {
 
 /// Feeds `data` bytes into the MD5 digest state (`HPDF_MD5Update`).
 @overflow(wrap)
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Md5Ctx.update(mut ctx: Md5Ctx, data: [u8]) {
     let total_len = data.len()
     if total_len == 0 {
@@ -233,6 +243,7 @@ priv fn store_u32_le_64(mut block: [u8; 64], at: u64, v: u32) {
 }
 
 /// Finalizes MD5 padding and returns the 16-byte digest (`HPDF_MD5Final`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Md5Ctx.finish(mut ctx: Md5Ctx) -> [u8; 16] {
     let count = ((ctx.bits_lo >> 3) & 0x3F).to_u64()
     ctx.in_buf[count] = 0x80
@@ -274,6 +285,7 @@ pub fn Md5Ctx.finish(mut ctx: Md5Ctx) -> [u8; 16] {
 }
 
 /// Computes the 16-byte MD5 digest of `data`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn md5_digest(data: [u8]) -> [u8; 16] {
     let ctx = Md5Ctx.new()
     ctx.update(data)
@@ -283,6 +295,7 @@ pub fn md5_digest(data: [u8]) -> [u8; 16] {
 // --- ARC4 (RC4) stream cipher ---
 
 /// ARC4 stream cipher state (`HPDF_ARC4_Ctx_Rec`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct Arc4Ctx {
     pub idx1: u8,
     pub idx2: u8,
@@ -290,6 +303,7 @@ pub struct Arc4Ctx {
 }
 
 /// Initializes an ARC4 key schedule from `key` (`ARC4Init`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Arc4Ctx.init(key: [u8]) -> Arc4Ctx {
     let state: [u8; 256] = [0; 256]
     for i in 0..ARC4_BUF_SIZE {
@@ -314,6 +328,7 @@ pub fn Arc4Ctx.init(key: [u8]) -> Arc4Ctx {
 }
 
 /// Encrypts/decrypts `src` bytes via ARC4 and appends directly into `out`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Arc4Ctx.crypt_into_bytes(mut ctx: Arc4Ctx, mut out: std.bytes.Bytes, src: [u8]) {
     let n = src.len()
     if n == 0 {
@@ -343,6 +358,7 @@ pub fn Arc4Ctx.crypt_into_bytes(mut ctx: Arc4Ctx, mut out: std.bytes.Bytes, src:
 }
 
 /// Encrypts `src` bytes via ARC4 and appends uppercase hex directly into `out`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Arc4Ctx.write_encrypted_hex_into(mut ctx: Arc4Ctx, mut out: std.bytes.Bytes, src: [u8]) {
     let n = src.len()
     if n == 0 {
@@ -375,6 +391,7 @@ pub fn Arc4Ctx.write_encrypted_hex_into(mut ctx: Arc4Ctx, mut out: std.bytes.Byt
 }
 
 /// Encrypts/decrypts `src` bytes via ARC4 and returns the transformed buffer (`ARC4CryptBuf`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Arc4Ctx.crypt_buf(mut ctx: Arc4Ctx, src: [u8]) -> Vec<u8> {
     let out: Vec<u8> = Vec.with_capacity(src.len())
     for i in 0..src.len() {
@@ -397,6 +414,7 @@ pub fn Arc4Ctx.crypt_buf(mut ctx: Arc4Ctx, src: [u8]) -> Vec<u8> {
 // --- PDF Encryption Engine (`HPDF_Encrypt_Rec`) ---
 
 /// Pads or truncates a password byte slice to 32 bytes using the PDF padding string (`HPDF_PadOrTruncatePasswd`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn pad_or_truncate_passwd_bytes(pwd: [u8]) -> [u8; 32] {
     let out: [u8; 32] = [0; 32]
     let len = pwd.len()
@@ -416,12 +434,14 @@ pub fn pad_or_truncate_passwd_bytes(pwd: [u8]) -> [u8; 32] {
 }
 
 /// String wrapper of `pad_or_truncate_passwd_bytes` (`HPDF_PadOrTruncatePasswd`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn pad_or_truncate_passwd(pwd: str) -> [u8; 32] {
     let b: [u8] = pwd
     pad_or_truncate_passwd_bytes(b)
 }
 
 /// PDF Standard Security Handler encryption state (`HPDF_Encrypt_Rec`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct Encrypt {
     pub mode: EncryptMode,
     pub key_len: u32,
@@ -437,6 +457,7 @@ pub struct Encrypt {
 }
 
 /// Creates a default Revision-2 40-bit `Encrypt` state (`HPDF_Encrypt_Init`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Encrypt.new() -> Encrypt {
     let perm = (ENABLE_PRINT | ENABLE_EDIT_ALL | ENABLE_COPY | ENABLE_EDIT).to_i32() | ENCRYPT_PERMISSION_PAD
     Encrypt {
@@ -455,6 +476,7 @@ pub fn Encrypt.new() -> Encrypt {
 }
 
 /// Duplicates `e` without marking it `Copy` (keeps struct copies explicit).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Encrypt.duplicate(e: Encrypt) -> Encrypt {
     Encrypt {
         mode: e.mode,
@@ -472,6 +494,7 @@ pub fn Encrypt.duplicate(e: Encrypt) -> Encrypt {
 }
 
 /// Computes the `/O` owner key using Algorithm 3.3 (`HPDF_Encrypt_CreateOwnerKey`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Encrypt.create_owner_key(mut attr: Encrypt) {
     let klen = attr.key_len.to_u64()
     let md5_ctx = Md5Ctx.new()
@@ -511,6 +534,7 @@ pub fn Encrypt.create_owner_key(mut attr: Encrypt) {
 }
 
 /// Computes the file encryption key using Algorithm 3.2 (`HPDF_Encrypt_CreateEncryptionKey`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Encrypt.create_encryption_key(mut attr: Encrypt) {
     let klen = attr.key_len.to_u64()
     let ctx = Md5Ctx.new()
@@ -545,6 +569,7 @@ pub fn Encrypt.create_encryption_key(mut attr: Encrypt) {
 }
 
 /// Computes the `/U` user key using Algorithm 3.4 / 3.5 (`HPDF_Encrypt_CreateUserKey`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Encrypt.create_user_key(mut attr: Encrypt) {
     let klen = attr.key_len.to_u64()
     let rc4 = Arc4Ctx.init(attr.encryption_key[0..klen])
@@ -586,6 +611,7 @@ pub fn Encrypt.create_user_key(mut attr: Encrypt) {
 }
 
 /// Derives the per-object ARC4 key for `(object_id, gen_no)` (`HPDF_Encrypt_InitKey`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Encrypt.init_key(mut attr: Encrypt, object_id: u32, gen_no: u16) {
     let klen = attr.key_len.to_u64()
     attr.encryption_key[klen] = (object_id & 0xFF).to_u8()
@@ -603,6 +629,7 @@ pub fn Encrypt.init_key(mut attr: Encrypt, object_id: u32, gen_no: u16) {
 }
 
 /// Resets the ARC4 keystream to the start of the current object's key (`HPDF_Encrypt_Reset`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Encrypt.reset(mut attr: Encrypt) {
     let klen = attr.key_len.to_u64()
     let eff_len = if klen + 5 > ENCRYPT_KEY_MAX { ENCRYPT_KEY_MAX } else { klen + 5 }
@@ -610,6 +637,7 @@ pub fn Encrypt.reset(mut attr: Encrypt) {
 }
 
 /// Encrypts/decrypts `src` using the active ARC4 stream state (`HPDF_Encrypt_CryptBuf`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Encrypt.crypt_buf(mut attr: Encrypt, src: [u8]) -> Vec<u8> {
     attr.arc4ctx.crypt_buf(src)
 }
@@ -617,6 +645,7 @@ pub fn Encrypt.crypt_buf(mut attr: Encrypt, src: [u8]) -> Vec<u8> {
 // --- `/Encrypt` dictionary (`hpdf_encryptdict.c`) ---
 
 /// PDF `/Encrypt` dictionary and its associated encryption state (`HPDF_EncryptDict`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct EncryptDict {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -626,6 +655,7 @@ pub struct EncryptDict {
 }
 
 /// Creates a new `EncryptDict` bound to `self_ref` (`HPDF_EncryptDict_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn EncryptDict.new(self_ref: ObjRef, doc_id: u64) -> EncryptDict {
     let dict = PdfDict.new()
     dict.is_encrypt_dict = true
@@ -639,12 +669,14 @@ pub fn EncryptDict.new(self_ref: ObjRef, doc_id: u64) -> EncryptDict {
 }
 
 /// Validates that `ed` is an active `EncryptDict` (`HPDF_EncryptDict_Validate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn EncryptDict.validate(ed: EncryptDict) -> bool {
     ed.valid && ed.self_ref.id > 0
 }
 
 /// Sets owner and user passwords (`HPDF_EncryptDict_SetPassword`).
 /// Fails with `.EncryptInvalidPassword` if `owner_passwd` is empty.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn EncryptDict.set_password(
     mut ed: EncryptDict,
     owner_passwd: str,
@@ -684,6 +716,7 @@ priv fn feed_info_attr(mut ctx: Md5Ctx, info: Info, info_type: InfoType) {
 }
 
 /// Derives the 16-byte document file ID `/ID` from `info`, `entry_count`, and unique IDs (`HPDF_EncryptDict_CreateID`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn EncryptDict.create_id(mut ed: EncryptDict, info: Info, entry_count: u64) {
     let ctx = Md5Ctx.new()
     feed_u64_le(mut ctx, ed.doc_id)
@@ -699,6 +732,7 @@ pub fn EncryptDict.create_id(mut ed: EncryptDict, info: Info, entry_count: u64) 
 }
 
 /// Computes `/O`, `/U`, `/Filter`, `/V`, `/R`, `/Length`, and `/P` on `ed` (`HPDF_EncryptDict_Prepare`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn EncryptDict.prepare(mut ed: EncryptDict, info: Info, entry_count: u64) fails { Error } {
     if !ed.validate() {
         fail .DocEncryptDictNotFound
@@ -725,6 +759,7 @@ pub fn EncryptDict.prepare(mut ed: EncryptDict, info: Info, entry_count: u64) fa
 }
 
 /// Writes `/Encrypt` dictionary unencrypted into `xref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn EncryptDict.write_to_xref(ed: EncryptDict, mut xref: Xref) fails { Error } {
     let d = ed.dict.clone()
     d.is_encrypt_dict = true
@@ -733,6 +768,7 @@ pub fn EncryptDict.write_to_xref(ed: EncryptDict, mut xref: Xref) fails { Error 
 
 // --- Helpers for Option<Encrypt> threading during serialization ---
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn encrypt_init_key_opt(mut enc: Option<Encrypt>, object_id: u32, gen_no: u16) {
     let taken = std.mem.replace(mut enc, .None)
     match move taken {
@@ -744,6 +780,7 @@ pub fn encrypt_init_key_opt(mut enc: Option<Encrypt>, object_id: u32, gen_no: u1
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn encrypt_reset_and_crypt_opt(mut enc: Option<Encrypt>, data: [u8]) -> Option<Vec<u8>> {
     let taken = std.mem.replace(mut enc, .None)
     match move taken {
@@ -757,6 +794,7 @@ pub fn encrypt_reset_and_crypt_opt(mut enc: Option<Encrypt>, data: [u8]) -> Opti
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn encrypt_crypt_opt(mut enc: Option<Encrypt>, data: [u8]) -> Option<Vec<u8>> {
     let taken = std.mem.replace(mut enc, .None)
     match move taken {
@@ -769,6 +807,7 @@ pub fn encrypt_crypt_opt(mut enc: Option<Encrypt>, data: [u8]) -> Option<Vec<u8>
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn encrypt_reset_and_crypt_into(
     mut enc: Option<Encrypt>,
     mut out: std.bytes.Bytes,
@@ -786,6 +825,7 @@ pub fn encrypt_reset_and_crypt_into(
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn encrypt_reset_and_write_hex_into(
     mut enc: Option<Encrypt>,
     mut out: std.bytes.Bytes,
@@ -803,6 +843,7 @@ pub fn encrypt_reset_and_write_hex_into(
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn encrypt_write_hex_opt(
     mut enc: Option<Encrypt>,
     mut out: std.bytes.Bytes,

@@ -1,3 +1,8 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Extended graphics state (`/ExtGState`) ported from `src/hpdf_ext_gstate.c` and
@@ -22,6 +27,7 @@ fn blend_mode_name(bmode: BlendMode) -> str {
 
 /// PDF `/ExtGState` dictionary controlling stroke/fill alpha and blend mode.
 /// Becomes read-only once bound to a page via `gs`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct ExtGState {
     pub self_ref: ObjRef,
     pub dict: PdfDict,
@@ -29,6 +35,7 @@ pub struct ExtGState {
 }
 
 /// Creates a new `/ExtGState` dictionary bound to `self_ref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ExtGState.new(self_ref: ObjRef) -> ExtGState fails { Error } {
     let dict = PdfDict.new()
     dict.add_name("Type", "ExtGState")?
@@ -40,6 +47,7 @@ pub fn ExtGState.new(self_ref: ObjRef) -> ExtGState fails { Error } {
 }
 
 /// Validates that the dictionary represents an `/ExtGState`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ExtGState.validate(eg: ExtGState) -> bool {
     if eg.dict.get_view("Type") is .Some(v) {
         if v is .Name(s) {
@@ -59,11 +67,13 @@ fn check_mutable(eg: ExtGState) fails { Error } {
 }
 
 /// Marks this extended graphics state as read-only (after binding via `gs`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ExtGState.mark_read_only(mut eg: ExtGState) {
     eg.read_only = true
 }
 
 /// Sets stroking alpha (`CA`) in `[0.0, 1.0]`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ExtGState.set_alpha_stroke(mut eg: ExtGState, value: f32) fails { Error } {
     check_mutable(eg)?
     if value < 0.0 || value > 1.0 {
@@ -73,6 +83,7 @@ pub fn ExtGState.set_alpha_stroke(mut eg: ExtGState, value: f32) fails { Error }
 }
 
 /// Sets non-stroking (fill) alpha (`ca`) in `[0.0, 1.0]`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ExtGState.set_alpha_fill(mut eg: ExtGState, value: f32) fails { Error } {
     check_mutable(eg)?
     if value < 0.0 || value > 1.0 {
@@ -82,12 +93,14 @@ pub fn ExtGState.set_alpha_fill(mut eg: ExtGState, value: f32) fails { Error } {
 }
 
 /// Sets the PDF blend mode (`BM`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ExtGState.set_blend_mode(mut eg: ExtGState, bmode: BlendMode) fails { Error } {
     check_mutable(eg)?
     eg.dict.add_name("BM", blend_mode_name(bmode))?
 }
 
 /// Registers the `/ExtGState` dictionary into `xref` at `eg.self_ref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ExtGState.write_to_xref(eg: ExtGState, mut xref: Xref) fails { Error } {
     xref.set_obj(eg.self_ref, .Dict(eg.dict.clone()))?
 }

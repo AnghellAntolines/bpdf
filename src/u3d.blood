@@ -1,3 +1,8 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // U3D / PRC 3D models, 3D views, 3D nodes, JavaScript actions, and 3D measurements
@@ -7,6 +12,7 @@ namespace bpdf
 // --- JavaScript stream ---
 
 /// PDF JavaScript action stream (`HPDF_JavaScript`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct JavaScript {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -15,6 +21,7 @@ pub struct JavaScript {
 }
 
 /// Creates a compressed JavaScript stream from raw bytes (`HPDF_CreateJavaScript`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn JavaScript.new_from_bytes(
     self_ref: ObjRef,
     doc_id: u64,
@@ -32,12 +39,14 @@ pub fn JavaScript.new_from_bytes(
 }
 
 /// Creates a compressed JavaScript stream from a UTF-8/ASCII string (`HPDF_CreateJavaScript`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn JavaScript.new(self_ref: ObjRef, doc_id: u64, code: str) -> JavaScript {
     let b = std.bytes.of_str(code)
     JavaScript.new_from_bytes(self_ref, doc_id, b.view_of())
 }
 
 /// Loads JavaScript source code from `filename` into a stream (`HPDF_LoadJSFromFile`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn JavaScript.load_from_file(
     self_ref: ObjRef,
     doc_id: u64,
@@ -48,11 +57,13 @@ pub fn JavaScript.load_from_file(
 }
 
 /// Validates a `JavaScript` stream object.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn JavaScript.validate(js: JavaScript) -> bool {
     js.valid && js.self_ref.id > 0
 }
 
 /// Writes `js` into `xref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn JavaScript.write_to_xref(js: JavaScript, mut xref: Xref) fails { Error } {
     xref.set_obj(js.self_ref, .Dict(js.dict.clone()))?
 }
@@ -68,6 +79,7 @@ priv fn add_point3d_entry(mut dict: PdfDict, key: str, pt: Point3D) fails { Erro
 }
 
 /// PDF 3D measurement dictionary (`HPDF_3DMeasure`, `/Subtype /3DC` or `/PD3`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct Measure3D {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -76,6 +88,7 @@ pub struct Measure3D {
 }
 
 /// Creates a 3DC (3D Comment / Note) measurement (`HPDF_3DC3DMeasure_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Measure3D.new_3dc(
     self_ref: ObjRef,
     doc_id: u64,
@@ -96,6 +109,7 @@ pub fn Measure3D.new_3dc(
 }
 
 /// Creates a PD3 (Perpendicular Distance 3D) measurement (`HPDF_PD33DMeasure_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Measure3D.new_pd3(
     self_ref: ObjRef,
     doc_id: u64,
@@ -128,11 +142,13 @@ pub fn Measure3D.new_pd3(
 }
 
 /// Validates a `Measure3D` object.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Measure3D.validate(m: Measure3D) -> bool {
     m.valid && m.self_ref.id > 0
 }
 
 /// Sets `/C [/DeviceRGB r g b]` color on `m` (`HPDF_3DMeasure_SetColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Measure3D.set_color(mut m: Measure3D, color: RgbColor) fails { Error } {
     if !m.validate() {
         fail .InvalidObject
@@ -146,6 +162,7 @@ pub fn Measure3D.set_color(mut m: Measure3D, color: RgbColor) fails { Error } {
 }
 
 /// Sets `/TS` text size on `m` (`HPDF_3DMeasure_SetTextSize`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Measure3D.set_text_size(mut m: Measure3D, text_size: f32) fails { Error } {
     if !m.validate() {
         fail .InvalidObject
@@ -154,6 +171,7 @@ pub fn Measure3D.set_text_size(mut m: Measure3D, text_size: f32) fails { Error }
 }
 
 /// Sets `/TRL` name string on `m` (`HPDF_3DMeasure_SetName`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Measure3D.set_name(mut m: Measure3D, name: str) fails { Error } {
     if !m.validate() {
         fail .InvalidObject
@@ -162,6 +180,7 @@ pub fn Measure3D.set_name(mut m: Measure3D, name: str) fails { Error } {
 }
 
 /// Sets `/TB [x y]` text box size on a 3DC measurement (`HPDF_3DC3DMeasure_SetTextBoxSize`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Measure3D.set_text_box_size(mut m: Measure3D, x: i32, y: i32) fails { Error } {
     if !m.validate() {
         fail .InvalidObject
@@ -173,6 +192,7 @@ pub fn Measure3D.set_text_box_size(mut m: Measure3D, x: i32, y: i32) fails { Err
 }
 
 /// Sets `/UT` annotation text on a 3DC measurement (`HPDF_3DC3DMeasure_SetText`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Measure3D.set_text(
     mut m: Measure3D,
     text: str,
@@ -189,6 +209,7 @@ pub fn Measure3D.set_text(
 }
 
 /// Sets `/S` projection annotation reference (`HPDF_3DC3DMeasure_SetProjectionAnotation`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Measure3D.set_projection_annotation(
     mut m: Measure3D,
     annot_ref: ObjRef
@@ -200,6 +221,7 @@ pub fn Measure3D.set_projection_annotation(
 }
 
 /// Writes `m` into `xref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Measure3D.write_to_xref(m: Measure3D, mut xref: Xref) fails { Error } {
     xref.set_obj(m.self_ref, .Dict(m.dict.clone()))?
 }
@@ -207,12 +229,14 @@ pub fn Measure3D.write_to_xref(m: Measure3D, mut xref: Xref) fails { Error } {
 // --- 3D View Node ---
 
 /// PDF 3D view node dictionary (`/Type /3DNode`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct Node3D {
     pub dict: PdfDict,
     pub valid: bool,
 }
 
 /// Creates a 3D node named `name` (`HPDF_3DView_CreateNode`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Node3D.new(name: str) -> Node3D fails { Error } {
     let dict = PdfDict.new()
     dict.add_name("Type", "3DNode")?
@@ -224,6 +248,7 @@ pub fn Node3D.new(name: str) -> Node3D fails { Error } {
 }
 
 /// Sets `/O` opacity on `node` (`HPDF_3DViewNode_SetOpacity`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Node3D.set_opacity(mut node: Node3D, opacity: f32) fails { Error } {
     if !node.valid {
         fail .InvalidU3dData
@@ -232,6 +257,7 @@ pub fn Node3D.set_opacity(mut node: Node3D, opacity: f32) fails { Error } {
 }
 
 /// Sets `/V` visibility on `node` (`HPDF_3DViewNode_SetVisibility`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Node3D.set_visibility(mut node: Node3D, visible: bool) fails { Error } {
     if !node.valid {
         fail .InvalidU3dData
@@ -240,6 +266,7 @@ pub fn Node3D.set_visibility(mut node: Node3D, visible: bool) fails { Error } {
 }
 
 /// Sets `/M` 12-element 3D transformation matrix on `node` (`HPDF_3DViewNode_SetMatrix`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Node3D.set_matrix(mut node: Node3D, mat: Matrix3D) fails { Error } {
     if !node.valid {
         fail .InvalidU3dData
@@ -263,6 +290,7 @@ pub fn Node3D.set_matrix(mut node: Node3D, mat: Matrix3D) fails { Error } {
 // --- 3D View ---
 
 /// PDF `/3DView` dictionary (`HPDF_Create3DView` / `HPDF_3DView_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct View3D {
     pub self_ref: Option<ObjRef>,
     pub doc_id: u64,
@@ -284,6 +312,7 @@ priv fn build_3d_view_dict(name: str) -> PdfDict fails { Error } {
 }
 
 /// Creates a direct 3D view dictionary (`HPDF_Create3DView`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn View3D.create(name: str) -> View3D fails { Error } {
     View3D {
         self_ref: .None,
@@ -294,6 +323,7 @@ pub fn View3D.create(name: str) -> View3D fails { Error } {
 }
 
 /// Creates an indirect 3D view dictionary bound to `self_ref` (`HPDF_3DView_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn View3D.new(self_ref: ObjRef, doc_id: u64, name: str) -> View3D fails { Error } {
     View3D {
         self_ref: .Some(self_ref),
@@ -304,11 +334,13 @@ pub fn View3D.new(self_ref: ObjRef, doc_id: u64, name: str) -> View3D fails { Er
 }
 
 /// Validates a `View3D`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn View3D.validate(v: View3D) -> bool {
     v.valid
 }
 
 /// Creates a `Node3D` associated with this view (`HPDF_3DView_CreateNode`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn View3D.create_node(view: View3D, name: str) -> Node3D fails { Error } {
     if !view.valid {
         fail .InvalidU3dData
@@ -317,6 +349,7 @@ pub fn View3D.create_node(view: View3D, name: str) -> Node3D fails { Error } {
 }
 
 /// Appends `node` to `/NA` node array on `view` (`HPDF_3DView_AddNode`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn View3D.add_node(mut view: View3D, node: Node3D) fails { Error } {
     if !view.valid || !node.valid {
         fail .InvalidU3dData
@@ -352,6 +385,7 @@ priv fn valid_lighting_scheme(scheme: str) -> bool {
 }
 
 /// Sets `/LS` lighting scheme on `view` (`HPDF_3DView_SetLighting`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn View3D.set_lighting(mut view: View3D, scheme: str) fails { Error } {
     if !view.valid || scheme.is_empty() || !valid_lighting_scheme(scheme) {
         fail .InvalidU3dData
@@ -363,6 +397,7 @@ pub fn View3D.set_lighting(mut view: View3D, scheme: str) fails { Error } {
 }
 
 /// Sets `/BG` background RGB color on `view` (`HPDF_3DView_SetBackgroundColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn View3D.set_background_color(
     mut view: View3D,
     r: f32,
@@ -384,6 +419,7 @@ pub fn View3D.set_background_color(
 }
 
 /// Sets `/P` perspective projection with field-of-view `fov` in `[0, 180]` (`HPDF_3DView_SetPerspectiveProjection`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn View3D.set_perspective_projection(mut view: View3D, fov: f32) fails { Error } {
     if !view.valid || fov < 0.0 || fov > 180.0 {
         fail .InvalidU3dData
@@ -396,6 +432,7 @@ pub fn View3D.set_perspective_projection(mut view: View3D, fov: f32) fails { Err
 }
 
 /// Sets `/P` orthogonal projection with magnification `mag > 0` (`HPDF_3DView_SetOrthogonalProjection`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn View3D.set_orthogonal_projection(mut view: View3D, mag: f32) fails { Error } {
     if !view.valid || mag <= 0.0 {
         fail .InvalidU3dData
@@ -416,6 +453,7 @@ priv fn normalize_vec3(x: f64, y: f64, z: f64) -> (f64, f64, f64) {
 }
 
 /// Computes and sets `/MS /M`, `/C2W`, and `/CO` camera transformation (`HPDF_3DView_SetCamera`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn View3D.set_camera(
     mut view: View3D,
     coox: f32,
@@ -502,6 +540,7 @@ pub fn View3D.set_camera(
 }
 
 /// Sets `/MS /M`, `/C2W`, and `/CO` directly from `mat` (`HPDF_3DView_SetCameraByMatrix`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn View3D.set_camera_by_matrix(
     mut view: View3D,
     mat: Matrix3D,
@@ -530,6 +569,7 @@ pub fn View3D.set_camera_by_matrix(
 }
 
 /// Enables a 3D cross-section plane in `/SA` (`HPDF_3DView_SetCrossSectionOn`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn View3D.set_cross_section_on(
     mut view: View3D,
     center: Point3D,
@@ -572,6 +612,7 @@ pub fn View3D.set_cross_section_on(
 }
 
 /// Clears cross-sections in `/SA` (`HPDF_3DView_SetCrossSectionOff`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn View3D.set_cross_section_off(mut view: View3D) fails { Error } {
     if !view.valid {
         fail .InvalidU3dData
@@ -580,6 +621,7 @@ pub fn View3D.set_cross_section_off(mut view: View3D) fails { Error } {
 }
 
 /// Appends a 3DC measurement reference to `/MA` on `view` (`HPDF_3DView_Add3DC3DMeasure`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn View3D.add_3dc_3d_measure(mut view: View3D, measure_ref: ObjRef) fails { Error } {
     if !view.valid || measure_ref.id == 0 {
         fail .InvalidU3dData
@@ -607,6 +649,7 @@ pub fn View3D.add_3dc_3d_measure(mut view: View3D, measure_ref: ObjRef) fails { 
 }
 
 /// Writes an indirect `View3D` into `xref` (no-op for direct views without `self_ref`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn View3D.write_to_xref(view: View3D, mut xref: Xref) fails { Error } {
     if view.self_ref is .Some(r) {
         xref.set_obj(r, .Dict(view.dict.clone()))?
@@ -616,6 +659,7 @@ pub fn View3D.write_to_xref(view: View3D, mut xref: Xref) fails { Error } {
 // --- U3D / PRC 3D Stream (`hpdf_u3d.c`) ---
 
 /// PDF `/Type /3D` stream object (`/Subtype /U3D` or `/PRC`, `HPDF_U3D`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct U3D {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -634,6 +678,7 @@ priv fn get_3d_stream_type(data: [u8]) -> str fails { Error } {
 }
 
 /// Loads a U3D or PRC 3D model stream from `data` (`HPDF_U3D_LoadU3D` / `HPDF_LoadU3DFromMem`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn U3D.load_from_mem(
     self_ref: ObjRef,
     doc_id: u64,
@@ -654,6 +699,7 @@ pub fn U3D.load_from_mem(
 }
 
 /// Loads a U3D or PRC 3D model stream from `filename` (`HPDF_LoadU3DFromFile`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn U3D.load_from_file(
     self_ref: ObjRef,
     doc_id: u64,
@@ -664,11 +710,13 @@ pub fn U3D.load_from_file(
 }
 
 /// Validates a `U3D` object.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn U3D.validate(u: U3D) -> bool {
     u.valid && u.self_ref.id > 0
 }
 
 /// Appends `view` to `/VA` on `u` (initializing `/DV 0` if `/VA` did not exist) (`HPDF_U3D_Add3DView`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn U3D.add_3d_view(mut u: U3D, view: View3D) fails { Error } {
     if !u.validate() || !view.valid {
         fail .InvalidU3dData
@@ -701,6 +749,7 @@ pub fn U3D.add_3d_view(mut u: U3D, view: View3D) fails { Error } {
 }
 
 /// Sets `/DV` default view name on `u` (`HPDF_U3D_SetDefault3DView`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn U3D.set_default_3d_view(mut u: U3D, name: str) fails { Error } {
     if !u.validate() || name.is_empty() {
         fail .InvalidU3dData
@@ -709,6 +758,7 @@ pub fn U3D.set_default_3d_view(mut u: U3D, name: str) fails { Error } {
 }
 
 /// Sets `/OnInstantiate` JavaScript reference on `u` (`HPDF_U3D_AddOnInstanciate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn U3D.add_on_instanciate(mut u: U3D, js_ref: ObjRef) fails { Error } {
     if !u.validate() || js_ref.id == 0 {
         fail .InvalidU3dData
@@ -717,6 +767,7 @@ pub fn U3D.add_on_instanciate(mut u: U3D, js_ref: ObjRef) fails { Error } {
 }
 
 /// Writes `u` stream dictionary into `xref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn U3D.write_to_xref(u: U3D, mut xref: Xref) fails { Error } {
     xref.set_obj(u.self_ref, .Dict(u.dict.clone()))?
 }

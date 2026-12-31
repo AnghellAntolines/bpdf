@@ -1,8 +1,14 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Type1 font definition (`.afm` + `.pfb`) ported from `src/hpdf_fontdef_type1.c`.
 
 /// Creates a blank Type1 `FontDef` (`HPDF_Type1FontDef_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.new_type1() -> FontDef {
     FontDef {
         sig_bytes: FONTDEF_SIG_BYTES,
@@ -244,6 +250,7 @@ priv fn load_type1_font_data(mut fd: FontDef, font_stream: MemStream) fails { Er
 }
 
 /// Loads a Type1 font definition from an AFM stream and optional PFB/PFA stream (`HPDF_Type1FontDef_Load`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.load_type1(mut afm: MemStream, font_data: Option<MemStream>) -> FontDef fails { Error } {
     let fd = FontDef.new_type1()
     afm.seek(0, .SeekSet)?
@@ -256,6 +263,7 @@ pub fn FontDef.load_type1(mut afm: MemStream, font_data: Option<MemStream>) -> F
 
 /// Populates the width table of a Type1 `FontDef` (`HPDF_Type1FontDef_SetWidths`),
 /// stopping at sentinel `unicode == 0xFFFF`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.type1_set_widths(mut fd: FontDef, widths: [CharData]) fails { Error } {
     let taken_t1 = std.mem.replace(mut fd.type1, .None)
     match move taken_t1 {
@@ -280,6 +288,7 @@ pub fn FontDef.type1_set_widths(mut fd: FontDef, widths: [CharData]) fails { Err
 }
 
 /// Looks up the width of a Unicode character in a Type1 `FontDef` (`HPDF_Type1FontDef_GetWidth`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.type1_get_width(fd: FontDef, unicode: u16) -> i16 {
     if fd.type1 is .Some(t1) {
         if t1.base14_id != .None {
@@ -295,6 +304,7 @@ pub fn FontDef.type1_get_width(fd: FontDef, unicode: u16) -> i16 {
 }
 
 /// Looks up the width of a glyph by PostScript name (`HPDF_Type1FontDef_GetWidthByName`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.type1_get_width_by_name(fd: FontDef, glyph_name: str) -> i16 {
     fd.type1_get_width(glyph_name_to_unicode(glyph_name))
 }

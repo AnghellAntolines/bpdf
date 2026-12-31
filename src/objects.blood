@@ -1,3 +1,8 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // PDF object model ported from `include/hpdf_objects.h` and:
@@ -7,17 +12,20 @@ namespace bpdf
 
 /// Indirect object reference (`id gen R`).
 @derive(Copy, Eq, Show)
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct ObjRef {
     pub id: u32,
     pub gen: u16,
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ObjRef.new(id: u32, gen: u16) -> ObjRef {
     ObjRef { id: id, gen: gen }
 }
 
 /// Object class tags matching `HPDF_OCLASS_*`.
 @derive(Copy, Eq, Show)
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub enum ObjClass {
     Null,
     Boolean,
@@ -33,6 +41,7 @@ pub enum ObjClass {
 }
 
 /// Key-value entry in a `PdfDict`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct DictEntry {
     pub key: str,
     pub value: PdfObj,
@@ -40,6 +49,7 @@ pub struct DictEntry {
 }
 
 /// PDF dictionary object, optionally carrying a content stream.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct PdfDict {
     pub entries: Vec<DictEntry>,
     pub stream: Option<MemStream>,
@@ -50,11 +60,13 @@ pub struct PdfDict {
 }
 
 /// PDF array object.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct PdfArray {
     pub items: Vec<PdfObj>,
 }
 
 /// Unified PDF object value.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub enum PdfObj {
     Null,
     Boolean(bool),
@@ -72,18 +84,22 @@ pub enum PdfObj {
 
 // --- Constructors & validation ---
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfObj.null() -> PdfObj {
     .Null
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfObj.boolean(v: bool) -> PdfObj {
     .Boolean(v)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfObj.number(v: i32) -> PdfObj {
     .Number(v)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfObj.real(v: f32) -> PdfObj fails { Error } {
     if v > LIMIT_MAX_REAL || v < LIMIT_MIN_REAL {
         fail .RealOutOfRange
@@ -91,6 +107,7 @@ pub fn PdfObj.real(v: f32) -> PdfObj fails { Error } {
     .Real(v)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfObj.name(s: str) -> PdfObj fails { Error } {
     if s.len() == 0 {
         fail .NameInvalidValue
@@ -101,6 +118,7 @@ pub fn PdfObj.name(s: str) -> PdfObj fails { Error } {
     .Name(s.clone())
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfObj.string_from_str(s: str) -> PdfObj fails { Error } {
     if s.len() > LIMIT_MAX_STRING_LEN {
         fail .StringOutOfRange
@@ -108,6 +126,7 @@ pub fn PdfObj.string_from_str(s: str) -> PdfObj fails { Error } {
     .String(std.bytes.of_str(s))
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfObj.string_from_bytes(b: [u8]) -> PdfObj fails { Error } {
     if b.len() > LIMIT_MAX_STRING_LEN {
         fail .StringOutOfRange
@@ -118,6 +137,7 @@ pub fn PdfObj.string_from_bytes(b: [u8]) -> PdfObj fails { Error } {
 /// Creates a PDF string object whose serialized bytes are UTF-16BE (`<FEFF...>`)
 /// produced by `e` from a Blood UTF-8 `str`, while retaining the UTF-8 bytes for
 /// `get_attr`. For single-byte encoders the scalars are mapped through the code page.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfObj.string_with_encoder(s: str, e: Encoder) -> PdfObj fails { Error } {
     if s.len() > LIMIT_MAX_STRING_LEN {
         fail .StringOutOfRange
@@ -135,6 +155,7 @@ pub fn PdfObj.string_with_encoder(s: str, e: Encoder) -> PdfObj fails { Error } 
 }
 
 /// Byte-slice variant of `PdfObj.string_with_encoder` for non-UTF-8 single/double-byte encodings.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfObj.string_from_bytes_with_encoder(b: [u8], e: Encoder) -> PdfObj fails { Error } {
     if b.len() > LIMIT_MAX_STRING_LEN {
         fail .StringOutOfRange
@@ -151,6 +172,7 @@ pub fn PdfObj.string_from_bytes_with_encoder(b: [u8], e: Encoder) -> PdfObj fail
     .StringEncoded(move raw, move encoded)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfObj.binary(b: [u8]) -> PdfObj fails { Error } {
     if b.len() > LIMIT_MAX_STRING_LEN {
         fail .BinaryLengthErr
@@ -158,14 +180,17 @@ pub fn PdfObj.binary(b: [u8]) -> PdfObj fails { Error } {
     .Binary(b.to_vec())
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfObj.direct(b: [u8]) -> PdfObj {
     .Direct(b.to_vec())
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfObj.indirect_ref(id: u32, gen: u16) -> PdfObj {
     .Ref(ObjRef.new(id, gen))
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfObj.obj_class(obj: view PdfObj) -> ObjClass {
     match obj {
         .Null => .Null,
@@ -183,16 +208,19 @@ pub fn PdfObj.obj_class(obj: view PdfObj) -> ObjClass {
 }
 
 /// Compares two byte slices lexicographically (matching `HPDF_String_Cmp`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn string_cmp(a: [u8], b: [u8]) -> Ordering {
     std.bytes.cmp(a, b)
 }
 
 // --- PdfArray ---
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfArray.new() -> PdfArray {
     PdfArray { items: Vec.new() }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfArray.from_box(r: Rect) -> PdfArray fails { Error } {
     let arr = PdfArray.new()
     arr.add_real(r.left)?
@@ -202,14 +230,17 @@ pub fn PdfArray.from_box(r: Rect) -> PdfArray fails { Error } {
     arr
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfArray.len(arr: PdfArray) -> u64 {
     arr.items.len()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfArray.clear(mut arr: PdfArray) {
     arr.items.clear()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfArray.add(mut arr: PdfArray, move item: PdfObj) fails { Error } {
     if arr.items.len() >= LIMIT_MAX_ARRAY {
         fail .ArrayCountErr
@@ -219,6 +250,7 @@ pub fn PdfArray.add(mut arr: PdfArray, move item: PdfObj) fails { Error } {
 
 /// Inserts `item` before `index` (`HPDF_Array_Insert`). In Blood the target is
 /// identified by position instead of by object pointer identity.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfArray.insert(mut arr: PdfArray, index: u64, move item: PdfObj) fails { Error } {
     if index >= arr.items.len() {
         fail .ArrayItemNotFound
@@ -238,34 +270,41 @@ pub fn PdfArray.insert(mut arr: PdfArray, index: u64, move item: PdfObj) fails {
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfArray.add_number(mut arr: PdfArray, v: i32) fails { Error } {
     arr.add(.Number(v))?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfArray.add_real(mut arr: PdfArray, v: f32) fails { Error } {
     let r = PdfObj.real(v)?
     arr.add(move r)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfArray.add_null(mut arr: PdfArray) fails { Error } {
     arr.add(.Null)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfArray.add_name(mut arr: PdfArray, s: str) fails { Error } {
     let n = PdfObj.name(s)?
     arr.add(move n)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfArray.add_ref(mut arr: PdfArray, id: u32, gen: u16) fails { Error } {
     arr.add(.Ref(ObjRef.new(id, gen)))?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfArray.get_view(arr: PdfArray, index: u64) -> Option<view PdfObj> {
     arr.items.get_view(index)
 }
 
 // --- PdfDict ---
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfDict.new() -> PdfDict {
     PdfDict {
         entries: Vec.new(),
@@ -277,6 +316,7 @@ pub fn PdfDict.new() -> PdfDict {
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfDict.new_stream() -> PdfDict {
     PdfDict {
         entries: Vec.new(),
@@ -288,10 +328,12 @@ pub fn PdfDict.new_stream() -> PdfDict {
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfDict.len(d: PdfDict) -> u64 {
     d.entries.len()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfDict.find_index(d: PdfDict, key: str) -> Option<u64> {
     for i in 0..d.entries.len() {
         if d.entries[i].key == key {
@@ -302,6 +344,7 @@ pub fn PdfDict.find_index(d: PdfDict, key: str) -> Option<u64> {
 }
 
 /// Inserts or replaces `key` in `d` (matching `HPDF_Dict_Add`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfDict.add(mut d: PdfDict, key: str, move value: PdfObj) fails { Error } {
     if key.len() == 0 || key.len() > LIMIT_MAX_NAME_LEN {
         fail .NameOutOfRange
@@ -318,6 +361,7 @@ pub fn PdfDict.add(mut d: PdfDict, key: str, move value: PdfObj) fails { Error }
 }
 
 /// Inserts or replaces a hidden entry (skipped during serialization, matching `HPDF_OTYPE_HIDDEN`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfDict.add_hidden(mut d: PdfDict, key: str, move value: PdfObj) fails { Error } {
     if key.len() == 0 || key.len() > LIMIT_MAX_NAME_LEN {
         fail .NameOutOfRange
@@ -334,6 +378,7 @@ pub fn PdfDict.add_hidden(mut d: PdfDict, key: str, move value: PdfObj) fails { 
 }
 
 /// Attaches a `/DecodeParms` parameter dictionary for stream filters (matching `HPDF_Dict_Add_FilterParams`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfDict.add_filter_params(mut d: PdfDict, move params: PdfDict) fails { Error } {
     if d.filter_params.len() >= LIMIT_MAX_ARRAY {
         fail .ArrayCountErr
@@ -341,28 +386,34 @@ pub fn PdfDict.add_filter_params(mut d: PdfDict, move params: PdfDict) fails { E
     d.filter_params.push(move params)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfDict.add_name(mut d: PdfDict, key: str, value: str) fails { Error } {
     let n = PdfObj.name(value)?
     d.add(key, move n)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfDict.add_number(mut d: PdfDict, key: str, value: i32) fails { Error } {
     d.add(key, .Number(value))?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfDict.add_real(mut d: PdfDict, key: str, value: f32) fails { Error } {
     let r = PdfObj.real(value)?
     d.add(key, move r)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfDict.add_boolean(mut d: PdfDict, key: str, value: bool) fails { Error } {
     d.add(key, .Boolean(value))?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfDict.add_ref(mut d: PdfDict, key: str, id: u32, gen: u16) fails { Error } {
     d.add(key, .Ref(ObjRef.new(id, gen)))?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfDict.get_view(d: PdfDict, key: str) -> Option<view PdfObj> {
     if d.find_index(key) is .Some(idx) {
         return .Some(d.entries[idx].value)
@@ -371,6 +422,7 @@ pub fn PdfDict.get_view(d: PdfDict, key: str) -> Option<view PdfObj> {
 }
 
 /// Finds the first key in `d` whose value is `PdfObj.Ref(target)`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfDict.find_key_by_ref(d: PdfDict, target: ObjRef) -> Option<str> {
     for i in 0..d.entries.len() {
         if d.entries[i].value is .Ref(r) {
@@ -382,6 +434,7 @@ pub fn PdfDict.find_key_by_ref(d: PdfDict, target: ObjRef) -> Option<str> {
     .None
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfDict.remove(mut d: PdfDict, key: str) -> bool {
     if d.find_index(key) is .Some(idx) {
         let last = d.entries.len() - 1
@@ -398,12 +451,14 @@ pub fn PdfDict.remove(mut d: PdfDict, key: str) -> bool {
 
 // --- Serialization to MemStream ---
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfArray.write(arr: PdfArray, mut out: MemStream) fails { Error } {
     let no_enc: Option<Encrypt> = .None
     arr.write_encrypted(mut out, mut no_enc)?
 }
 
 /// Serializes `arr` into `out`, encrypting string/binary elements when `enc` is `.Some`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfArray.write_encrypted(
     arr: PdfArray,
     mut out: MemStream,
@@ -419,6 +474,7 @@ pub fn PdfArray.write_encrypted(
     out.write_byte(0x5D) // ']'
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfDict.write(d: PdfDict, mut out: MemStream) fails { Error } {
     let no_enc: Option<Encrypt> = .None
     d.write_encrypted(mut out, mut no_enc)?
@@ -426,6 +482,7 @@ pub fn PdfDict.write(d: PdfDict, mut out: MemStream) fails { Error } {
 
 /// Serializes `d` (and any attached stream) into `out`, encrypting when `enc` is `.Some`
 /// unless `d.is_encrypt_dict` is true.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfDict.write_encrypted(
     d: PdfDict,
     mut out: MemStream,
@@ -541,12 +598,14 @@ pub fn PdfDict.write_encrypted(
 }
 
 /// Serializes any `PdfObj` into `out` in PDF syntax.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfObj.write(obj: PdfObj, mut out: MemStream) fails { Error } {
     let no_enc: Option<Encrypt> = .None
     obj.write_encrypted(mut out, mut no_enc)?
 }
 
 /// Serializes any `PdfObj` into `out`, encrypting string/binary/stream payloads when `enc` is `.Some`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn PdfObj.write_encrypted(
     obj: PdfObj,
     mut out: MemStream,

@@ -1,0 +1,2261 @@
+namespace bpdf
+
+// Advanced friendly facade: document settings, ext graphics state, page state,
+// fonts/encoders metrics, images/masks/XObjects, page labels, destinations,
+// attachments metadata, shading, ICC/PDF-A extras and granular encryption.
+
+// --- Friendly handles ---
+
+/// Handle to an ICC profile registered in the document.
+@derive(Copy, Eq, Show)
+pub struct IccProfileId { priv idx: u64 }
+
+/// Handle to an OutputIntent entry.
+@derive(Copy, Eq, Show)
+pub struct OutputIntentId { priv idx: u64 }
+
+/// Handle to a PDF content stream object.
+@derive(Copy, Eq, Show)
+pub struct StreamId { priv obj_id: u32, priv gen: u16 }
+
+/// Handle to a Form XObject.
+@derive(Copy, Eq, Show)
+pub struct XObjectId { priv obj_id: u32, priv gen: u16 }
+
+/// Handle to a destination array.
+@derive(Copy, Eq, Show)
+pub struct DestinationId { priv idx: u64 }
+
+/// Handle to a shading stream.
+@derive(Copy, Eq, Show)
+pub struct ShadingId { priv idx: u64 }
+
+/// Handle to an embedded file attachment.
+@derive(Copy, Eq, Show)
+pub struct AttachmentId { priv idx: u64 }
+
+// --- Friendly advanced enums and records ---
+
+/// PDF version selected for the output header.
+@derive(Copy, Eq, Show)
+pub enum PdfVersion { V12, V13, V14, V15, V16, V17, V20 }
+
+/// Catalog page layout.
+@derive(Copy, Eq, Show)
+pub enum PageLayoutMode {
+    Single, OneColumn, TwoColumnLeft, TwoColumnRight, TwoPageLeft, TwoPageRight,
+}
+
+/// Catalog page mode.
+@derive(Copy, Eq, Show)
+pub enum PageModeKind { UseNone, UseOutline, UseThumbs, FullScreen }
+
+/// Viewer preference flags (`ViewerPreferences`).
+@derive(Copy, Eq, Show)
+pub struct ViewerPreferences {
+    pub hide_toolbar: bool,
+    pub hide_menubar: bool,
+    pub hide_window_ui: bool,
+    pub fit_window: bool,
+    pub center_window: bool,
+    pub print_scaling_none: bool,
+}
+
+/// Default viewer preferences (all off).
+pub fn ViewerPreferences.default() -> ViewerPreferences {
+    ViewerPreferences {
+        hide_toolbar: false, hide_menubar: false, hide_window_ui: false,
+        fit_window: false, center_window: false, print_scaling_none: false,
+    }
+}
+
+/// `/Info` metadata field.
+@derive(Copy, Eq, Show)
+pub enum MetadataField {
+    CreationDate, ModDate, Author, Creator, Producer, Title, Subject,
+    Keywords, Trapped, GtsPdfx,
+}
+
+/// Page boundary box.
+@derive(Copy, Eq, Show)
+pub enum PageBox { MediaBox, CropBox, BleedBox, TrimBox, ArtBox }
+
+/// Line cap style.
+@derive(Copy, Eq, Show)
+pub enum LineCapStyle { Butt, Round, ProjectingSquare }
+
+/// Line join style.
+@derive(Copy, Eq, Show)
+pub enum LineJoinStyle { Miter, Round, Bevel }
+
+/// Page transition style for slide shows.
+@derive(Copy, Eq, Show)
+pub enum SlideTransition {
+    WipeRight, WipeUp, WipeLeft, WipeDown,
+    BarnDoorsHorizontalOut, BarnDoorsHorizontalIn,
+    BarnDoorsVerticalOut, BarnDoorsVerticalIn,
+    BoxOut, BoxIn, BlindsHorizontal, BlindsVertical,
+    Dissolve, GlitterRight, GlitterDown, GlitterTopLeftToBottomRight, Replace,
+}
+
+/// Rendering intent name.
+@derive(Copy, Eq, Show)
+pub enum RenderingIntent { AbsoluteColorimetric, RelativeColorimetric, Saturation, Perceptual }
+
+/// Stream compression filter.
+@derive(Copy, Eq, Show)
+pub enum StreamFilter { None, Flate, Dct, Ccitt }
+
+/// PDF color space selector.
+@derive(Copy, Eq, Show)
+pub enum PdfColorSpace {
+    DeviceGray, DeviceRgb, DeviceCmyk, CalGray, CalRgb, Lab,
+    IccBased, Separation, DeviceN, Indexed, Pattern,
+}
+
+/// Blend mode for `ExtGState`.
+@derive(Copy, Eq, Show)
+pub enum PdfBlendMode {
+    Normal, Multiply, Screen, Overlay, Darken, Lighten,
+    ColorDodge, ColorBurn, HardLight, SoftLight, Difference, Exclusion,
+}
+
+/// Page label numbering style.
+@derive(Copy, Eq, Show)
+pub enum NumberingStyle { Decimal, UpperRoman, LowerRoman, UpperLetters, LowerLetters }
+
+/// Embedded file AFRelationship.
+@derive(Copy, Eq, Show)
+pub enum AttachmentRelationship {
+    Source, Data, Alternative, Supplement, EncryptedPayload,
+    FormData, Schema, Unspecified,
+}
+
+/// Shading edge flag.
+@derive(Copy, Eq, Show)
+pub enum ShadingEdge { NoConnection, Bc, Ac }
+
+/// Font metric snapshot exposed by `PdfPage.font_metrics`.
+@derive(Show)
+pub struct FontMetrics {
+    pub name: str,
+    pub encoding: str,
+    pub valid: bool,
+    pub ascent: i32,
+    pub descent: i32,
+    pub x_height: u32,
+    pub cap_height: u32,
+    pub bbox: Rect,
+}
+
+/// Image metadata snapshot exposed by `PdfPage.image_info`.
+@derive(Show)
+pub struct ImageInfo {
+    pub valid: bool,
+    pub width: u32,
+    pub height: u32,
+    pub bits_per_component: u32,
+    pub color_space: Option<str>,
+}
+
+/// Encoder introspection snapshot.
+@derive(Copy, Show)
+pub struct EncoderInfo {
+    pub kind: EncoderKind,
+    pub horizontal: bool,
+}
+
+/// Encoder category.
+@derive(Copy, Eq, Show)
+pub enum EncoderKind { SingleByte, DoubleByte, Uninitialized, Unknown }
+
+/// Byte classification of an encoded sequence.
+@derive(Copy, Eq, Show)
+pub enum ByteClass { Single, Lead, Trail, Unknown }
+
+/// Dash pattern snapshot.
+@derive(Copy, Show)
+pub struct DashPattern {
+    pub values: [f32; 8],
+    pub count: u32,
+    pub phase: f32,
+}
+
+/// Alias of `ShapeStyle` with explicit even-odd painting option.
+@derive(Copy, Show)
+pub struct PathPaint {
+    pub fill: Option<Color>,
+    pub stroke: Option<Color>,
+    pub line_width: f32,
+    pub even_odd: bool,
+}
+
+/// Creates a path paint style.
+pub fn PathPaint.new(fill: Option<Color>, stroke: Option<Color>, width: f32) -> PathPaint {
+    PathPaint { fill: fill, stroke: stroke, line_width: width, even_odd: false }
+}
+
+/// Enables even-odd fill rule on `PathPaint`.
+pub fn PathPaint.even_odd(move p: PathPaint) -> PathPaint {
+    let out = p
+    out.even_odd = true
+    out
+}
+
+/// Text run for advanced `show_text_array`.
+pub enum TextRun { Text(str), Kern(f32) }
+
+/// 3D annotation options.
+@derive(Copy, Show)
+pub struct Annot3DOptionsF { pub show_toolbar: bool, pub show_nav_panel: bool }
+
+// --- Private mapping helpers ---
+
+priv fn map_pdf_version(v: PdfVersion) -> PdfVer {
+    match v {
+        .V12 => .V12, .V13 => .V13, .V14 => .V14, .V15 => .V15,
+        .V16 => .V16, .V17 => .V17, .V20 => .V20,
+    }
+}
+
+priv fn unmap_pdf_version(v: PdfVer) -> PdfVersion {
+    match v {
+        .V12 => .V12, .V13 => .V13, .V14 => .V14, .V15 => .V15,
+        .V16 => .V16, .V17 => .V17, .V20 => .V20,
+    }
+}
+
+priv fn map_layout(l: PageLayoutMode) -> PageLayout {
+    match l {
+        .Single => .Single, .OneColumn => .OneColumn,
+        .TwoColumnLeft => .TwoColumnLeft, .TwoColumnRight => .TwoColumnRight,
+        .TwoPageLeft => .TwoPageLeft, .TwoPageRight => .TwoPageRight,
+    }
+}
+
+priv fn unmap_layout(l: PageLayout) -> PageLayoutMode {
+    match l {
+        .Single => .Single, .OneColumn => .OneColumn,
+        .TwoColumnLeft => .TwoColumnLeft, .TwoColumnRight => .TwoColumnRight,
+        .TwoPageLeft => .TwoPageLeft, .TwoPageRight => .TwoPageRight,
+    }
+}
+
+priv fn map_page_mode(m: PageModeKind) -> PageMode {
+    match m {
+        .UseNone => .UseNone, .UseOutline => .UseOutline,
+        .UseThumbs => .UseThumbs, .FullScreen => .FullScreen,
+    }
+}
+
+priv fn unmap_page_mode(m: PageMode) -> PageModeKind {
+    match m {
+        .UseNone => .UseNone, .UseOutline => .UseOutline,
+        .UseThumbs => .UseThumbs, .FullScreen => .FullScreen,
+    }
+}
+
+priv fn map_info_field(f: MetadataField) -> InfoType {
+    match f {
+        .CreationDate => .CreationDate, .ModDate => .ModDate,
+        .Author => .Author, .Creator => .Creator, .Producer => .Producer,
+        .Title => .Title, .Subject => .Subject, .Keywords => .Keywords,
+        .Trapped => .Trapped, .GtsPdfx => .GtsPdfx,
+    }
+}
+
+priv fn map_page_box(b: PageBox) -> PageBoundary {
+    match b {
+        .MediaBox => .MediaBox, .CropBox => .CropBox, .BleedBox => .BleedBox,
+        .TrimBox => .TrimBox, .ArtBox => .ArtBox,
+    }
+}
+
+priv fn map_line_cap(c: LineCapStyle) -> LineCap {
+    match c {
+        .Butt => .ButtEnd, .Round => .RoundEnd,
+        .ProjectingSquare => .ProjectingSquareEnd,
+    }
+}
+
+priv fn unmap_line_cap(c: LineCap) -> LineCapStyle {
+    match c {
+        .ButtEnd => .Butt, .RoundEnd => .Round,
+        .ProjectingSquareEnd => .ProjectingSquare,
+    }
+}
+
+priv fn map_line_join(j: LineJoinStyle) -> LineJoin {
+    match j {
+        .Miter => .MiterJoin, .Round => .RoundJoin, .Bevel => .BevelJoin,
+    }
+}
+
+priv fn unmap_line_join(j: LineJoin) -> LineJoinStyle {
+    match j {
+        .MiterJoin => .Miter, .RoundJoin => .Round, .BevelJoin => .Bevel,
+    }
+}
+
+priv fn map_transition(t: SlideTransition) -> TransitionStyle {
+    match t {
+        .WipeRight => .WipeRight, .WipeUp => .WipeUp, .WipeLeft => .WipeLeft,
+        .WipeDown => .WipeDown,
+        .BarnDoorsHorizontalOut => .BarnDoorsHorizontalOut,
+        .BarnDoorsHorizontalIn => .BarnDoorsHorizontalIn,
+        .BarnDoorsVerticalOut => .BarnDoorsVerticalOut,
+        .BarnDoorsVerticalIn => .BarnDoorsVerticalIn,
+        .BoxOut => .BoxOut, .BoxIn => .BoxIn,
+        .BlindsHorizontal => .BlindsHorizontal, .BlindsVertical => .BlindsVertical,
+        .Dissolve => .Dissolve, .GlitterRight => .GlitterRight,
+        .GlitterDown => .GlitterDown,
+        .GlitterTopLeftToBottomRight => .GlitterTopLeftToBottomRight,
+        .Replace => .Replace,
+    }
+}
+
+priv fn map_rendering_intent(i: RenderingIntent) -> str {
+    match i {
+        .AbsoluteColorimetric => "AbsoluteColorimetric",
+        .RelativeColorimetric => "RelativeColorimetric",
+        .Saturation => "Saturation",
+        .Perceptual => "Perceptual",
+    }
+}
+
+priv fn map_stream_filter(f: StreamFilter) -> u32 {
+    match f {
+        .None => STREAM_FILTER_NONE,
+        .Flate => STREAM_FILTER_FLATE_DECODE,
+        .Dct => STREAM_FILTER_DCT_DECODE,
+        .Ccitt => STREAM_FILTER_CCITT_DECODE,
+    }
+}
+
+priv fn map_color_space(cs: PdfColorSpace) -> ColorSpace {
+    match cs {
+        .DeviceGray => .DeviceGray, .DeviceRgb => .DeviceRgb,
+        .DeviceCmyk => .DeviceCmyk, .CalGray => .CalGray,
+        .CalRgb => .CalRgb, .Lab => .Lab, .IccBased => .IccBased,
+        .Separation => .Separation, .DeviceN => .DeviceN,
+        .Indexed => .Indexed, .Pattern => .Pattern,
+    }
+}
+
+priv fn unmap_color_space(cs: ColorSpace) -> PdfColorSpace {
+    match cs {
+        .DeviceGray => .DeviceGray, .DeviceRgb => .DeviceRgb,
+        .DeviceCmyk => .DeviceCmyk, .CalGray => .CalGray,
+        .CalRgb => .CalRgb, .Lab => .Lab, .IccBased => .IccBased,
+        .Separation => .Separation, .DeviceN => .DeviceN,
+        .Indexed => .Indexed, .Pattern => .Pattern,
+    }
+}
+
+priv fn map_blend_mode(m: PdfBlendMode) -> BlendMode {
+    match m {
+        .Normal => .Normal, .Multiply => .Multiply, .Screen => .Screen,
+        .Overlay => .Overlay, .Darken => .Darken, .Lighten => .Lighten,
+        .ColorDodge => .ColorDodge, .ColorBurn => .ColorBurn,
+        .HardLight => .HardLight, .SoftLight => .SoftLight,
+        .Difference => .Difference, .Exclusion => .Exclusion,
+    }
+}
+
+priv fn map_numbering_style(s: NumberingStyle) -> PageNumStyle {
+    match s {
+        .Decimal => .Decimal, .UpperRoman => .UpperRoman,
+        .LowerRoman => .LowerRoman, .UpperLetters => .UpperLetters,
+        .LowerLetters => .LowerLetters,
+    }
+}
+
+priv fn map_attachment_rel(r: AttachmentRelationship) -> AFRelationship {
+    match r {
+        .Source => .Source, .Data => .Data, .Alternative => .Alternative,
+        .Supplement => .Supplement, .EncryptedPayload => .EncryptedPayload,
+        .FormData => .FormData, .Schema => .Schema, .Unspecified => .Unspecified,
+    }
+}
+
+priv fn map_shading_edge(e: ShadingEdge) -> ShadingEdgeFlag {
+    match e {
+        .NoConnection => .NoConnection, .Bc => .Bc, .Ac => .Ac,
+    }
+}
+
+priv fn map_encoder_kind(k: EncoderType) -> EncoderKind {
+    match k {
+        .SingleByte => .SingleByte, .DoubleByte => .DoubleByte,
+        .Uninitialized => .Uninitialized, .Unknown => .Unknown,
+    }
+}
+
+priv fn map_byte_class(b: ByteType) -> ByteClass {
+    match b {
+        .Single => .Single, .Lead => .Lead, .Trail => .Trail, .Unknown => .Unknown,
+    }
+}
+
+priv fn viewer_preferences_mask(v: ViewerPreferences) -> u32 {
+    let mask: u32 = 0
+    if v.hide_toolbar { mask |= HIDE_TOOLBAR }
+    if v.hide_menubar { mask |= HIDE_MENUBAR }
+    if v.hide_window_ui { mask |= HIDE_WINDOW_UI }
+    if v.fit_window { mask |= FIT_WINDOW }
+    if v.center_window { mask |= CENTER_WINDOW }
+    if v.print_scaling_none { mask |= PRINT_SCALING_NONE }
+    mask
+}
+
+priv fn unmap_viewer_preferences(value: u32) -> ViewerPreferences {
+    ViewerPreferences {
+        hide_toolbar: (value & HIDE_TOOLBAR) != 0,
+        hide_menubar: (value & HIDE_MENUBAR) != 0,
+        hide_window_ui: (value & HIDE_WINDOW_UI) != 0,
+        fit_window: (value & FIT_WINDOW) != 0,
+        center_window: (value & CENTER_WINDOW) != 0,
+        print_scaling_none: (value & PRINT_SCALING_NONE) != 0,
+    }
+}
+
+// --- Document-level advanced configuration ---
+
+/// Library version string.
+pub fn bpdf_version() -> str { get_version() }
+
+/// Resets the document contents, preserving compression mode.
+pub fn Pdf.reset(mut pdf: Pdf) fails { PdfError } {
+    unwrap_core(try pdf.state.doc.new_doc(), "reiniciar documento")?
+}
+
+/// Returns whether the underlying document handle is open and valid.
+pub fn Pdf.has_document(pdf: Pdf) -> bool {
+    pdf.state.doc.has_doc()
+}
+
+/// Clears any pending low-level error state.
+pub fn Pdf.reset_error(mut pdf: Pdf) {
+    pdf.state.doc.reset_error()
+}
+
+/// Returns the selected PDF header version.
+pub fn Pdf.pdf_version(pdf: Pdf) -> PdfVersion {
+    unmap_pdf_version(pdf.state.doc.get_pdf_version())
+}
+
+/// Sets the PDF header version.
+pub fn Pdf.set_pdf_version(mut pdf: Pdf, version: PdfVersion) {
+    pdf.state.doc.set_pdf_version(map_pdf_version(version))
+}
+
+/// Returns the catalog page layout.
+pub fn Pdf.page_layout(pdf: Pdf) -> PageLayoutMode {
+    unmap_layout(pdf.state.doc.get_page_layout())
+}
+
+/// Sets the catalog page layout.
+pub fn Pdf.set_page_layout(mut pdf: Pdf, layout: PageLayoutMode) fails { PdfError } {
+    unwrap_core(
+        try pdf.state.doc.set_page_layout(map_layout(layout)),
+        "diseño de página",
+    )?
+}
+
+/// Returns the catalog page mode.
+pub fn Pdf.page_mode(pdf: Pdf) -> PageModeKind {
+    unmap_page_mode(pdf.state.doc.get_page_mode())
+}
+
+/// Sets the catalog page mode.
+pub fn Pdf.set_page_mode(mut pdf: Pdf, mode: PageModeKind) fails { PdfError } {
+    unwrap_core(try pdf.state.doc.set_page_mode(map_page_mode(mode)), "modo de página")?
+}
+
+/// Returns viewer preferences as booleans.
+pub fn Pdf.viewer_preferences(pdf: Pdf) -> ViewerPreferences {
+    unmap_viewer_preferences(pdf.state.doc.get_viewer_preference())
+}
+
+/// Sets viewer preferences.
+pub fn Pdf.set_viewer_preferences(
+    mut pdf: Pdf,
+    prefs: ViewerPreferences
+) fails { PdfError } {
+    unwrap_core(
+        try pdf.state.doc.set_viewer_preference(viewer_preferences_mask(prefs)),
+        "preferencias del lector",
+    )?
+}
+
+/// Configures automatic page-tree grouping.
+pub fn Pdf.set_pages_per_node(mut pdf: Pdf, pages_per_node: u32) fails { PdfError } {
+    unwrap_core(
+        try pdf.state.doc.set_pages_configuration(pages_per_node),
+        "configuración de páginas",
+    )?
+}
+
+/// Reads an `/Info` metadata field.
+pub fn Pdf.info(pdf: Pdf, field: MetadataField) -> Option<str> {
+    pdf.state.doc.get_info_attr(map_info_field(field))
+}
+
+/// Sets a single `/Info` metadata field (UTF-8 aware).
+pub fn Pdf.set_info(mut pdf: Pdf, field: MetadataField, value: str) fails { PdfError } {
+    if !pdf.state.fonts.utf_ready {
+        unwrap_core(try pdf.state.doc.use_utf_encodings(), "registrar UTF-8")?
+        pdf.state.fonts.utf_ready = true
+    }
+    unwrap_core(try pdf.state.doc.set_current_encoder(ENCODING_UTF8), "encoder UTF-8")?
+    unwrap_core(
+        try pdf.state.doc.set_info_attr(map_info_field(field), value),
+        "atributo de metadatos",
+    )?
+}
+
+/// Sets a raw byte-encoded `/Info` field.
+pub fn Pdf.set_info_bytes(
+    mut pdf: Pdf, field: MetadataField, value: [u8]
+) fails { PdfError } {
+    unwrap_core(
+        try pdf.state.doc.set_info_attr_bytes(map_info_field(field), value),
+        "atributo de metadatos (bytes)",
+    )?
+}
+
+/// Sets a date `/Info` field (`CreationDate` or `ModDate`).
+pub fn Pdf.set_info_date(
+    mut pdf: Pdf, field: MetadataField, value: PdfDate
+) fails { PdfError } {
+    unwrap_core(
+        try pdf.state.doc.set_info_date_attr(map_info_field(field), pdf_date_to_core(value)),
+        "fecha de metadatos",
+    )?
+}
+
+/// Rewinds the internal saved stream cursor.
+pub fn Pdf.reset_stream(mut pdf: Pdf) fails { PdfError } {
+    unwrap_core(try pdf.state.doc.reset_stream(), "reiniciar stream")?
+}
+
+/// Reads up to `max_bytes` from the internal saved stream.
+pub fn Pdf.read_stream(
+    mut pdf: Pdf, max_bytes: u64
+) -> Vec<u8> fails { PdfError } {
+    let out = std.bytes.Bytes.with_capacity(if max_bytes < 4096 { max_bytes } else { 4096 })
+    let buf: [u8; 4096] = [0; 4096]
+    let remaining = max_bytes
+    while remaining > 0 {
+        let nres = try pdf.state.doc.read_from_stream(mut buf)
+        match nres {
+            .Ok(n) => {
+                if n == 0 { break }
+                let take = if n < remaining { n } else { remaining }
+                for i in 0..take {
+                    out.push_byte(buf[i])
+                }
+                remaining -= take
+                if n < 4096 { break }
+            }
+            .Err(e) => {
+                if e == .StreamEof { break }
+                fail PdfError.from_error(e, "leer stream")
+            }
+        }
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+// --- ExtGState on page ---
+
+/// Applies fill/stroke alpha via a new `/ExtGState`.
+pub fn PdfPage.set_alpha(mut p: PdfPage, fill: f32, stroke: f32) fails { PdfError } {
+    let eg = make_ext_gstate(mut p.state.doc, fill, stroke, .Normal)?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_ext_gstate(mut eg),
+        "estado gráfico extendido",
+    )?
+}
+
+/// Applies a blend mode via a new `/ExtGState`.
+pub fn PdfPage.set_blend_mode(mut p: PdfPage, mode: PdfBlendMode) fails { PdfError } {
+    let eg = make_ext_gstate(mut p.state.doc, 1.0, 1.0, mode)?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_ext_gstate(mut eg),
+        "modo de mezcla",
+    )?
+}
+
+priv fn make_ext_gstate(
+    mut doc: Document, fill: f32, stroke: f32, mode: PdfBlendMode
+) -> ExtGState fails { PdfError } {
+    let idx = unwrap_core(try doc.create_ext_gstate(), "crear ExtGState")?
+    unwrap_core(try doc.ext_gstates[idx].set_alpha_fill(fill), "alpha de relleno")?
+    unwrap_core(try doc.ext_gstates[idx].set_alpha_stroke(stroke), "alpha de trazo")?
+    if mode != .Normal {
+        unwrap_core(
+            try doc.ext_gstates[idx].set_blend_mode(map_blend_mode(mode)),
+            "modo de mezcla",
+        )?
+    }
+    doc.ext_gstates[idx].clone()
+}
+
+// --- Advanced page configuration and graphics ---
+
+/// Sets a page boundary box (`MediaBox`, `CropBox`, `BleedBox`, `TrimBox`, `ArtBox`).
+pub fn PdfPage.set_boundary(
+    mut p: PdfPage, box: PageBox, rect: Rect
+) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_boundary(
+            map_page_box(box), rect.left, rect.bottom, rect.right, rect.top
+        ),
+        "caja de página",
+    )?
+}
+
+/// Sets preferred zoom (`PZ`, `0.08..=32.0`).
+pub fn PdfPage.set_zoom(mut p: PdfPage, zoom: f32) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_zoom(zoom),
+        "zoom de página",
+    )?
+}
+
+/// Sets presentation slide-show transition.
+pub fn PdfPage.set_slide_show(
+    mut p: PdfPage, style: SlideTransition, display_time: f32, transition_time: f32
+) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_slide_show(
+            map_transition(style), display_time, transition_time
+        ),
+        "transición de diapositiva",
+    )?
+}
+
+/// Sets line cap style.
+pub fn PdfPage.set_line_cap(mut p: PdfPage, cap: LineCapStyle) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_line_cap(map_line_cap(cap)),
+        "estilo de extremo de línea",
+    )?
+}
+
+/// Sets line join style.
+pub fn PdfPage.set_line_join(mut p: PdfPage, join: LineJoinStyle) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_line_join(map_line_join(join)),
+        "estilo de unión de línea",
+    )?
+}
+
+/// Sets miter limit.
+pub fn PdfPage.set_miter_limit(mut p: PdfPage, value: f32) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_miter_limit(value),
+        "límite de inglete",
+    )?
+}
+
+/// Sets dash pattern and phase.
+pub fn PdfPage.set_dash(
+    mut p: PdfPage, pattern: [f32], phase: f32
+) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_dash(pattern, phase),
+        "patrón de trazos",
+    )?
+}
+
+/// Sets flatness tolerance.
+pub fn PdfPage.set_flatness(mut p: PdfPage, value: f32) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_flat(value),
+        "tolerancia de aplanado",
+    )?
+}
+
+/// Applies a 2D affine transform (`cm`).
+pub fn PdfPage.concat(
+    mut p: PdfPage, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32
+) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].concat(a, b, c, d, x, y),
+        "transformación de página",
+    )?
+}
+
+/// Translates the coordinate system.
+pub fn PdfPage.translate(mut p: PdfPage, x: f32, y: f32) fails { PdfError } {
+    p.concat(1.0, 0.0, 0.0, 1.0, x, y)?
+}
+
+/// Scales the coordinate system.
+pub fn PdfPage.scale(mut p: PdfPage, sx: f32, sy: f32) fails { PdfError } {
+    p.concat(sx, 0.0, 0.0, sy, 0.0, 0.0)?
+}
+
+/// Rotates the coordinate system by `degrees`.
+pub fn PdfPage.rotate(mut p: PdfPage, degrees: f32) fails { PdfError } {
+    let rad = degrees * 3.141592653589793 / 180.0
+    let c = cos_f32(rad)
+    let s = sin_f32(rad)
+    p.concat(c, s, -s, c, 0.0, 0.0)?
+}
+
+// Small trig helpers avoid extra imports in facade call sites.
+priv fn sin_f32(x: f32) -> f32 {
+    std.f64.sin(x.to_f64()).to_f32()
+}
+
+priv fn cos_f32(x: f32) -> f32 {
+    std.f64.cos(x.to_f64()).to_f32()
+}
+
+/// Draws a circular arc.
+pub fn PdfPage.arc(
+    mut p: PdfPage, x: f32, y: f32, radius: f32, ang1: f32, ang2: f32
+) fails { PdfError } {
+    validate_positive(radius, "radio")?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].arc(x, y, radius, ang1, ang2),
+        "arco",
+    )?
+}
+
+/// Fills the current path using even-odd rule.
+pub fn PdfPage.fill_even_odd(mut p: PdfPage) fails { PdfError } {
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].eofill(), "rellenar par-impar")?
+}
+
+/// Fills and strokes using even-odd rule.
+pub fn PdfPage.fill_stroke_even_odd(mut p: PdfPage) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].eofill_stroke(),
+        "rellenar y trazar par-impar",
+    )?
+}
+
+/// Closes current path with stroke.
+pub fn PdfPage.close_path_stroke(mut p: PdfPage) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].close_path_stroke(),
+        "cerrar y trazar",
+    )?
+}
+
+/// Closes current path with fill and stroke.
+pub fn PdfPage.close_path_fill_stroke(mut p: PdfPage) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].close_path_fill_stroke(),
+        "cerrar, rellenar y trazar",
+    )?
+}
+
+/// Closes current path with even-odd fill and stroke.
+pub fn PdfPage.close_path_eofill_stroke(mut p: PdfPage) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].close_path_eofill_stroke(),
+        "cerrar, rellenar par-impar y trazar",
+    )?
+}
+
+/// Ends the current path without painting (`n`).
+pub fn PdfPage.end_path(mut p: PdfPage) fails { PdfError } {
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].end_path(), "terminar path")?
+}
+
+/// Clips to current path (non-zero winding).
+pub fn PdfPage.clip(mut p: PdfPage) fails { PdfError } {
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].clip(), "recortar")?
+}
+
+/// Clips to current path using even-odd rule.
+pub fn PdfPage.clip_even_odd(mut p: PdfPage) fails { PdfError } {
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].eoclip(), "recortar par-impar")?
+}
+
+/// Paints a path with explicit even-odd option.
+pub fn PdfPage.paint_path(
+    mut p: PdfPage, path: PdfPath, paint: PathPaint
+) fails { PdfError } {
+    apply_shape_paint(
+        mut p.state.doc.pages_tree.pages[p.page_idx],
+        ShapeStyle { fill: paint.fill, stroke: paint.stroke, line_width: paint.line_width },
+    )?
+    replay_path(mut p.state.doc.pages_tree.pages[p.page_idx], path)?
+    let has_fill = paint.fill.is_some()
+    let has_stroke = paint.stroke.is_some()
+    if has_fill && has_stroke {
+        if paint.even_odd {
+            unwrap_core(
+                try p.state.doc.pages_tree.pages[p.page_idx].eofill_stroke(),
+                "pintar path par-impar",
+            )?
+        } else {
+            unwrap_core(
+                try p.state.doc.pages_tree.pages[p.page_idx].fill_stroke(),
+                "pintar path",
+            )?
+        }
+    } else if has_fill {
+        if paint.even_odd {
+            unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].eofill(), "rellenar par-impar")?
+        } else {
+            unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].fill(), "rellenar")?
+        }
+    } else {
+        unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].stroke(), "trazar")?
+    }
+}
+
+/// Clips to a path and ends the path.
+pub fn PdfPage.clip_path(mut p: PdfPage, path: PdfPath, even_odd: bool) fails { PdfError } {
+    replay_path(mut p.state.doc.pages_tree.pages[p.page_idx], path)?
+    if even_odd {
+        unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].eoclip(), "recortar par-impar")?
+    } else {
+        unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].clip(), "recortar")?
+    }
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].end_path(), "terminar recorte")?
+}
+
+/// Sets rendering intent.
+pub fn PdfPage.set_rendering_intent(
+    mut p: PdfPage, intent: RenderingIntent
+) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_rendering_intent(
+            map_rendering_intent(intent)
+        ),
+        "intención de renderizado",
+    )?
+}
+
+/// Sets fill color space.
+pub fn PdfPage.set_fill_color_space(mut p: PdfPage, cs: PdfColorSpace) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_color_space_fill(map_color_space(cs)),
+        "espacio de color de relleno",
+    )?
+}
+
+/// Sets stroke color space.
+pub fn PdfPage.set_stroke_color_space(mut p: PdfPage, cs: PdfColorSpace) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_color_space_stroke(map_color_space(cs)),
+        "espacio de color de trazo",
+    )?
+}
+
+/// Sets fill color components in the active color space.
+pub fn PdfPage.set_fill_components(mut p: PdfPage, comps: [f32]) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_color_fill_sc(comps),
+        "componentes de relleno",
+    )?
+}
+
+/// Sets stroke color components in the active color space.
+pub fn PdfPage.set_stroke_components(mut p: PdfPage, comps: [f32]) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_color_stroke_sc(comps),
+        "componentes de trazo",
+    )?
+}
+
+/// Sets fill pattern components and optional pattern name.
+pub fn PdfPage.set_fill_pattern(
+    mut p: PdfPage, comps: [f32], pattern: Option<str>
+) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_color_fill_scn(comps, pattern),
+        "patrón de relleno",
+    )?
+}
+
+/// Sets stroke pattern components and optional pattern name.
+pub fn PdfPage.set_stroke_pattern(
+    mut p: PdfPage, comps: [f32], pattern: Option<str>
+) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_color_stroke_scn(comps, pattern),
+        "patrón de trazo",
+    )?
+}
+
+/// Sets horizontal text scaling percentage.
+pub fn PdfPage.set_horizontal_scaling(mut p: PdfPage, value: f32) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_horizontal_scaling(value),
+        "escalado horizontal",
+    )?
+}
+
+/// Sets text rise.
+pub fn PdfPage.set_text_rise(mut p: PdfPage, value: f32) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_text_rise(value),
+        "elevación de texto",
+    )?
+}
+
+/// Sets text rendering mode.
+pub fn PdfPage.set_render_mode(mut p: PdfPage, mode: RenderMode) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_text_rendering_mode(
+            map_render_mode(mode)
+        ),
+        "modo de renderizado de texto",
+    )?
+}
+
+// --- Advanced text objects ---
+
+/// Opens a text object and applies `style` (font, size, color, spacing).
+pub fn PdfPage.begin_text(
+    mut p: PdfPage, style: TextStyle
+) needs { std.sys.Fs } fails { PdfError } {
+    let fi = FontRegistry.resolve(mut p.state.fonts, mut p.state.doc, style.font)?
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].begin_text(), "iniciar texto")?
+    apply_text_style_to_page(
+        mut p.state.doc.pages_tree.pages[p.page_idx],
+        p.state.fonts.entries[fi].font,
+        style,
+    )?
+}
+
+/// Closes the active text object.
+pub fn PdfPage.end_text(mut p: PdfPage) fails { PdfError } {
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].end_text(), "cerrar texto")?
+}
+
+priv fn active_font_for_text(p: PdfPage) -> Font fails { PdfError } {
+    let page = p.state.doc.pages_tree.pages[p.page_idx]
+    if page.get_current_font() is .Some(f) {
+        return f
+    }
+    fail .FontNotFound { name: "texto activo", detail: "no hay fuente activa; use begin_text" }
+}
+
+priv fn encode_current_text(p: PdfPage, text: str) -> Vec<u8> fails { PdfError } {
+    let font = active_font_for_text(p)?
+    encode_text_for_font(font, text)
+}
+
+/// Shows `text` at the current text position (`Tj`).
+pub fn PdfPage.show_text(mut p: PdfPage, text: str) fails { PdfError } {
+    let bytes = encode_current_text(p, text)?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].show_text_bytes(bytes.view_of()),
+        "mostrar texto",
+    )?
+}
+
+/// Shows `text` on the next line (`'`).
+pub fn PdfPage.show_text_next_line(mut p: PdfPage, text: str) fails { PdfError } {
+    let bytes = encode_current_text(p, text)?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].show_text_next_line_bytes(bytes.view_of()),
+        "mostrar texto en siguiente línea",
+    )?
+}
+
+/// Sets word/char spacing and shows `text` on the next line (`"`).
+pub fn PdfPage.show_text_next_line_ex(
+    mut p: PdfPage, word_space: f32, char_space: f32, text: str
+) fails { PdfError } {
+    let bytes = encode_current_text(p, text)?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].show_text_next_line_ex_bytes(
+            word_space, char_space, bytes.view_of()
+        ),
+        "mostrar texto con espaciado",
+    )?
+}
+
+/// Shows a TJ array of text runs and kerning adjustments.
+pub fn PdfPage.show_text_array(
+    mut p: PdfPage, runs: [TextRun]
+) fails { PdfError } {
+    let items: Vec<TextArrayItem> = Vec.with_capacity(runs.len())
+    for i in 0..runs.len() {
+        match runs[i] {
+            .Kern(k) => items.push(TextArrayItem.Kern(k)),
+            .Text(txt) => {
+                items.push(TextArrayItem.Text(txt.clone()))
+            }
+        }
+    }
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].show_text_array(items.view_of()),
+        "mostrar array de texto",
+    )?
+}
+
+/// Shows `text` and forces an advance width.
+pub fn PdfPage.show_text_with_advance(
+    mut p: PdfPage, text: str, advance_width: f32
+) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].show_text_with_advance(text, advance_width),
+        "mostrar texto con avance",
+    )?
+}
+
+/// Moves text position by `(x, y)` (`Td`).
+pub fn PdfPage.move_text_pos(mut p: PdfPage, x: f32, y: f32) fails { PdfError } {
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].move_text_pos(x, y), "mover texto")?
+}
+
+/// Moves text position and sets leading (`TD`).
+pub fn PdfPage.move_text_pos2(mut p: PdfPage, x: f32, y: f32) fails { PdfError } {
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].move_text_pos2(x, y), "mover texto 2")?
+}
+
+/// Sets the text matrix (`Tm`).
+pub fn PdfPage.set_text_matrix(
+    mut p: PdfPage, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32
+) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_text_matrix(a, b, c, d, x, y),
+        "matriz de texto",
+    )?
+}
+
+/// Moves to the next text line (`T*`).
+pub fn PdfPage.move_to_next_line(mut p: PdfPage) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].move_to_next_line(),
+        "siguiente línea de texto",
+    )?
+}
+
+/// Draws raw already-encoded bytes at `(x, y)` with `style`.
+pub fn PdfPage.text_bytes(
+    mut p: PdfPage, x: f32, y: f32, bytes: [u8], style: TextStyle
+) needs { std.sys.Fs } fails { PdfError } {
+    let fi = FontRegistry.resolve(mut p.state.fonts, mut p.state.doc, style.font)?
+    draw_text_with_font(
+        mut p.state.doc.pages_tree.pages[p.page_idx],
+        p.state.fonts.entries[fi].font,
+        bytes,
+        x,
+        y,
+        style,
+    )?
+}
+
+// --- Content streams, shading and XObjects ---
+
+/// Sets the content stream filter for subsequent streams.
+pub fn PdfPage.set_stream_filter(mut p: PdfPage, filter: StreamFilter) {
+    p.state.doc.pages_tree.pages[p.page_idx].set_filter(map_stream_filter(filter))
+}
+
+/// Seals the current stream and starts a new one; returns its handle.
+pub fn PdfPage.new_content_stream(mut p: PdfPage) -> StreamId fails { PdfError } {
+    let r = unwrap_core(
+        try p.state.doc.page_new_content_stream(p.page_idx),
+        "nuevo content stream",
+    )?
+    StreamId { obj_id: r.id, gen: r.gen }
+}
+
+/// Inserts a shared content stream previously created on this document.
+pub fn PdfPage.insert_shared_content_stream(
+    mut p: PdfPage, shared: StreamId
+) fails { PdfError } {
+    let r = ObjRef { id: shared.obj_id, gen: shared.gen }
+    unwrap_core(
+        try p.state.doc.page_insert_shared_content_stream(p.page_idx, r),
+        "insertar content stream",
+    )?
+}
+
+/// Draws a frame of `ShadingId` on the current page.
+pub fn PdfPage.set_shading(mut p: PdfPage, shading: ShadingId) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.page_set_shading(p.page_idx, shading.idx),
+        "aplicar degradado",
+    )?
+}
+
+/// Creates a white-filled Form XObject covering `rect`.
+pub fn PdfPage.create_white_rect_form(mut p: PdfPage, rect: Rect) -> XObjectId fails { PdfError } {
+    let r = unwrap_core(
+        try p.state.doc.create_xobject_as_white_rect(
+            rect.left, rect.bottom, rect.right, rect.top
+        ),
+        "form XObject blanco",
+    )?
+    XObjectId { obj_id: r.id, gen: r.gen }
+}
+
+/// Executes (paints) a Form XObject.
+pub fn PdfPage.execute_xobject(mut p: PdfPage, xobj: XObjectId) fails { PdfError } {
+    let r = ObjRef { id: xobj.obj_id, gen: xobj.gen }
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].execute_xobject_ref(r),
+        "ejecutar XObject",
+    )?
+}
+
+/// Creates a Form XObject containing `image` fitted to `rect`.
+pub fn PdfPage.create_image_form(
+    mut p: PdfPage, image: ImageId, rect: Rect, zoom: bool
+) -> XObjectId fails { PdfError } {
+    if image.idx >= p.state.doc.images.len() {
+        fail .ImageDecodeFailed { source: "ImageId", detail: "imagen inválida" }
+    }
+    let x = unwrap_core(
+        try p.state.doc.page_create_xobject_from_image(p.page_idx, rect, image.idx, zoom),
+        "form XObject de imagen",
+    )?
+    XObjectId { obj_id: x.self_ref.id, gen: x.self_ref.gen }
+}
+
+// --- Page state getters ---
+
+/// Returns the page media box.
+pub fn PdfPage.media_box(p: PdfPage) -> Rect {
+    p.state.doc.pages_tree.pages[p.page_idx].get_media_box()
+}
+
+/// Returns the current graphics mode bitmask.
+pub fn PdfPage.graphics_mode(p: PdfPage) -> u32 {
+    p.state.doc.pages_tree.pages[p.page_idx].get_gmode()
+}
+
+/// Returns the current path position.
+pub fn PdfPage.current_position(p: PdfPage) -> Point {
+    p.state.doc.pages_tree.pages[p.page_idx].get_current_pos()
+}
+
+/// Returns the current text position.
+pub fn PdfPage.current_text_position(p: PdfPage) -> Point {
+    p.state.doc.pages_tree.pages[p.page_idx].get_current_text_pos()
+}
+
+/// Returns the active font size (0 when no font is active).
+pub fn PdfPage.current_font_size(p: PdfPage) -> f32 {
+    p.state.doc.pages_tree.pages[p.page_idx].get_current_font_size()
+}
+
+/// Returns the active line width.
+pub fn PdfPage.get_line_width(p: PdfPage) -> f32 {
+    p.state.doc.pages_tree.pages[p.page_idx].get_line_width()
+}
+
+/// Returns the active line cap style.
+pub fn PdfPage.get_line_cap(p: PdfPage) -> LineCapStyle {
+    unmap_line_cap(p.state.doc.pages_tree.pages[p.page_idx].get_line_cap())
+}
+
+/// Returns the active line join style.
+pub fn PdfPage.get_line_join(p: PdfPage) -> LineJoinStyle {
+    unmap_line_join(p.state.doc.pages_tree.pages[p.page_idx].get_line_join())
+}
+
+/// Returns the active miter limit.
+pub fn PdfPage.get_miter_limit(p: PdfPage) -> f32 {
+    p.state.doc.pages_tree.pages[p.page_idx].get_miter_limit()
+}
+
+/// Returns the active dash pattern.
+pub fn PdfPage.dash_pattern(p: PdfPage) -> DashPattern {
+    let d = p.state.doc.pages_tree.pages[p.page_idx].get_dash()
+    DashPattern { values: d.ptn, count: d.num_ptn, phase: d.phase }
+}
+
+/// Returns the active flatness tolerance.
+pub fn PdfPage.flatness(p: PdfPage) -> f32 {
+    p.state.doc.pages_tree.pages[p.page_idx].get_flat()
+}
+
+/// Returns the active character spacing.
+pub fn PdfPage.char_space(p: PdfPage) -> f32 {
+    p.state.doc.pages_tree.pages[p.page_idx].get_char_space()
+}
+
+/// Returns the active word spacing.
+pub fn PdfPage.word_space(p: PdfPage) -> f32 {
+    p.state.doc.pages_tree.pages[p.page_idx].get_word_space()
+}
+
+/// Returns the active horizontal text scaling.
+pub fn PdfPage.horizontal_scaling(p: PdfPage) -> f32 {
+    p.state.doc.pages_tree.pages[p.page_idx].get_horizontal_scaling()
+}
+
+/// Returns the active text leading.
+pub fn PdfPage.text_leading(p: PdfPage) -> f32 {
+    p.state.doc.pages_tree.pages[p.page_idx].get_text_leading()
+}
+
+/// Returns the active text rendering mode.
+pub fn PdfPage.render_mode(p: PdfPage) -> RenderMode {
+    let m = p.state.doc.pages_tree.pages[p.page_idx].get_text_rendering_mode()
+    match m {
+        .Fill => .Fill, .Stroke => .Stroke, .FillThenStroke => .FillThenStroke,
+        .Invisible => .Invisible, .FillClipping => .FillClipping,
+        .StrokeClipping => .StrokeClipping,
+        .FillStrokeClipping => .FillStrokeClipping, .Clipping => .Clipping,
+    }
+}
+
+/// Returns the active text rise.
+pub fn PdfPage.text_rise(p: PdfPage) -> f32 {
+    p.state.doc.pages_tree.pages[p.page_idx].get_text_rise()
+}
+
+/// Returns the active text matrix.
+pub fn PdfPage.text_matrix(p: PdfPage) -> TransMatrix {
+    p.state.doc.pages_tree.pages[p.page_idx].get_text_matrix()
+}
+
+/// Returns the active transformation matrix.
+pub fn PdfPage.transform_matrix(p: PdfPage) -> TransMatrix {
+    p.state.doc.pages_tree.pages[p.page_idx].get_trans_matrix()
+}
+
+/// Returns the fill color space if set.
+pub fn PdfPage.fill_color_space(p: PdfPage) -> Option<PdfColorSpace> {
+    let cs = p.state.doc.pages_tree.pages[p.page_idx].get_filling_color_space()
+    match cs {
+        .Some(c) => .Some(unmap_color_space(c)),
+        .None => .None,
+    }
+}
+
+/// Returns the stroke color space if set.
+pub fn PdfPage.stroke_color_space(p: PdfPage) -> Option<PdfColorSpace> {
+    let cs = p.state.doc.pages_tree.pages[p.page_idx].get_stroking_color_space()
+    match cs {
+        .Some(c) => .Some(unmap_color_space(c)),
+        .None => .None,
+    }
+}
+
+/// Returns the current graphics state stack depth.
+pub fn PdfPage.gstate_depth(p: PdfPage) -> u32 {
+    p.state.doc.pages_tree.pages[p.page_idx].get_gstate_depth()
+}
+
+// --- Fonts and encoders introspection ---
+
+/// Resolves a `FontSpec` and returns its metrics.
+pub fn PdfPage.font_metrics(
+    mut p: PdfPage, spec: FontSpec
+) -> FontMetrics needs { std.sys.Fs } fails { PdfError } {
+    let fi = FontRegistry.resolve(mut p.state.fonts, mut p.state.doc, spec)?
+    let f = p.state.fonts.entries[fi].font
+    FontMetrics {
+        name: f.get_font_name(),
+        encoding: f.get_encoding_name(),
+        valid: f.validate(),
+        ascent: f.get_ascent(),
+        descent: f.get_descent(),
+        x_height: f.get_x_height(),
+        cap_height: f.get_cap_height(),
+        bbox: f.get_bbox(),
+    }
+}
+
+/// Returns the font advance width in 1000-unit em space for `code`.
+pub fn PdfPage.font_advance(
+    mut p: PdfPage, spec: FontSpec, code: u16
+) -> i32 needs { std.sys.Fs } fails { PdfError } {
+    let fi = FontRegistry.resolve(mut p.state.fonts, mut p.state.doc, spec)?
+    p.state.fonts.entries[fi].font.get_unicode_width(code)
+}
+
+/// Returns introspection data for an encoder name registered in the document.
+pub fn Pdf.encoder_info(mut pdf: Pdf, encoding_name: str) -> EncoderInfo fails { PdfError } {
+    let enc = unwrap_core(
+        try pdf.state.doc.get_encoder(encoding_name),
+        "obtener encoder",
+    )?
+    EncoderInfo {
+        kind: map_encoder_kind(enc.get_type()),
+        horizontal: enc.get_writing_mode() == .Horizontal,
+    }
+}
+
+/// Decodes `code` to Unicode using `encoding_name`.
+pub fn Pdf.encoder_unicode(
+    mut pdf: Pdf, encoding_name: str, code: u16
+) -> u16 fails { PdfError } {
+    let enc = unwrap_core(try pdf.state.doc.get_encoder(encoding_name), "obtener encoder")?
+    enc.get_unicode(code)
+}
+
+/// Classifies byte `index` in `data` for `encoding_name`.
+pub fn Pdf.encoder_byte_type(
+    mut pdf: Pdf, encoding_name: str, data: [u8], index: u64
+) -> ByteClass fails { PdfError } {
+    let enc = unwrap_core(try pdf.state.doc.get_encoder(encoding_name), "obtener encoder")?
+    map_byte_class(enc.get_byte_type(data, index))
+}
+
+/// Checks the JWW line-head forbidden list for `encoding_name`.
+pub fn Pdf.encoder_is_jww_head(
+    mut pdf: Pdf, encoding_name: str, code: u16
+) -> bool fails { PdfError } {
+    let enc = unwrap_core(try pdf.state.doc.get_encoder(encoding_name), "obtener encoder")?
+    enc.check_jww_line_head(code)
+}
+
+// --- Images advanced ---
+
+/// Loads a PNG with deferred pixel decoding (keeps file name in the PDF).
+pub fn PdfPage.load_png_lazy(
+    mut p: PdfPage, path: str
+) -> ImageId needs { std.sys.Fs } fails { PdfError } {
+    let idx = unwrap_core(
+        try p.state.doc.load_png_image_from_file2(path),
+        path,
+    )?
+    ImageId { idx: idx }
+}
+
+/// Loads an 8-bpc raw image file.
+pub fn PdfPage.load_raw_file(
+    mut p: PdfPage,
+    path: str,
+    width: u32,
+    height: u32,
+    color: RawColorSpace
+) -> ImageId needs { std.sys.Fs } fails { PdfError } {
+    let cs: ColorSpace = match color {
+        .Gray => .DeviceGray, .Rgb => .DeviceRgb, .Cmyk => .DeviceCmyk,
+    }
+    let idx = unwrap_core(
+        try p.state.doc.load_raw_image_from_file(path, width, height, cs),
+        path,
+    )?
+    ImageId { idx: idx }
+}
+
+/// Options for CCITT 1-bit image loading.
+@derive(Copy, Eq, Show)
+pub struct CcittOptions {
+    pub black_is_one: bool,
+    pub top_is_first: bool,
+}
+
+/// Default CCITT options: black is 1 and rows are top-first.
+pub fn CcittOptions.default() -> CcittOptions {
+    CcittOptions { black_is_one: true, top_is_first: true }
+}
+
+/// Loads a 1-bit CCITT group 4 image from memory.
+pub fn PdfPage.load_ccitt_image(
+    mut p: PdfPage,
+    data: [u8],
+    width: u32,
+    height: u32,
+    line_width: u32,
+    options: CcittOptions
+) -> ImageId fails { PdfError } {
+    let pol: BitPolarity = if options.black_is_one { .BlackIs1 } else { .WhiteIs1 }
+    let idx = unwrap_core(
+        try p.state.doc.load_raw1bit_image_from_mem(
+            data, width, height, line_width, pol, options.top_is_first
+        ),
+        "cargar CCITT",
+    )?
+    ImageId { idx: idx }
+}
+
+/// Returns metadata for a loaded image.
+pub fn PdfPage.image_info(p: PdfPage, id: ImageId) -> ImageInfo fails { PdfError } {
+    if id.idx >= p.state.doc.images.len() {
+        fail .ImageDecodeFailed { source: "ImageId", detail: "imagen inexistente" }
+    }
+    let im = p.state.doc.images[id.idx]
+    ImageInfo {
+        valid: im.validate(),
+        width: im.get_width(),
+        height: im.get_height(),
+        bits_per_component: im.get_bits_per_component(),
+        color_space: im.get_color_space(),
+    }
+}
+
+/// Validates an image handle.
+pub fn PdfPage.image_is_valid(p: PdfPage, id: ImageId) -> bool {
+    if id.idx >= p.state.doc.images.len() { return false }
+    p.state.doc.images[id.idx].validate()
+}
+
+/// Marks an image as an image mask (`/ImageMask`).
+pub fn PdfPage.image_set_mask_flag(
+    mut p: PdfPage, id: ImageId, mask: bool
+) fails { PdfError } {
+    if id.idx >= p.state.doc.images.len() { fail .InvalidArgument { detail: "imagen inválida" } }
+    unwrap_core(try p.state.doc.images[id.idx].set_mask(mask), "máscara de imagen")?
+}
+
+/// Sets a color-key mask on an RGB image.
+pub fn PdfPage.image_set_color_mask(
+    mut p: PdfPage, id: ImageId,
+    rmin: u32, rmax: u32, gmin: u32, gmax: u32, bmin: u32, bmax: u32
+) fails { PdfError } {
+    if id.idx >= p.state.doc.images.len() { fail .InvalidArgument { detail: "imagen inválida" } }
+    unwrap_core(
+        try p.state.doc.images[id.idx].set_color_mask(rmin, rmax, gmin, gmax, bmin, bmax),
+        "máscara de color",
+    )?
+}
+
+/// Attaches a grayscale soft mask image to `id`.
+pub fn PdfPage.image_add_smask(
+    mut p: PdfPage, id: ImageId, smask: ImageId
+) fails { PdfError } {
+    if smask.idx >= p.state.doc.images.len() { fail .InvalidArgument { detail: "smask inválido" } }
+    let sm = p.state.doc.images[smask.idx].clone()
+    unwrap_core(
+        try p.state.doc.images[id.idx].add_smask(sm),
+        "soft mask",
+    )?
+}
+
+/// Attaches a 1-bit mask image to `id`.
+pub fn PdfPage.image_set_mask_image(
+    mut p: PdfPage, id: ImageId, mask: ImageId
+) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.image_set_mask_image(id.idx, mask.idx),
+        "máscara de imagen",
+    )?
+}
+
+/// Sets the rendering intent on an image.
+pub fn PdfPage.image_set_rendering_intent(
+    mut p: PdfPage, id: ImageId, intent: RenderingIntent
+) fails { PdfError } {
+    if id.idx >= p.state.doc.images.len() { fail .InvalidArgument { detail: "imagen inválida" } }
+    unwrap_core(
+        try p.state.doc.images[id.idx].set_rendering_intent(map_rendering_intent(intent)),
+        "intención de imagen",
+    )?
+}
+
+/// Builds a custom color space array from name entries (e.g. `["CalGray"]`).
+pub fn PdfPage.image_set_colorspace_names(
+    mut p: PdfPage, id: ImageId, names: [str]
+) fails { PdfError } {
+    if id.idx >= p.state.doc.images.len() { fail .InvalidArgument { detail: "imagen inválida" } }
+    let arr = PdfArray.new()
+    for i in 0..names.len() {
+        unwrap_core(try arr.add_name(names[i]), "nombre de colorspace")?
+    }
+    unwrap_core(try p.state.doc.images[id.idx].set_color_space(move arr), "colorspace de imagen")?
+}
+
+/// Sets an ICCBased color space on an image.
+pub fn PdfPage.image_set_colorspace_icc(
+    mut p: PdfPage, id: ImageId, icc: IccProfileId
+) fails { PdfError } {
+    if id.idx >= p.state.doc.images.len() { fail .InvalidArgument { detail: "imagen inválida" } }
+    if icc.idx >= p.state.doc.icc_profiles.len() {
+        fail .InvalidArgument { detail: "perfil ICC inválido" }
+    }
+    let arr = unwrap_core(
+        try p.state.doc.add_colorspace_from_profile(icc.idx),
+        "colorspace ICC",
+    )?
+    unwrap_core(try p.state.doc.images[id.idx].set_color_space(move arr), "colorspace ICC")?
+}
+
+// --- Granular encryption ---
+
+/// Enables encryption using the already-configured dictionary.
+pub fn Pdf.enable_encryption(mut pdf: Pdf) fails { PdfError } {
+    unwrap_core(try pdf.state.doc.set_encrypt_on(), "activar cifrado")?
+}
+
+/// Disables encryption on the document.
+pub fn Pdf.disable_encryption(mut pdf: Pdf) fails { PdfError } {
+    unwrap_core(try pdf.state.doc.set_encrypt_off(), "desactivar cifrado")?
+}
+
+/// Sets owner/user passwords (enables encryption).
+pub fn Pdf.set_passwords(mut pdf: Pdf, owner: str, user: str) fails { PdfError } {
+    unwrap_core(try pdf.state.doc.set_password(owner, user), "contraseñas")?
+}
+
+/// Sets permission flags.
+pub fn Pdf.set_permissions(mut pdf: Pdf, permissions: Permissions) fails { PdfError } {
+    unwrap_core(
+        try pdf.state.doc.set_permission(permissions_mask(permissions)),
+        "permisos",
+    )?
+}
+
+/// Sets encryption revision (`Rc4_40`/`Rc4_128`).
+pub fn Pdf.set_encryption_mode(mut pdf: Pdf, mode: EncryptionMode) fails { PdfError } {
+    let (m, key) = match mode {
+        .Rc4_40 => (EncryptMode.R2, 5u32),
+        .Rc4_128 => (EncryptMode.R3, 16u32),
+    }
+    unwrap_core(try pdf.state.doc.set_encryption_mode(m, key), "modo de cifrado")?
+}
+
+// --- PDF/A, ICC and output intents ---
+
+/// Clears all PDF/A XMP extensions.
+pub fn Pdf.clear_pdfa_xmp_extensions(mut pdf: Pdf) {
+    pdf.state.doc.clear_pdfa_xmp_extensions()
+}
+
+/// Loads an ICC profile from memory and returns its handle.
+pub fn Pdf.load_icc_mem(
+    mut pdf: Pdf, data: [u8], components: i32
+) -> IccProfileId fails { PdfError } {
+    let idx = unwrap_core(try pdf.state.doc.icc_load_from_mem(data, components), "ICC en memoria")?
+    IccProfileId { idx: idx }
+}
+
+/// Loads an ICC profile from disk and returns its handle.
+pub fn Pdf.load_icc_file(
+    mut pdf: Pdf, path: str, components: i32
+) -> IccProfileId needs { std.sys.Fs } fails { PdfError } {
+    let idx = unwrap_core(
+        try pdf.state.doc.load_icc_profile_from_file(path, components),
+        path,
+    )?
+    IccProfileId { idx: idx }
+}
+
+/// Registers a PDF/A OutputIntent for `icc`.
+pub fn Pdf.add_output_intent(
+    mut pdf: Pdf, icc: IccProfileId, icc_name: str
+) fails { PdfError } {
+    if icc.idx >= pdf.state.doc.icc_profiles.len() {
+        fail .InvalidArgument { detail: "perfil ICC inválido" }
+    }
+    unwrap_core(
+        try pdf.state.doc.append_output_intents(icc_name, icc.idx),
+        "OutputIntent",
+    )?
+}
+
+/// Creates a custom PDF/X OutputIntent and optionally registers it.
+pub fn Pdf.add_custom_output_intent(
+    mut pdf: Pdf,
+    identifier: str,
+    condition: str,
+    registry: str,
+    info_str: Option<str>,
+    profile: Option<IccProfileId>,
+    register: bool
+) -> OutputIntentId fails { PdfError } {
+    let prof_idx: Option<u64> = match profile {
+        .Some(p) => {
+            if p.idx >= pdf.state.doc.icc_profiles.len() {
+                fail .InvalidArgument { detail: "perfil ICC inválido" }
+            }
+            .Some(p.idx)
+        }
+        .None => .None,
+    }
+    let idx = unwrap_core(
+        try pdf.state.doc.output_intent_new(
+            identifier, condition, registry, info_str, prof_idx
+        ),
+        "OutputIntent personalizado",
+    )?
+    if register {
+        unwrap_core(try pdf.state.doc.add_intent(idx), "registrar OutputIntent")?
+    }
+    OutputIntentId { idx: idx }
+}
+
+/// Registers a previously created OutputIntent.
+pub fn Pdf.register_output_intent(
+    mut pdf: Pdf, intent: OutputIntentId
+) fails { PdfError } {
+    unwrap_core(try pdf.state.doc.add_intent(intent.idx), "registrar OutputIntent")?
+}
+
+/// Generates the trailer `/ID` if absent.
+pub fn Pdf.pdfa_generate_id(mut pdf: Pdf) fails { PdfError } {
+    unwrap_core(try pdf.state.doc.pdfa_generate_id(), "generar ID PDF/A")?
+}
+
+/// Attaches PDF/A XMP `/Metadata`.
+pub fn Pdf.pdfa_add_xmp_metadata(mut pdf: Pdf) fails { PdfError } {
+    unwrap_core(try pdf.state.doc.pdfa_add_xmp_metadata(), "XMP PDF/A")?
+}
+
+// --- Page labels ---
+
+/// Adds a styled page-number label range starting at 0-based page order.
+pub fn Pdf.set_page_label_range(
+    mut pdf: Pdf,
+    page_num: u32,
+    style: NumberingStyle,
+    first_page: u32,
+    prefix: Option<str>
+) fails { PdfError } {
+    unwrap_core(
+        try pdf.state.doc.add_page_label_styled(
+            page_num, map_numbering_style(style), first_page, prefix
+        ),
+        "etiqueta de página",
+    )?
+}
+
+// --- Destinations and open action ---
+
+/// Creates a destination targeting `page`.
+pub fn Pdf.add_destination(mut pdf: Pdf, page: PageId) -> DestinationId fails { PdfError } {
+    if page.idx >= pdf.state.doc.pages_tree.pages.len()
+        || !pdf.state.doc.pages_tree.pages[page.idx].validate()
+    {
+        fail .InvalidArgument { detail: "página inválida" }
+    }
+    let idx = unwrap_core(
+        try pdf.state.doc.page_create_destination(page.idx),
+        "crear destino",
+    )?
+    DestinationId { idx: idx }
+}
+
+priv fn check_destination(doc: Document, id: DestinationId) fails { PdfError } {
+    if id.idx >= doc.destinations.len() || !doc.destinations[id.idx].validate() {
+        fail .InvalidArgument { detail: "destino inválido" }
+    }
+}
+
+/// Validates a destination handle.
+pub fn Pdf.destination_is_valid(pdf: Pdf, id: DestinationId) -> bool {
+    id.idx < pdf.state.doc.destinations.len() && pdf.state.doc.destinations[id.idx].validate()
+}
+
+/// Sets destination to `/XYZ left top zoom`.
+pub fn Pdf.destination_set_xyz(
+    mut pdf: Pdf, id: DestinationId, left: f32, top: f32, zoom: f32
+) fails { PdfError } {
+    check_destination(pdf.state.doc, id)?
+    unwrap_core(try pdf.state.doc.destinations[id.idx].set_xyz(left, top, zoom), "destino XYZ")?
+}
+
+/// Sets destination to `/Fit`.
+pub fn Pdf.destination_set_fit(mut pdf: Pdf, id: DestinationId) fails { PdfError } {
+    check_destination(pdf.state.doc, id)?
+    unwrap_core(try pdf.state.doc.destinations[id.idx].set_fit(), "destino Fit")?
+}
+
+/// Sets destination to `/FitH top`.
+pub fn Pdf.destination_set_fit_h(
+    mut pdf: Pdf, id: DestinationId, top: f32
+) fails { PdfError } {
+    check_destination(pdf.state.doc, id)?
+    unwrap_core(try pdf.state.doc.destinations[id.idx].set_fit_h(top), "destino FitH")?
+}
+
+/// Sets destination to `/FitV left`.
+pub fn Pdf.destination_set_fit_v(
+    mut pdf: Pdf, id: DestinationId, left: f32
+) fails { PdfError } {
+    check_destination(pdf.state.doc, id)?
+    unwrap_core(try pdf.state.doc.destinations[id.idx].set_fit_v(left), "destino FitV")?
+}
+
+/// Sets destination to `/FitR rect`.
+pub fn Pdf.destination_set_fit_rect(
+    mut pdf: Pdf, id: DestinationId, rect: Rect
+) fails { PdfError } {
+    check_destination(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.destinations[id.idx].set_fit_r(
+            rect.left, rect.bottom, rect.right, rect.top
+        ),
+        "destino FitR",
+    )?
+}
+
+/// Sets destination to `/FitB`.
+pub fn Pdf.destination_set_fit_b(mut pdf: Pdf, id: DestinationId) fails { PdfError } {
+    check_destination(pdf.state.doc, id)?
+    unwrap_core(try pdf.state.doc.destinations[id.idx].set_fit_b(), "destino FitB")?
+}
+
+/// Sets destination to `/FitBH top`.
+pub fn Pdf.destination_set_fit_bh(
+    mut pdf: Pdf, id: DestinationId, top: f32
+) fails { PdfError } {
+    check_destination(pdf.state.doc, id)?
+    unwrap_core(try pdf.state.doc.destinations[id.idx].set_fit_bh(top), "destino FitBH")?
+}
+
+/// Sets destination to `/FitBV left`.
+pub fn Pdf.destination_set_fit_bv(
+    mut pdf: Pdf, id: DestinationId, left: f32
+) fails { PdfError } {
+    check_destination(pdf.state.doc, id)?
+    unwrap_core(try pdf.state.doc.destinations[id.idx].set_fit_bv(left), "destino FitBV")?
+}
+
+/// Sets the catalog `/OpenAction` to an optional destination.
+pub fn Pdf.set_open_action(
+    mut pdf: Pdf, destination: Option<DestinationId>
+) fails { PdfError } {
+    let dst_idx: Option<u64> = match destination {
+        .Some(d) => {
+            check_destination(pdf.state.doc, d)?
+            .Some(d.idx)
+        }
+        .None => .None,
+    }
+    unwrap_core(try pdf.state.doc.set_open_action_dest(dst_idx), "OpenAction")?
+}
+
+// --- Outlines metadata ---
+
+/// Info snapshot for a bookmark/outline index.
+@derive(Show)
+pub struct BookmarkInfo {
+    pub valid: bool,
+    pub opened: bool,
+    pub first: Option<u64>,
+    pub last: Option<u64>,
+    pub prev: Option<u64>,
+    pub next: Option<u64>,
+    pub parent: Option<u64>,
+}
+
+/// Returns bookmark metadata by outline index.
+pub fn Pdf.bookmark_info(pdf: Pdf, outline_idx: u64) -> BookmarkInfo fails { PdfError } {
+    if outline_idx >= pdf.state.doc.outlines.items.len() {
+        fail .InvalidArgument { detail: "marcador inválido" }
+    }
+    let o = pdf.state.doc.outlines.items[outline_idx]
+    BookmarkInfo {
+        valid: o.validate(),
+        opened: o.get_opened(),
+        first: o.get_first(),
+        last: o.get_last(),
+        prev: o.get_prev(),
+        next: o.get_next(),
+        parent: o.get_parent(),
+    }
+}
+
+/// Sets whether an outline item is opened.
+pub fn Pdf.bookmark_set_opened(
+    mut pdf: Pdf, outline_idx: u64, opened: bool
+) fails { PdfError } {
+    unwrap_core(
+        try pdf.state.doc.outline_set_opened(outline_idx, opened),
+        "estado de marcador",
+    )?
+}
+
+/// Sets or clears the destination of an outline item.
+pub fn Pdf.bookmark_set_destination(
+    mut pdf: Pdf, outline_idx: u64, destination: Option<DestinationId>
+) fails { PdfError } {
+    let dst_idx: Option<u64> = match destination {
+        .Some(d) => {
+            check_destination(pdf.state.doc, d)?
+            .Some(d.idx)
+        }
+        .None => .None,
+    }
+    unwrap_core(
+        try pdf.state.doc.outline_set_destination(outline_idx, dst_idx),
+        "destino de marcador",
+    )?
+}
+
+// --- Attachments metadata ---
+
+priv fn check_attachment(doc: Document, id: AttachmentId) fails { PdfError } {
+    if id.idx >= doc.embedded_files.len() || !doc.embedded_files[id.idx].validate() {
+        fail .InvalidArgument { detail: "adjunto inválido" }
+    }
+}
+
+/// Attaches a file and returns its handle.
+pub fn Pdf.attachment_file(
+    mut pdf: Pdf, path: str
+) -> AttachmentId needs { std.sys.Fs } fails { PdfError } {
+    let idx = unwrap_core(try pdf.state.doc.attach_file(path), path)?
+    AttachmentId { idx: idx }
+}
+
+/// Attaches a file under an explicit internal name and returns its handle.
+pub fn Pdf.attachment_file_as(
+    mut pdf: Pdf, path: str, name: str
+) -> AttachmentId needs { std.sys.Fs } fails { PdfError } {
+    let data = std.sys.Fs.read(path) catch {
+        e => fail .Io { path: path.clone(), context: "leer adjunto", detail: "$e" }
+    }
+    pdf.attachment_bytes(name, data.view_of())?
+}
+
+/// Attaches an in-memory payload and returns its handle.
+pub fn Pdf.attachment_bytes(
+    mut pdf: Pdf, name: str, data: [u8]
+) -> AttachmentId fails { PdfError } {
+    let idx = unwrap_core(
+        try pdf.state.doc.attach_file_from_mem(name, data),
+        name,
+    )?
+    AttachmentId { idx: idx }
+}
+
+/// Validates an attachment handle.
+pub fn Pdf.attachment_is_valid(pdf: Pdf, id: AttachmentId) -> bool {
+    id.idx < pdf.state.doc.embedded_files.len()
+        && pdf.state.doc.embedded_files[id.idx].validate()
+}
+
+/// Sets the visible/file name of an attachment.
+pub fn Pdf.attachment_set_name(
+    mut pdf: Pdf, id: AttachmentId, new_name: str
+) fails { PdfError } {
+    check_attachment(pdf.state.doc, id)?
+    unwrap_core(try pdf.state.doc.embedded_files[id.idx].set_name(new_name), "nombre de adjunto")?
+}
+
+/// Sets the description of an attachment.
+pub fn Pdf.attachment_set_description(
+    mut pdf: Pdf, id: AttachmentId, description: str
+) fails { PdfError } {
+    check_attachment(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.embedded_files[id.idx].set_description(description),
+        "descripción de adjunto",
+    )?
+}
+
+/// Sets the MIME subtype of an attachment.
+pub fn Pdf.attachment_set_subtype(
+    mut pdf: Pdf, id: AttachmentId, subtype: str
+) fails { PdfError } {
+    check_attachment(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.embedded_files[id.idx].set_subtype(subtype),
+        "subtipo de adjunto",
+    )?
+}
+
+/// Sets the AFRelationship of an attachment.
+pub fn Pdf.attachment_set_relationship(
+    mut pdf: Pdf, id: AttachmentId, rel: AttachmentRelationship
+) fails { PdfError } {
+    check_attachment(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.embedded_files[id.idx].set_af_relationship(map_attachment_rel(rel)),
+        "relación de adjunto",
+    )?
+}
+
+/// Sets the byte size metadata of an attachment.
+pub fn Pdf.attachment_set_size(
+    mut pdf: Pdf, id: AttachmentId, size: u64
+) fails { PdfError } {
+    check_attachment(pdf.state.doc, id)?
+    unwrap_core(try pdf.state.doc.embedded_files[id.idx].set_size(size), "tamaño de adjunto")?
+}
+
+/// Sets creation date of an attachment.
+pub fn Pdf.attachment_set_creation_date(
+    mut pdf: Pdf, id: AttachmentId, value: PdfDate
+) fails { PdfError } {
+    check_attachment(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.embedded_files[id.idx].set_creation_date(pdf_date_to_core(value)),
+        "fecha de adjunto",
+    )?
+}
+
+/// Sets last modification date of an attachment.
+pub fn Pdf.attachment_set_mod_date(
+    mut pdf: Pdf, id: AttachmentId, value: PdfDate
+) fails { PdfError } {
+    check_attachment(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.embedded_files[id.idx].set_last_modification_date(pdf_date_to_core(value)),
+        "fecha de modificación de adjunto",
+    )?
+}
+
+// --- Shading ---
+
+/// Creates a Type-4 free-form triangle mesh shading (DeviceRGB).
+pub fn Pdf.add_shading(
+    mut pdf: Pdf,
+    x_min: f32, x_max: f32, y_min: f32, y_max: f32
+) -> ShadingId fails { PdfError } {
+    let idx = unwrap_core(
+        try pdf.state.doc.shading_new(
+            .FreeFormTriangleMesh, .DeviceRgb, x_min, x_max, y_min, y_max
+        ),
+        "crear degradado",
+    )?
+    ShadingId { idx: idx }
+}
+
+/// Appends an RGB vertex to a shading.
+pub fn Pdf.shading_add_vertex_rgb(
+    mut pdf: Pdf,
+    id: ShadingId,
+    edge: ShadingEdge,
+    x: f32, y: f32,
+    r: u8, g: u8, b: u8
+) fails { PdfError } {
+    if id.idx >= pdf.state.doc.shadings.len() {
+        fail .InvalidArgument { detail: "degradado inválido" }
+    }
+    unwrap_core(
+        try pdf.state.doc.shadings[id.idx].add_vertex_rgb(
+            map_shading_edge(edge), x, y, r, g, b
+        ),
+        "vértice de degradado",
+    )?
+}
+
+/// Validates a shading handle.
+pub fn Pdf.shading_is_valid(pdf: Pdf, id: ShadingId) -> bool {
+    id.idx < pdf.state.doc.shadings.len() && pdf.state.doc.shadings[id.idx].validate()
+}
+
+// --- Remaining document and page lifecycle actions ---
+
+/// Frees the active document contents like `free_doc` (keeps handle struct).
+pub fn Pdf.free_document(mut pdf: Pdf) fails { PdfError } {
+    unwrap_core(try pdf.state.doc.free_doc(), "liberar documento")?
+}
+
+/// Frees all document state including compression/error flags.
+pub fn Pdf.free_document_all(mut pdf: Pdf) fails { PdfError } {
+    unwrap_core(try pdf.state.doc.free_doc_all(), "liberar documento (todo)")?
+}
+
+/// Returns the last low-level error code (0 when none).
+pub fn Pdf.error_code(pdf: Pdf) -> u32 {
+    pdf.state.doc.get_error()
+}
+
+/// Returns the last low-level error detail number.
+pub fn Pdf.error_detail(pdf: Pdf) -> u32 {
+    pdf.state.doc.get_error_detail()
+}
+
+/// Inserts a blank page before `target` and sizes it.
+pub fn Pdf.insert_page_before(
+    mut pdf: Pdf,
+    target: PageId,
+    size: PaperSize,
+    orientation: PageOrientation
+) -> PageId fails { PdfError } {
+    if target.idx >= pdf.state.doc.pages_tree.pages.len() {
+        fail .InvalidArgument { detail: "página destino inválida" }
+    }
+    let idx = unwrap_core(try pdf.state.doc.insert_page(target.idx), "insertar página")?
+    let (w, h) = size.dimensions(orientation)
+    unwrap_core(try pdf.state.doc.pages_tree.pages[idx].set_width(w), "ancho de página")?
+    unwrap_core(try pdf.state.doc.pages_tree.pages[idx].set_height(h), "alto de página")?
+    PageId { idx: idx }
+}
+
+/// Removes a page.
+pub fn Pdf.remove_page(mut pdf: Pdf, page: PageId) fails { PdfError } {
+    if page.idx >= pdf.state.doc.pages_tree.pages.len() {
+        fail .InvalidArgument { detail: "página inválida" }
+    }
+    unwrap_core(try pdf.state.doc.remove_page(page.idx), "eliminar página")?
+}
+
+/// Sets the current page cursor used by new pages.
+pub fn Pdf.set_current_page(mut pdf: Pdf, page: PageId) fails { PdfError } {
+    if page.idx >= pdf.state.doc.pages_tree.pages.len() {
+        fail .InvalidArgument { detail: "página inválida" }
+    }
+    unwrap_core(try pdf.state.doc.set_current_page_idx(page.idx), "página actual")?
+}
+
+/// Returns the current page handle if any.
+pub fn Pdf.current_page(pdf: Pdf) -> Option<PageId> {
+    match pdf.state.doc.get_current_page_idx() {
+        .Some(idx) => .Some(PageId { idx: idx }),
+        .None => .None,
+    }
+}
+
+/// Draws a shading on an arbitrary page.
+pub fn Pdf.draw_shading(
+    mut pdf: Pdf, page: PageId, shading: ShadingId
+) fails { PdfError } {
+    if page.idx >= pdf.state.doc.pages_tree.pages.len() {
+        fail .InvalidArgument { detail: "página inválida" }
+    }
+    unwrap_core(
+        try pdf.state.doc.page_set_shading(page.idx, shading.idx),
+        "degradado en página",
+    )?
+}
+
+/// Creates a raw-bytes outline/bookmark item.
+pub fn Pdf.add_bookmark_bytes(
+    mut pdf: Pdf,
+    parent: Option<u64>,
+    title_bytes: [u8],
+    destination: Option<DestinationId>,
+    opened: bool
+) -> u64 fails { PdfError } {
+    let oi = unwrap_core(
+        try pdf.state.doc.create_outline_bytes(parent, title_bytes, .None),
+        "marcador (bytes)",
+    )?
+    let dst_idx: Option<u64> = match destination {
+        .Some(d) => {
+            check_destination(pdf.state.doc, d)?
+            .Some(d.idx)
+        }
+        .None => .None,
+    }
+    unwrap_core(
+        try pdf.state.doc.outline_set_destination(oi, dst_idx),
+        "destino de marcador",
+    )?
+    unwrap_core(
+        try pdf.state.doc.outline_set_opened(oi, opened),
+        "estado de marcador",
+    )?
+    oi
+}
+
+/// Returns the active `/Info` encoder name, if set.
+pub fn Pdf.current_encoder(pdf: Pdf) -> Option<str> {
+    match pdf.state.doc.get_current_encoder() {
+        .Some(enc) => .Some(enc.name.clone()),
+        .None => .None,
+    }
+}
+
+/// Sets the active `/Info` encoder.
+pub fn Pdf.set_current_encoder(mut pdf: Pdf, name: str) fails { PdfError } {
+    unwrap_core(try pdf.state.doc.set_current_encoder(name), "encoder actual")?
+}
+
+/// Registers UTF-8 encoder support (idempotent).
+pub fn Pdf.enable_utf8(mut pdf: Pdf) fails { PdfError } {
+    ensure_utf_registered(mut pdf.state.doc, mut pdf.state.fonts)?
+}
+
+/// Registers CJK fonts and encodings for a language (idempotent).
+pub fn Pdf.enable_cjk(mut pdf: Pdf, lang: CjkLanguage) fails { PdfError } {
+    ensure_language_registered(mut pdf.state.doc, mut pdf.state.fonts, lang)?
+}
+
+/// Resolves a font and returns metrics at document level.
+pub fn Pdf.font_metrics(
+    mut pdf: Pdf, spec: FontSpec
+) -> FontMetrics needs { std.sys.Fs } fails { PdfError } {
+    let fi = FontRegistry.resolve(mut pdf.state.fonts, mut pdf.state.doc, spec)?
+    let f = pdf.state.fonts.entries[fi].font
+    FontMetrics {
+        name: f.get_font_name(),
+        encoding: f.get_encoding_name(),
+        valid: f.validate(),
+        ascent: f.get_ascent(),
+        descent: f.get_descent(),
+        x_height: f.get_x_height(),
+        cap_height: f.get_cap_height(),
+        bbox: f.get_bbox(),
+    }
+}
+
+/// Resolves a font and returns its PostScript/base name.
+pub fn Pdf.register_font(
+    mut pdf: Pdf, spec: FontSpec
+) -> str needs { std.sys.Fs } fails { PdfError } {
+    let fi = FontRegistry.resolve(mut pdf.state.fonts, mut pdf.state.doc, spec)?
+    pdf.state.fonts.entries[fi].font.get_font_name()
+}
+
+/// Verifies that a TTF file can be parsed (without registering it).
+pub fn Pdf.check_ttf_file(
+    pdf: Pdf, path: str, embedding: bool
+) -> bool needs { std.sys.Fs } fails { PdfError } {
+    let def = unwrap_core(
+        try pdf.state.doc.get_ttfont_def_from_file(path, embedding),
+        path,
+    )?
+    def.validate()
+}
+
+// --- Additional page conveniences ---
+
+/// Creates a destination targeting the current page.
+pub fn PdfPage.add_destination(mut p: PdfPage) -> DestinationId fails { PdfError } {
+    let idx = unwrap_core(
+        try p.state.doc.page_create_destination(p.page_idx),
+        "crear destino",
+    )?
+    DestinationId { idx: idx }
+}
+
+/// Creates a shading from the current page session.
+pub fn PdfPage.add_shading(
+    mut p: PdfPage, x_min: f32, x_max: f32, y_min: f32, y_max: f32
+) -> ShadingId fails { PdfError } {
+    let idx = unwrap_core(
+        try p.state.doc.shading_new(
+            .FreeFormTriangleMesh, .DeviceRgb, x_min, x_max, y_min, y_max
+        ),
+        "crear degradado",
+    )?
+    ShadingId { idx: idx }
+}
+
+/// Adds an RGB vertex to a shading created during the page session.
+pub fn PdfPage.shading_add_vertex_rgb(
+    mut p: PdfPage,
+    shading: ShadingId,
+    edge: ShadingEdge,
+    x: f32, y: f32,
+    r: u8, g: u8, b: u8
+) fails { PdfError } {
+    if shading.idx >= p.state.doc.shadings.len() {
+        fail .InvalidArgument { detail: "degradado inválido" }
+    }
+    unwrap_core(
+        try p.state.doc.shadings[shading.idx].add_vertex_rgb(
+            map_shading_edge(edge), x, y, r, g, b
+        ),
+        "vértice de degradado",
+    )?
+}
+
+/// Applies alpha and blend mode in one ExtGState.
+pub fn PdfPage.set_ext_gstate(
+    mut p: PdfPage, fill_alpha: f32, stroke_alpha: f32, mode: PdfBlendMode
+) fails { PdfError } {
+    let eg = make_ext_gstate(mut p.state.doc, fill_alpha, stroke_alpha, mode)?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_ext_gstate(mut eg),
+        "ExtGState",
+    )?
+}
+
+/// Loads a PNG from memory directly.
+pub fn PdfPage.load_png(
+    mut p: PdfPage, data: [u8]
+) -> ImageId fails { PdfError } {
+    let idx = unwrap_core(
+        try p.state.doc.load_png_image_from_mem(data),
+        "decodificar PNG",
+    )?
+    ImageId { idx: idx }
+}
+
+/// Loads a JPEG from memory directly.
+pub fn PdfPage.load_jpeg(
+    mut p: PdfPage, data: [u8]
+) -> ImageId fails { PdfError } {
+    let idx = unwrap_core(
+        try p.state.doc.load_jpeg_image_from_mem(data),
+        "decodificar JPEG",
+    )?
+    ImageId { idx: idx }
+}
+
+/// Loads a raw image from memory.
+pub fn PdfPage.load_raw_memory(
+    mut p: PdfPage,
+    data: [u8],
+    width: u32,
+    height: u32,
+    color: RawColorSpace,
+    bits_per_component: u32
+) -> ImageId fails { PdfError } {
+    let cs: ColorSpace = match color {
+        .Gray => .DeviceGray, .Rgb => .DeviceRgb, .Cmyk => .DeviceCmyk,
+    }
+    let idx = unwrap_core(
+        try p.state.doc.load_raw_image_from_mem(
+            data, width, height, cs, bits_per_component
+        ),
+        "cargar imagen raw",
+    )?
+    ImageId { idx: idx }
+}
+
+/// Draws an image with exact rectangle (stretch).
+pub fn PdfPage.draw_image_exact(
+    mut p: PdfPage, id: ImageId, x: f32, y: f32, w: f32, h: f32
+) fails { PdfError } {
+    image_fit_draw(mut p, id, x, y, w, h, .Stretch)?
+}
+
+/// Shows raw encoded bytes with the active font (`Tj`).
+pub fn PdfPage.show_text_bytes(mut p: PdfPage, bytes: [u8]) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].show_text_bytes(bytes),
+        "mostrar bytes de texto",
+    )?
+}
+
+/// Shows raw encoded bytes on the next line (`'`).
+pub fn PdfPage.show_text_next_line_bytes(mut p: PdfPage, bytes: [u8]) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].show_text_next_line_bytes(bytes),
+        "mostrar bytes en siguiente línea",
+    )?
+}
+
+/// Sets character spacing (`Tc`).
+pub fn PdfPage.set_char_space(mut p: PdfPage, value: f32) fails { PdfError } {
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].set_char_space(value), "espaciado de caracteres")?
+}
+
+/// Sets word spacing (`Tw`).
+pub fn PdfPage.set_word_space(mut p: PdfPage, value: f32) fails { PdfError } {
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].set_word_space(value), "espaciado de palabras")?
+}
+
+/// Sets text leading (`TL`).
+pub fn PdfPage.set_text_leading(mut p: PdfPage, value: f32) fails { PdfError } {
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].set_text_leading(value), "interlineado")?
+}
+
+/// Alias of `set_render_mode`.
+pub fn PdfPage.set_text_rendering_mode(mut p: PdfPage, mode: RenderMode) fails { PdfError } {
+    p.set_render_mode(mode)?
+}
+
+/// Returns text rise (alias of `text_rise`).
+pub fn PdfPage.text_raise(p: PdfPage) -> f32 {
+    p.text_rise()
+}
+
+/// Returns rendered width of `text` with the active page font/size.
+pub fn PdfPage.active_text_width(p: PdfPage, text: str) -> f32 fails { PdfError } {
+    let bytes = encode_current_text(p, text)?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].text_width_bytes(bytes),
+        "ancho de texto activo",
+    )?
+}
+
+/// Measures `text` with the active page font/size and spacing.
+pub fn PdfPage.active_measure_text(
+    p: PdfPage, text: str, width: f32, wordwrap: bool
+) -> (u64, f32) fails { PdfError } {
+    let bytes = encode_current_text(p, text)?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].measure_text_bytes(bytes, width, wordwrap),
+        "medir texto activo",
+    )?
+}

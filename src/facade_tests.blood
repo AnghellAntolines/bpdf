@@ -1,0 +1,1094 @@
+namespace bpdf
+
+// Integration tests for the friendly facade, scenario by scenario.
+// External PDF tools are used when present (gs, pdfinfo, pdftotext).
+
+priv fn facade_test_has_bytes(hay: [u8], needle: str) -> bool {
+    let nb = std.bytes.of_str(needle)
+    if nb.len() == 0 {
+        return true
+    }
+    std.bytes.find(hay, 0, hay.len(), nb.view_of()) < hay.len()
+}
+
+priv fn facade_test_pdfinfo(path: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command("/usr/bin/pdfinfo")
+    std.sys.arg(mut cmd, path)
+    let out = std.sys.Process.run(cmd)?
+    out.stdout
+}
+
+priv fn facade_test_pdftotext(path: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command("/usr/bin/pdftotext")
+    std.sys.arg(mut cmd, path)
+    std.sys.arg(mut cmd, "-")
+    let out = std.sys.Process.run(cmd)?
+    out.stdout
+}
+
+priv fn facade_test_gs_ok(path: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if !(std.sys.Fs.exists("/usr/bin/gs") ?? false) {
+        return true
+    }
+    let out: Option<std.sys.Output> = try std.sys.Process.run(std.sys.argv_command([
+        "/usr/bin/gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=nullpage", path.clone()
+    ]))
+    if out is .Some(o) {
+        return o.stderr.is_empty()
+    }
+    false
+}
+
+test "facade F1 lifecycle page sizes metadata bytes and errors" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-facade-f1-")?
+        defer dir.close_quiet()
+
+        // Empty document and metadata/dates.
+        let empty = Pdf.new()
+        assert empty.page_count() == 0
+        let bytes = empty.to_bytes()?
+        assert facade_test_has_bytes(bytes.view_of(), "%PDF-")
+        empty.close()
+
+        // Custom size, landscape, margins and metadata.
+        let meta = Metadata {
+            title: "Informe F1",
+            author: "Equipo bpdf",
+            subject: "Ciclo de vida",
+            keywords: "pdf, fachada",
+            creator: "bpdf tests",
+            creation_date: .Some(PdfDate.at(2026, 12, 31, 12, 0, 0)),
+            ..Metadata.default()
+        }
+        let pdf = Pdf.new().compression(.All).metadata(meta)?
+        let p1 = pdf.begin_page_oriented(.Custom { width: 400.0, height: 300.0 }, .Landscape)?
+        assert p1.width() == 300.0 && p1.height() == 400.0
+        p1.set_margins_all(20.0)
+        assert p1.margins().left == 20.0
+        assert p1.content_rect().right == 280.0
+        let p1_id = p1.id()
+        p1.next_page()?
+        assert p1.width() == 300.0 && p1.height() == 400.0
+        p1.next_page()?
+        let pdf = p1.finish()
+        assert pdf.page_count() == 3
+        assert pdf.page_id_at(0)? == p1_id
+
+        let path = dir.join("f1.pdf")?
+        pdf.save_to_file(path)?
+
+        // to_bytes and save_to_stream produce valid output too.
+        let pdf2 = Pdf.new().compression(.Text)
+        let p2 = pdf2.begin_page(.Letter)?
+        p2.text(72.0, 720.0, "Stream test", TextStyle.default())?
+        let pdf2 = p2.finish()
+        let raw = pdf2.to_bytes()?
+        assert facade_test_has_bytes(raw.view_of(), "/Type /Page")
+        pdf2.save_to_stream()?
+        assert pdf2.stream_size() > 200
+
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            let info = facade_test_pdfinfo(path)?
+            assert info.contains("Informe F1")
+            assert info.contains("Equipo bpdf")
+            assert info.contains("Pages:")
+            assert info.contains("3")
+        }
+        assert facade_test_gs_ok(path)
+
+        // Readable errors.
+        let bad_page = Pdf.new()
+        let res: Result<PdfPage, PdfError> = try bad_page.begin_page(.Custom {
+            width: 1.0, height: 50.0
+        })
+        assert res.is_err()
+        assert facade_test_has_bytes(std.bytes.of_str(PdfError.message(res.err() ?? .InvalidArgument {
+            detail: "x"
+        })).view_of(), "fuera de rango")
+
+        let bad_img_pdf = Pdf.new()
+        let bp = bad_img_pdf.begin_page(.A4)?
+        let img_res: Result<ImageId, PdfError> = try bp.load_image_file("no/existe.png")
+        assert img_res.is_err()
+        let bad_img_done = bp.finish()
+        bad_img_done.close()
+
+        let bad_rect_pdf = Pdf.new()
+        let bp2 = bad_rect_pdf.begin_page(.A4)?
+        let rect_res: Result<(), PdfError> = try bp2.fill_rect(
+            Rect.new(10.0, 10.0, 5.0, 5.0), Color.black()
+        )
+        assert rect_res.is_err()
+        let bad_rect_done = bp2.finish()
+        bad_rect_done.close()
+    }
+}
+
+test "facade F2 Base14 accents alignment wrapping and measurements" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-facade-f2a-")?
+        defer dir.close_quiet()
+
+        let pdf = Pdf.new().compression(.All)
+        let p = pdf.begin_page(.A4)?
+        let normal = TextStyle.default().size(14.0)
+        p.text(60.0, 720.0, "Hola Café y España", normal)?
+        p.text(60.0, 690.0, "Times Bold", TextStyle.default().font(FontSpec.times_bold()).size(13.0))?
+        p.text(60.0, 665.0, "Courier Mono", TextStyle.default().font(FontSpec.courier()).size(11.0))?
+        let rect = Rect.new(60.0, 600.0, 400.0, 700.0)
+        p.text_centered(rect, "Centrado", TextStyle.default().size(12.0).align(.Center))?
+        p.text_right(rect, "Derecha", TextStyle.default().size(12.0))?
+        let long_text = "Este párrafo se ajusta automáticamente al ancho disponible del rectángulo generando varias líneas con alineación justificada y sin salirse del área de contenido."
+        let consumed = p.paragraph(rect, long_text, TextStyle.default().size(11.0).align(.Justify))?
+        assert consumed > 20
+        let w = p.text_width("Hola", TextStyle.default().size(12.0))?
+        assert w > 15.0
+        let measured = p.measure_text(long_text, TextStyle.default().size(11.0), 100.0, true)?
+        assert measured.0 > 0
+        // Paragraph overflow should return LayoutOverflow.
+        let tiny = Rect.new(60.0, 60.0, 120.0, 80.0)
+        let over: Result<u64, PdfError> = try p.paragraph(tiny, long_text, TextStyle.default().size(12.0))
+        assert over.is_err()
+        p.title("Título del informe")?
+        let pdf = p.finish()
+        let path = dir.join("f2_base14.pdf")?
+        pdf.save_to_file(path)?
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let txt = facade_test_pdftotext(path)?
+            assert txt.contains("Hola Café y España")
+            assert txt.contains("Centrado")
+            assert txt.contains("Derecha")
+            assert txt.contains("Este párrafo")
+            assert txt.contains("Título del informe")
+        }
+        assert facade_test_gs_ok(path)
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            let info = facade_test_pdfinfo(path)?
+            assert info.contains("Pages:")
+            assert info.contains("1")
+        }
+    }
+}
+
+test "facade F2 TTF embedded memory Type1 and CJK" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-facade-f2b-")?
+        defer dir.close_quiet()
+
+        // TTF from disk and from memory + Type1.
+        let pdf = Pdf.new().compression(.All)
+        let p = pdf.begin_page(.A4)?
+        p.text(50.0, 780.0, "Base14 Helvetica Check", TextStyle.default().size(12.0))?
+        p.text(50.0, 750.0, "PenguinAttack Subset OK", TextStyle.default()
+            .font(FontSpec.from_file("upstream/libharu/demo/ttfont/PenguinAttack.ttf", true))
+            .size(14.0))?
+        let ttf_bytes = std.sys.Fs.read("upstream/libharu/demo/ttfont/PenguinAttack.ttf")?
+        p.text(50.0, 720.0, "PenguinAttack Memory", TextStyle.default()
+            .font(FontSpec.from_memory(ttf_bytes.view_of(), true)).size(12.0))?
+        p.text(50.0, 690.0, "Nimbus Type1 Check", TextStyle.default()
+            .font(FontSpec.type1(
+                "upstream/libharu/demo/type1/a010013l.afm",
+                .Some("upstream/libharu/demo/type1/a010013l.pfb"),
+            )).size(12.0))?
+        let pdf = p.finish()
+        let path = dir.join("f2_fonts.pdf")?
+        pdf.save_to_file(path)?
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let txt = facade_test_pdftotext(path)?
+            assert txt.contains("PenguinAttack Subset OK")
+            assert txt.contains("PenguinAttack Memory")
+            assert txt.contains("Nimbus Type1 Check")
+        }
+        assert facade_test_gs_ok(path)
+
+        // CJK JP / KR / CNS / CNT from UTF-8 strings.
+        let pdfc = Pdf.new().compression(.All)
+        let pj = pdfc.begin_page(.A4)?
+        pj.text(50.0, 760.0, "日本語テスト こんにちは世界", TextStyle.default().font(FontSpec.jp()).size(16.0))?
+        pj.next_page()?
+        pj.text(50.0, 760.0, "한국어 테스트 안녕하세요", TextStyle.default().font(FontSpec.kr()).size(16.0))?
+        pj.next_page()?
+        pj.text(50.0, 760.0, "简体中文测试 你好世界", TextStyle.default().font(FontSpec.cns()).size(16.0))?
+        pj.next_page()?
+        pj.text(50.0, 760.0, "繁體中文測試 你好世界", TextStyle.default().font(FontSpec.cnt()).size(16.0))?
+        let pdfc = pj.finish()
+        let cpath = dir.join("f2_cjk.pdf")?
+        pdfc.save_to_file(cpath)?
+        let craw = std.sys.Fs.read(cpath)?
+        let cv = craw.view_of()
+        assert facade_test_has_bytes(cv, "/BaseFont /MS-Gothic")
+        assert facade_test_has_bytes(cv, "/BaseFont /Batang")
+        assert facade_test_has_bytes(cv, "/BaseFont /SimSun")
+        assert facade_test_has_bytes(cv, "/BaseFont /MingLiU")
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let txt = facade_test_pdftotext(cpath)?
+            assert txt.contains("日本語テスト")
+            assert txt.contains("한국어")
+            assert txt.contains("简体中文测试")
+            assert txt.contains("繁體中文測試")
+        }
+        assert facade_test_gs_ok(cpath)
+    }
+}
+
+test "facade F3 shapes colors paths state and external validation" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-facade-f3-")?
+        defer dir.close_quiet()
+
+        let pdf = Pdf.new().compression(.None)
+        let p = pdf.begin_page(.A4)?
+        p.set_background(Color.rgb(0.98, 0.98, 0.96))?
+        p.fill_rect(Rect.new(50.0, 700.0, 250.0, 780.0), Color.rgb(0.2, 0.4, 0.8))?
+        p.stroke_rect(Rect.new(270.0, 700.0, 450.0, 780.0), Color.cmyk(0.0, 0.8, 0.8, 0.1), 2.0)?
+        p.line(50.0, 670.0, 450.0, 670.0, Color.gray(0.2), 1.5)?
+        p.save()?
+        p.set_fill(Color.rgb(1.0, 0.8, 0.0))?
+        p.set_stroke(Color.black())?
+        p.set_line_width(1.0)?
+        p.fill_circle(100.0, 600.0, 30.0, Color.rgb(0.9, 0.3, 0.1))?
+        p.stroke_circle(180.0, 600.0, 30.0, Color.black(), 1.5)?
+        p.circle(260.0, 600.0, 30.0, ShapeStyle.both(Color.rgb(0.2, 0.8, 0.3), Color.black(), 1.0))?
+        p.fill_ellipse(350.0, 600.0, 45.0, 25.0, Color.gray(0.4))?
+        p.stroke_ellipse(450.0, 600.0, 30.0, 20.0, Color.rgb(0.4, 0.1, 0.6), 1.0)?
+        p.ellipse(100.0, 500.0, 40.0, 20.0, ShapeStyle.outlined(Color.rgb(0.0, 0.0, 0.5), 1.0))?
+        p.restore()?
+        p.rect(Rect.new(180.0, 470.0, 320.0, 530.0), ShapeStyle.filled(Color.rgb(0.7, 0.7, 0.9)))?
+        let tri = p.path()
+            .move_to(370.0, 470.0)
+            .line_to(440.0, 470.0)
+            .line_to(405.0, 530.0)
+            .close()
+        p.fill_stroke_path(tri, Color.rgb(0.9, 0.7, 0.2), Color.black(), 1.0)?
+        let curve = PdfPath.new()
+            .move_to(50.0, 400.0)
+            .curve_to(100.0, 460.0, 200.0, 340.0, 250.0, 400.0)
+        p.stroke_path(curve, Color.rgb(0.1, 0.5, 0.4), 2.0)?
+        p.draw_path(PdfPath.new()
+            .move_to(300.0, 380.0)
+            .line_to(340.0, 430.0)
+            .line_to(380.0, 380.0)
+            .close(), ShapeStyle.both(Color.white(), Color.black(), 1.0))?
+        p.horizontal_rule(350.0, Color.gray(0.5))?
+        p.box(Rect.new(50.0, 300.0, 200.0, 340.0), ShapeStyle.outlined(Color.black(), 1.0))?
+        p.set_rotation(90)?
+        let pdf = p.finish()
+        let path = dir.join("f3_shapes.pdf")?
+        pdf.save_to_file(path)?
+        let raw = std.sys.Fs.read(path)?
+        let v = raw.view_of()
+        assert facade_test_has_bytes(v, " rg\n")
+        assert facade_test_has_bytes(v, " K\n")
+        assert facade_test_has_bytes(v, " g\n")
+        assert facade_test_has_bytes(v, "/Rotate 90")
+        assert facade_test_gs_ok(path)
+    }
+}
+
+test "facade F4 images png jpeg raw fit modes and errors" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-facade-f4-")?
+        defer dir.close_quiet()
+
+        let pdf = Pdf.new().compression(.All)
+        let p = pdf.begin_page(.A4)?
+        p.text(50.0, 800.0, "Imágenes", TextStyle.default().size(14.0))?
+        let png_id = p.load_image_file("upstream/libharu/demo/pngsuite/basn2c08.png")?
+        p.image_loaded(png_id, 50.0, 650.0, 100.0, 100.0, .Contain)?
+        p.image_file("upstream/libharu/demo/images/rgb.jpg", 170.0, 650.0, 100.0, 100.0, .Stretch)?
+        let png_bytes = std.sys.Fs.read("upstream/libharu/demo/pngsuite/basn3p04.png")?
+        p.image_memory(png_bytes.view_of(), .Auto, 290.0, 650.0, 100.0, 100.0, .Cover)?
+        p.image_file("upstream/libharu/demo/images/gray.jpg", 410.0, 650.0, 100.0, 100.0, .Center)?
+        let pixels: [u8; 12] = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]
+        p.image_raw(pixels, 2, 2, .Rgb, 8, 50.0, 520.0, 80.0, 80.0, .Contain)?
+        p.image_raw(pixels, 2, 2, .Rgb, 8, 150.0, 520.0, 80.0, 80.0, .Cover)?
+        let bad: Result<ImageId, PdfError> = try p.load_image(std.bytes.of_str("not image").view_of(), .Auto)
+        assert bad.is_err()
+        let pdf = p.finish()
+        let path = dir.join("f4_images.pdf")?
+        pdf.save_to_file(path)?
+        let raw = std.sys.Fs.read(path)?
+        let v = raw.view_of()
+        assert facade_test_has_bytes(v, "/Subtype /Image")
+        assert facade_test_has_bytes(v, "/DCTDecode")
+        assert facade_test_has_bytes(v, "/FlateDecode")
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            let info = facade_test_pdfinfo(path)?
+            assert info.contains("Pages:")
+        }
+        assert facade_test_gs_ok(path)
+    }
+}
+
+test "facade F5 invoice table pagination headers footers rules" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-facade-f5-")?
+        defer dir.close_quiet()
+
+        let pdf = Pdf.new().compression(.All)
+        let p = pdf.begin_page(.A4)?
+        p.set_margins_all(40.0)
+        p.header("Factura de ejemplo", TextStyle.default().font(FontSpec.helvetica_bold()).size(9.0))?
+        p.footer_page_numbers(TextStyle.default().size(9.0))
+        p.footer("Gracias por su compra", TextStyle.default().size(8.0))?
+        p.title("Factura Nº 0001")?
+        p.horizontal_rule(760.0, Color.gray(0.3))?
+        let table = Table.new([
+            TableColumn.new("Descripción", 300.0, .Left),
+            TableColumn.new("Cant.", 60.0, .Right),
+            TableColumn.new("Precio", 80.0, .Right),
+            TableColumn.new("Total", 80.0, .Right),
+        ])
+        table.border = .Some(Color.gray(0.5))
+        for i in 0..55 {
+            table.add_row([
+                "Servicio de consultoría técnica número ${i + 1}",
+                "${i + 1}",
+                "10.00",
+                "100.00",
+            ])
+        }
+        table.add_row(["TOTAL", "", "", "5500.00"])
+        let _bottom = p.table(40.0, 735.0, table)?
+        let pdf = p.finish()
+        assert pdf.page_count() >= 2
+        let path = dir.join("f5_invoice.pdf")?
+        pdf.save_to_file(path)?
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            let info = facade_test_pdfinfo(path)?
+            assert info.contains("Pages:")
+            let pages = pdf.page_count()
+            assert pages >= 2
+        }
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let txt = facade_test_pdftotext(path)?
+            assert txt.contains("Factura de ejemplo")
+            assert txt.contains("Factura Nº 0001")
+            assert txt.contains("Servicio de consultoría técnica")
+            assert txt.contains("TOTAL")
+            assert txt.contains("Página 1 de")
+            assert txt.contains("Gracias por su compra")
+        }
+        assert facade_test_gs_ok(path)
+    }
+}
+
+test "facade F6 bookmarks links attachments encryption and PDF/A" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-facade-f6-")?
+        defer dir.close_quiet()
+
+        // Bookmarks, links, attachments.
+        let pdf = Pdf.new().compression(.All)
+        let p1 = pdf.begin_page(.A4)?
+        let id1 = p1.id()
+        let bm1 = p1.bookmark("Capítulo uno")?
+        let _bm_sub = p1.bookmark_child("Sección 1.1", bm1, true)?
+        p1.text(60.0, 760.0, "Capítulo uno", TextStyle.default().size(18.0))?
+        p1.link_uri(Rect.new(60.0, 700.0, 260.0, 730.0), "https://libharu.org")?
+        p1.next_page()?
+        let id2 = p1.id()
+        p1.text(60.0, 760.0, "Capítulo dos", TextStyle.default().size(18.0))?
+        p1.link_page(Rect.new(60.0, 700.0, 260.0, 730.0), id1)?
+        let pdf = p1.finish()
+        let _bm2 = pdf.outline(OutlineSpec.new("Capítulo dos", id2))?
+        pdf.link(id2, Rect.new(60.0, 660.0, 260.0, 690.0), "https://example.com")?
+        pdf.attach_bytes("nota.txt", std.bytes.of_str("adjunto de prueba").view_of())?
+        pdf.attach_file("upstream/libharu/demo/type1/README")?
+        pdf.attach_file_as("upstream/libharu/demo/type1/COPYING", "licencia.txt")?
+        let adv_path = dir.join("f6_adv.pdf")?
+        pdf.save_to_file(adv_path)?
+        let raw = std.sys.Fs.read(adv_path)?
+        let v = raw.view_of()
+        assert facade_test_has_bytes(v, "/Outlines")
+        assert facade_test_has_bytes(v, "/URI")
+        assert facade_test_has_bytes(v, "/Subtype /Link")
+        assert facade_test_has_bytes(v, "/EmbeddedFiles")
+        assert facade_test_has_bytes(v, "/EmbeddedFile")
+        assert facade_test_has_bytes(v, "(nota.txt)")
+        assert facade_test_has_bytes(v, "(licencia.txt)")
+        assert facade_test_gs_ok(adv_path)
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            let info = facade_test_pdfinfo(adv_path)?
+            assert info.contains("Pages:")
+            assert info.contains("2")
+        }
+
+        // Encrypted document.
+        let epdf = Pdf.new().compression(.All)
+        let ep = epdf.begin_page(.A4)?
+        ep.text(72.0, 720.0, "Texto secreto de fachada", TextStyle.default().size(12.0))?
+        let epdf = ep.finish()
+        epdf.encrypt(EncryptionSpec {
+            owner: "owner_facade",
+            user: "user_facade",
+            permissions: Permissions { print: true, copy: false, edit: false, edit_all: false },
+            mode: .Rc4_128,
+        })?
+        let enc_path = dir.join("f6_enc.pdf")?
+        epdf.save_to_file(enc_path)?
+        let enc_raw = std.sys.Fs.read(enc_path)?
+        assert facade_test_has_bytes(enc_raw.view_of(), "/Encrypt")
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            let no_pw = std.sys.command("/usr/bin/pdfinfo")
+            std.sys.arg(mut no_pw, enc_path)
+            let no_res: Option<std.sys.Output> = try std.sys.Process.run(no_pw)
+            assert no_res.is_none()
+            let cmd = std.sys.command("/usr/bin/pdfinfo")
+            std.sys.arg(mut cmd, "-upw")
+            std.sys.arg(mut cmd, "user_facade")
+            std.sys.arg(mut cmd, enc_path)
+            let info = std.sys.Process.run(cmd)?
+            assert info.stdout.contains("Encrypted:")
+            assert info.stdout.contains("yes")
+        }
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let cmd = std.sys.command("/usr/bin/pdftotext")
+            std.sys.arg(mut cmd, "-upw")
+            std.sys.arg(mut cmd, "user_facade")
+            std.sys.arg(mut cmd, enc_path)
+            std.sys.arg(mut cmd, "-")
+            let out = std.sys.Process.run(cmd)?
+            assert out.stdout.contains("Texto secreto de fachada")
+        }
+        if std.sys.Fs.exists("/usr/bin/gs")? {
+            let gs_cmd = std.sys.command("/usr/bin/gs")
+            std.sys.arg(mut gs_cmd, "-dNOPAUSE")
+            std.sys.arg(mut gs_cmd, "-dBATCH")
+            std.sys.arg(mut gs_cmd, "-sDEVICE=nullpage")
+            std.sys.arg(mut gs_cmd, "-sPDFPassword=owner_facade")
+            std.sys.arg(mut gs_cmd, enc_path)
+            let gs_out = std.sys.Process.run(gs_cmd)?
+            assert gs_out.stderr.is_empty()
+        }
+
+        // PDF/A-3b with ICC profile and XMP extension.
+        let apdf = Pdf.new()
+            .compression(.All)
+            .metadata(Metadata {
+                title: "PDF/A Fachada",
+                author: "Equipo bpdf",
+                creation_date: .Some(PdfDate.at(2026, 12, 31, 12, 0, 0)),
+                ..Metadata.default()
+            })?
+        apdf.set_pdfa(.A3b)?
+        apdf.add_pdfa_xmp_extension(
+            "<rdf:Description xmlns:fx='urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#' rdf:about='' fx:DocumentType='INVOICE'/>",
+        )?
+        apdf.add_icc_profile_file("upstream/libharu/demo/pdf_a/device_rgb.icc", 3, "sRGB")?
+        let ap = apdf.begin_page(.A4)?
+        ap.text(72.0, 760.0, "Documento PDF/A de fachada", TextStyle.default().size(12.0))?
+        let apdf = ap.finish()
+        let a_path = dir.join("f6_pdfa.pdf")?
+        apdf.save_to_file(a_path)?
+        let araw = std.sys.Fs.read(a_path)?
+        let av = araw.view_of()
+        assert facade_test_has_bytes(av, "pdfaid:part='3'")
+        assert facade_test_has_bytes(av, "/OutputIntents")
+        assert facade_test_has_bytes(av, "/DestOutputProfile")
+        assert facade_test_gs_ok(a_path)
+    }
+}
+
+test "facade equivalence core vs friendly output text and structure" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-facade-eq-")?
+        defer dir.close_quiet()
+
+        // Core API reference.
+        let doc = new_document_with_compression(COMP_ALL)?
+        set_info_attr(mut doc, .Title, "Equivalencia")?
+        let f = get_font(mut doc, FONT_HELVETICA, .Some(ENCODING_WIN_ANSI))?
+        let pc = add_page(mut doc)?
+        page_set_size(mut doc.pages_tree.pages[pc], .A4, .Portrait)?
+        page_begin_text(mut doc.pages_tree.pages[pc])?
+        page_set_font_and_size(mut doc.pages_tree.pages[pc], f, 12.0)?
+        page_text_out(mut doc.pages_tree.pages[pc], 72.0, 750.0, "Mismo texto de prueba")?
+        page_end_text(mut doc.pages_tree.pages[pc])?
+        let core_path = dir.join("core_eq.pdf")?
+        save_to_file(mut doc, core_path)?
+        doc.free_doc()?
+
+        // Facade version.
+        let pdf = Pdf.new().compression(.All).metadata(Metadata {
+            title: "Equivalencia", ..Metadata.default()
+        })?
+        let pf = pdf.begin_page(.A4)?
+        pf.text(72.0, 750.0, "Mismo texto de prueba", TextStyle.default().size(12.0))?
+        let pdf = pf.finish()
+        let facade_path = dir.join("facade_eq.pdf")?
+        pdf.save_to_file(facade_path)?
+
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let t_core = facade_test_pdftotext(core_path)?
+            let t_fac = facade_test_pdftotext(facade_path)?
+            assert t_core.contains("Mismo texto de prueba")
+            assert t_fac.contains("Mismo texto de prueba")
+        }
+        assert facade_test_gs_ok(facade_path)
+        let fb = std.sys.Fs.read(facade_path)?
+        let fv = fb.view_of()
+        assert facade_test_has_bytes(fv, "/Type /Catalog")
+        assert facade_test_has_bytes(fv, "/Type /Pages")
+        assert facade_test_has_bytes(fv, "/Type /Page")
+        assert facade_test_has_bytes(fv, "/MediaBox [0 0 595.27")
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            let ci = facade_test_pdfinfo(core_path)?
+            let fi = facade_test_pdfinfo(facade_path)?
+            assert ci.contains("Pages:")
+            assert fi.contains("Pages:")
+            assert ci.contains("Equivalencia")
+            assert fi.contains("Equivalencia")
+        }
+    }
+}
+
+test "facade examples generate valid PDFs" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-facade-ex-")?
+        defer dir.close_quiet()
+
+        let p_hola = dir.join("hola_mundo.pdf")?
+        example_hola_mundo(p_hola)?
+        assert facade_test_gs_ok(p_hola)
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let txt = facade_test_pdftotext(p_hola)?
+            assert txt.contains("Hola mundo desde bpdf")
+        }
+
+        let p_fact = dir.join("factura.pdf")?
+        example_factura(p_fact)?
+        assert facade_test_gs_ok(p_fact)
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            let info = facade_test_pdfinfo(p_fact)?
+            assert info.contains("Factura 2026-0001")
+            assert info.contains("Pages:")
+        }
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let txt = facade_test_pdftotext(p_fact)?
+            assert txt.contains("bpdf Servicios S.L.")
+            assert txt.contains("TOTAL")
+            assert txt.contains("Página 1 de")
+        }
+
+        let p_cjk = dir.join("cjk.pdf")?
+        example_reporte_cjk(p_cjk)?
+        assert facade_test_gs_ok(p_cjk)
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let txt = facade_test_pdftotext(p_cjk)?
+            assert txt.contains("日本語テスト")
+            assert txt.contains("한국어")
+            assert txt.contains("简体中文测试")
+            assert txt.contains("繁體中文測試")
+        }
+
+        let p_img = dir.join("imagenes.pdf")?
+        example_imagenes(p_img)?
+        assert facade_test_gs_ok(p_img)
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let txt = facade_test_pdftotext(p_img)?
+            assert txt.contains("PNG, JPEG y Raw")
+        }
+
+        let p_libro = dir.join("libro.pdf")?
+        example_libro_con_indice(p_libro)?
+        assert facade_test_gs_ok(p_libro)
+        let lraw = std.sys.Fs.read(p_libro)?
+        let lv = lraw.view_of()
+        assert facade_test_has_bytes(lv, "/Outlines")
+        assert facade_test_has_bytes(lv, "/URI")
+        assert facade_test_has_bytes(lv, "/EmbeddedFiles")
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            let info = facade_test_pdfinfo(p_libro)?
+            assert info.contains("Pages:")
+            assert info.contains("3")
+        }
+    }
+}
+
+test "facade advanced settings page state images and encoders" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-facade-adv1-")?
+        defer dir.close_quiet()
+
+        assert bpdf_version() == "2.4.6"
+        let pdf = Pdf.new().compression(.All)
+        pdf.set_pdf_version(.V17)
+        assert pdf.pdf_version() == .V17
+        pdf.set_page_layout(.TwoColumnLeft)?
+        assert pdf.page_layout() == .TwoColumnLeft
+        pdf.set_page_mode(.UseThumbs)?
+        assert pdf.page_mode() == .UseThumbs
+        pdf.set_viewer_preferences(ViewerPreferences {
+            hide_toolbar: true, fit_window: true, ..ViewerPreferences.default()
+        })?
+        let vp = pdf.viewer_preferences()
+        assert vp.hide_toolbar && vp.fit_window && !vp.hide_menubar
+        pdf.set_pages_per_node(2)?
+        pdf.set_info(.Author, "Autor Fácil")?
+        assert pdf.info(.Author) == .Some("Autor Fácil")
+        pdf.set_info_date(.CreationDate, PdfDate.at(2026, 12, 31, 10, 30, 0))?
+        assert pdf.current_encoder() != .None
+        pdf.enable_utf8()?
+        pdf.enable_cjk(.Jp)?
+        assert pdf.error_code() == 0
+
+        let p = pdf.begin_page(.A4)?
+        let page_id = p.id()
+        p.set_boundary(.CropBox, Rect.new(10.0, 10.0, 585.0, 831.0))?
+        p.set_zoom(1.25)?
+        p.set_slide_show(.BoxIn, 2.0, 0.5)?
+        p.set_line_cap(.Round)?
+        p.set_line_join(.Bevel)?
+        p.set_miter_limit(5.0)?
+        p.set_dash([3.0, 2.0], 0.0)?
+        p.set_flatness(1.5)?
+        assert p.get_line_cap() == .Round
+        assert p.get_line_join() == .Bevel
+        assert p.get_miter_limit() == 5.0
+        assert p.dash_pattern().count == 2
+        assert p.flatness() == 1.5
+        assert p.media_box().right > 595.0
+
+        p.save()?
+        p.translate(10.0, 20.0)?
+        p.scale(1.0, 1.0)?
+        p.rotate(10.0)?
+        p.restore()?
+        p.set_alpha(0.5, 0.75)?
+        p.set_blend_mode(.Multiply)?
+        p.set_ext_gstate(0.8, 0.9, .Screen)?
+
+        p.set_rendering_intent(.RelativeColorimetric)?
+        p.set_fill_color_space(.DeviceRgb)?
+        p.set_fill_components([0.2, 0.3, 0.4])?
+        p.set_stroke_color_space(.DeviceGray)?
+        p.set_stroke_components([0.5])?
+        p.set_fill_pattern([0.1, 0.1, 0.1], .None)?
+        p.set_stroke_pattern([0.2], .None)?
+        assert p.fill_color_space() == .Some(.DeviceRgb)
+        assert p.stroke_color_space() == .Some(.DeviceGray)
+        let fc = p.current_fill_color() ?? Color.black()
+        assert fc is .Rgb { .. }
+        assert p.current_stroke_color() is .Some(.Gray(_))
+
+        p.horizontal_rule(600.0, Color.gray(0.5))?
+        p.arc(100.0, 400.0, 30.0, 0.0, 180.0)?
+        p.paint_stroke()?
+        p.move_to(150.0, 400.0)?
+        p.line_to(220.0, 430.0)?
+        p.curve_to_point(230.0, 440.0, 240.0, 450.0, 250.0, 460.0)?
+        p.close_path()?
+        p.paint_fill_stroke()?
+        let smooth = p.path()
+            .move_to(300.0, 400.0)
+            .curve_to_smooth(350.0, 450.0, 400.0, 400.0)
+            .curve_to_smooth2(380.0, 460.0, 420.0, 460.0)
+        p.paint_path(smooth, PathPaint.new(.Some(Color.rgb(0.9, 0.8, 0.2)), .Some(Color.black()), 1.0))?
+        p.rectangle_path(50.0, 300.0, 100.0, 50.0)?
+        p.clip()?
+        p.end_path()?
+        p.circle_path(100.0, 320.0, 20.0)?
+        p.fill_even_odd()?
+        p.rectangle_path(50.0, 250.0, 100.0, 50.0)?
+        p.clip_even_odd()?
+        p.end_path()?
+
+        // Advanced text object.
+        p.begin_text(TextStyle.default().size(12.0))?
+        p.show_text("Hola ")?
+        p.show_text_next_line_ex(0.0, 0.0, "mundo")?
+        p.move_text_pos(0.0, -20.0)?
+        p.move_text_pos2(0.0, -16.0)?
+        p.set_text_matrix(1.0, 0.0, 0.0, 1.0, 60.0, 200.0)?
+        p.move_to_next_line()?
+        p.show_text_array([TextRun.Text("Array"), TextRun.Kern(-50.0), TextRun.Text("OK")])?
+        p.show_text_with_advance("Advance", 10.0)?
+        p.show_text_bytes(std.bytes.of_str("Bytes").view_of())?
+        p.show_text_next_line_bytes(std.bytes.of_str("NextBytes").view_of())?
+        p.end_text()?
+        assert p.current_font_size() > 0.0
+        assert p.active_font_metrics() is .Some(_)
+        assert p.char_space() == 0.0
+        assert p.word_space() == 0.0
+        p.set_horizontal_scaling(100.0)?
+        p.set_text_rise(1.0)?
+        p.set_render_mode(.Fill)?
+        assert p.render_mode() == .Fill
+        assert p.gstate_depth() >= 1
+        assert p.graphics_mode() != 0
+
+        p.text_bytes(60.0, 180.0, std.bytes.of_str("RawBytes").view_of(), TextStyle.default().size(11.0))?
+        let _ = p.text_width_bytes(std.bytes.of_str("Hola").view_of(), TextStyle.default().size(11.0))?
+        let _ = p.measure_text_bytes(std.bytes.of_str("Hola mundo"), TextStyle.default().size(11.0), 100.0, true)?
+        let _ = p.paragraph_bytes(Rect.new(60.0, 100.0, 300.0, 160.0), std.bytes.of_str("Paragraph bytes"), TextStyle.default().size(10.0), .Left)?
+
+        // Content streams and XObjects.
+        let _stream = p.new_content_stream()?
+        p.set_stream_filter(.Flate)
+        p.insert_shared_content_stream(_stream)?
+        let white = p.create_white_rect_form(Rect.new(0.0, 0.0, 20.0, 10.0))?
+        p.execute_xobject(white)?
+        let fm = p.font_metrics(FontSpec.helvetica())?
+        assert fm.name == "Helvetica" && fm.valid
+        assert p.font_advance(FontSpec.helvetica(), 0x0041)? == 667
+
+        // Images advanced.
+        let png = p.load_image_file("upstream/libharu/demo/pngsuite/basn2c08.png")?
+        let info = p.image_info(png)?
+        assert info.valid && info.width > 0 && info.height > 0
+        assert p.image_is_valid(png)
+        let jpg = p.load_jpeg(std.sys.Fs.read("upstream/libharu/demo/images/rgb.jpg")?.view_of())?
+        assert p.image_info(jpg)?.bits_per_component > 0
+        let raw_pixels: [u8; 12] = [255,0,0, 0,255,0, 0,0,255, 255,255,0]
+        let raw = p.load_raw_memory(raw_pixels, 2, 2, .Rgb, 8)?
+        let _raw_file = p.load_raw_file("upstream/libharu/demo/rawimage/32_32_rgb.dat", 32, 32, .Rgb)?
+        let raw2 = std.sys.Fs.read("upstream/libharu/demo/rawimage/32_32_2color.dat")?
+        let ccitt = p.load_ccitt_image(raw2.view_of(), 32, 32, 4, CcittOptions.default())?
+        let _lazy = p.load_png_lazy("upstream/libharu/demo/pngsuite/basn0g08.png")?
+        p.image_set_rendering_intent(png, .Perceptual)?
+        p.image_set_color_mask(png, 0, 10, 15, 25, 25, 35)?
+        let gray = p.load_raw_memory([255, 128, 64, 0], 2, 2, .Gray, 8)?
+        p.image_add_smask(png, gray)?
+        p.image_set_mask_flag(ccitt, true)?
+        p.image_set_mask_image(png, ccitt)?
+        p.image_set_colorspace_names(raw, ["CalGray"])?
+        let png2 = p.load_png(std.sys.Fs.read("upstream/libharu/demo/pngsuite/basn3p04.png")?.view_of())?
+        p.image_set_colorspace_names(png2, ["DeviceRGB"])?
+        p.draw_image_exact(png, 60.0, 500.0, 80.0, 60.0)?
+        p.image(raw, 160.0, 500.0, 80.0, 60.0, .Contain)?
+        let form = p.create_image_form(png2, Rect.new(0.0, 0.0, 40.0, 40.0), true)?
+        p.execute_xobject(form)?
+
+        // Shading.
+        let sh = p.add_shading(0.0, 100.0, 0.0, 100.0)?
+        p.shading_add_vertex_rgb(sh, .NoConnection, 0.0, 0.0, 255, 0, 0)?
+        p.shading_add_vertex_rgb(sh, .NoConnection, 100.0, 0.0, 0, 255, 0)?
+        p.shading_add_vertex_rgb(sh, .NoConnection, 50.0, 100.0, 0, 0, 255)?
+        p.set_shading(sh)?
+
+        let bm = p.bookmark("Avanzado")?
+        let _page_id2 = p.id()
+        p.resize(500.0, 700.0)?
+        p.set_paper(.A5, .Landscape)?
+        assert p.width() > p.height() - 1.0
+        let pdf = p.finish()
+        let enc = pdf.encoder_info("WinAnsiEncoding")?
+        assert enc.kind == .SingleByte && enc.horizontal
+        assert pdf.encoder_unicode("WinAnsiEncoding", 0x80)? == 0x20AC
+        assert pdf.encoder_byte_type("WinAnsiEncoding", std.bytes.of_str("A").view_of(), 0)? == .Single
+        assert !pdf.encoder_is_jww_head("WinAnsiEncoding", 0x41)?
+
+        // Document-level page management and stream roundtrip.
+        let new_page = pdf.insert_page_before(page_id, .Letter, .Portrait)?
+        assert pdf.page_count() >= 2
+        pdf.set_current_page(page_id)?
+        assert pdf.current_page() == .Some(page_id)
+        let dest = pdf.add_destination(page_id)?
+        assert pdf.destination_is_valid(dest)
+        pdf.destination_set_xyz(dest, 10.0, 700.0, 1.0)?
+        pdf.destination_set_fit(dest)?
+        pdf.destination_set_fit_h(dest, 700.0)?
+        pdf.destination_set_fit_v(dest, 10.0)?
+        pdf.destination_set_fit_rect(dest, Rect.new(0.0,0.0,100.0,100.0))?
+        pdf.destination_set_fit_b(dest)?
+        pdf.destination_set_fit_bh(dest, 650.0)?
+        pdf.destination_set_fit_bv(dest, 20.0)?
+        pdf.set_open_action(.Some(dest))?
+        let bmi = pdf.bookmark_info(bm)?
+        assert bmi.valid && bmi.opened
+        pdf.bookmark_set_opened(bm, false)?
+        pdf.bookmark_set_destination(bm, .Some(dest))?
+        let _rawbm = pdf.add_bookmark_bytes(.None, std.bytes.of_str("Raw").view_of(), .Some(dest), true)?
+        pdf.set_page_label_range(0, .UpperRoman, 1, .Some("Ap"))?
+        pdf.attach_file("upstream/libharu/demo/type1/README")?
+        let att = pdf.attachment_bytes("datos.txt", std.bytes.of_str("hola").view_of())?
+        assert pdf.attachment_is_valid(att)
+        pdf.attachment_set_name(att, "nuevo.txt")?
+        pdf.attachment_set_description(att, "desc")?
+        pdf.attachment_set_subtype(att, "text/plain")?
+        pdf.attachment_set_relationship(att, .Data)?
+        pdf.attachment_set_size(att, 4)?
+        pdf.attachment_set_creation_date(att, PdfDate.new(2026, 12, 31))?
+        pdf.attachment_set_mod_date(att, PdfDate.new(2026, 12, 31))?
+
+        let path = dir.join("adv1.pdf")?
+        pdf.save_to_file(path)?
+        let raw_out = std.sys.Fs.read(path)?
+        assert facade_test_has_bytes(raw_out.view_of(), "/PageLabels")
+        assert facade_test_has_bytes(raw_out.view_of(), "/OutputIntents") == false
+        assert facade_test_has_bytes(raw_out.view_of(), "/ExtGState")
+        assert facade_test_has_bytes(raw_out.view_of(), "/ShadingType 4")
+        assert facade_test_has_bytes(raw_out.view_of(), "/CalGray")
+        assert facade_test_has_bytes(raw_out.view_of(), "/OpenAction")
+        assert facade_test_gs_ok(path)
+        pdf.save_to_stream()?
+        pdf.reset_stream()?
+        let stream_bytes = pdf.read_stream(1000000)?
+        assert stream_bytes.len() > 200
+        pdf.remove_page(new_page)?
+        pdf.free_document()?
+        assert !pdf.has_document()
+        pdf.reset()?
+    }
+}
+
+test "facade complete annotations encryption icc and pdfa helpers" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-facade-adv2-")?
+        defer dir.close_quiet()
+
+        let pdf = Pdf.new().compression(.All)
+        let p = pdf.begin_page(.A4)?
+        p.text(60.0, 780.0, "Documento con anotaciones", TextStyle.default().size(14.0))?
+        let note = p.add_text_note(Rect.new(60.0, 700.0, 90.0, 730.0), "Nota")?
+        let note_bytes = p.add_text_note_bytes(Rect.new(100.0, 700.0, 130.0, 730.0), std.bytes.of_str("NB").view_of())?
+        let free = p.add_free_text(Rect.new(140.0, 700.0, 300.0, 730.0), "Texto libre")?
+        let line = p.add_line_note("Línea de anotación")?
+        let widget = p.add_widget(Rect.new(60.0, 650.0, 120.0, 680.0))?
+        let widget_print = p.add_widget_print_only(Rect.new(130.0, 650.0, 190.0, 680.0))?
+        let dest = p.add_destination()?
+        let link = p.add_link(Rect.new(60.0, 620.0, 180.0, 650.0), .Some(dest))?
+        let uri = p.add_uri_link(Rect.new(190.0, 620.0, 320.0, 650.0), "https://libharu.org")?
+        let hl = p.add_highlight(Rect.new(60.0, 590.0, 220.0, 615.0), "resaltado")?
+        let ul = p.add_underline(Rect.new(60.0, 565.0, 220.0, 590.0), "subrayado")?
+        let sq = p.add_squiggly(Rect.new(60.0, 540.0, 220.0, 565.0), "ondulado")?
+        let st = p.add_strikeout(Rect.new(60.0, 515.0, 220.0, 540.0), "tachado")?
+        let pop = p.add_popup(Rect.new(230.0, 690.0, 330.0, 740.0), note)?
+        let stamp = p.add_stamp(Rect.new(350.0, 690.0, 450.0, 740.0), .Approved, "Aprobado")?
+        let proj = p.add_projection(Rect.new(350.0, 640.0, 450.0, 680.0), "Proyección")?
+        let square = p.add_square(Rect.new(350.0, 590.0, 420.0, 630.0), "Cuadrado")?
+        let circle = p.add_circle(Rect.new(430.0, 590.0, 500.0, 630.0), "Círculo")?
+        let pdf = p.finish()
+
+        // Validate handles.
+        assert pdf.annotation_is_valid(note)
+        assert pdf.annotation_is_valid(note_bytes)
+        assert pdf.annotation_is_valid(free)
+        assert pdf.annotation_is_valid(line)
+        assert pdf.annotation_is_valid(widget)
+        assert pdf.annotation_is_valid(widget_print)
+        assert pdf.annotation_is_valid(link)
+        assert pdf.annotation_is_valid(uri)
+        assert pdf.annotation_is_valid(hl)
+        assert pdf.annotation_is_valid(ul)
+        assert pdf.annotation_is_valid(sq)
+        assert pdf.annotation_is_valid(st)
+        assert pdf.annotation_is_valid(pop)
+        assert pdf.annotation_is_valid(stamp)
+        assert pdf.annotation_is_valid(proj)
+        assert pdf.annotation_is_valid(square)
+        assert pdf.annotation_is_valid(circle)
+
+        // Configure all annotation families.
+        pdf.annotation_set_flags(note, AnnotationFlags.default())?
+        pdf.annotation_set_flags(square, AnnotationFlags.all())?
+        pdf.annotation_set_border(link, .Dashed, 1.5, 3, 2, 0)?
+        pdf.annotation_link_set_border(uri, 2.0, 4, 2)?
+        pdf.annotation_link_set_highlight(link, .InvertBox)?
+        pdf.annotation_text_set_icon(note, .Help)?
+        pdf.annotation_text_set_opened(note, true)?
+        pdf.annotation_popup_set_opened(pop, true)?
+        pdf.annotation_set_color(note, .Some(Color.rgb(1.0, 0.8, 0.0)))?
+        pdf.annotation_set_color(square, .Some(Color.cmyk(0.0, 0.5, 0.5, 0.0)))?
+        pdf.annotation_set_color(circle, .Some(Color.gray(0.4)))?
+        pdf.annotation_set_color(stamp, .None)?
+        pdf.annotation_markup_set_title(hl, "Revisor")?
+        pdf.annotation_markup_set_subject(free, "Asunto")?
+        pdf.annotation_markup_set_creation_date(hl, PdfDate.at(2026, 12, 31, 12, 0, 0))?
+        pdf.annotation_markup_set_transparency(hl, 0.5)?
+        pdf.annotation_markup_set_intent(free, .FreeTextCallout)?
+        pdf.annotation_markup_set_rect_diff(square, Rect.new(1.0, 1.0, -1.0, -1.0))?
+        pdf.annotation_markup_set_cloud_effect(square, 2)?
+        pdf.annotation_markup_set_interior_color(hl, .Some(Color.rgb(0.8, 0.9, 0.2)))?
+        pdf.annotation_markup_set_interior_color(square, .Some(Color.cmyk(0.1, 0.2, 0.3, 0.0)))?
+        pdf.annotation_markup_set_interior_color(circle, .Some(Color.gray(0.8)))?
+        pdf.annotation_markup_set_interior_color(pop, .None)?
+        pdf.annotation_set_quad_points(hl, Point.new(0.0, 0.0), Point.new(10.0, 0.0), Point.new(0.0, 10.0), Point.new(10.0, 10.0))?
+        pdf.annotation_free_text_set_line_endings(free, .OpenArrow, .ClosedArrow)?
+        pdf.annotation_free_text_set_default_style(free, "/DA (/Helv 12 Tf 0 g)")?
+        pdf.annotation_free_text_set_callout_3(free, Point.new(0.0,0.0), Point.new(5.0,5.0), Point.new(10.0,10.0))?
+        pdf.annotation_free_text_set_callout_2(free, Point.new(0.0,0.0), Point.new(10.0,10.0))?
+        pdf.annotation_line_set_position(line, Point.new(10.0,10.0), .OpenArrow, Point.new(100.0,100.0), .ClosedArrow)?
+        pdf.annotation_line_set_leader(line, 10, 4, 2)?
+        pdf.annotation_line_set_caption(line, true, .Top, 0, 2)?
+        pdf.annotation_markup_set_popup(note, pop)?
+
+        // Encryption granular.
+        pdf.set_passwords("owner_adv", "user_adv")?
+        pdf.set_encryption_mode(.Rc4_40)?
+        pdf.set_permissions(Permissions { print: true, copy: false, edit: false, edit_all: false })?
+        pdf.disable_encryption()?
+        pdf.enable_encryption()?
+
+        // ICC + PDF/A helpers.
+        pdf.set_pdfa(.A3b)?
+        pdf.add_pdfa_xmp_extension("<rdf:Description xmlns:fx='urn:test' fx:a='b'/>")?
+        pdf.clear_pdfa_xmp_extensions()
+        pdf.add_pdfa_xmp_extension("<rdf:Description xmlns:fx='urn:test' fx:a='c'/>")?
+        let icc_bytes = std.sys.Fs.read("upstream/libharu/demo/pdf_a/device_rgb.icc")?
+        let icc_mem = pdf.load_icc_mem(icc_bytes.view_of(), 3)?
+        let icc_file = pdf.load_icc_file("upstream/libharu/demo/pdf_a/device_rgb.icc", 3)?
+        pdf.add_output_intent(icc_mem, "sRGB")?
+        let oi = pdf.add_custom_output_intent("custom", "cond", "reg", .Some("info"), .Some(icc_file), true)?
+        pdf.register_output_intent(oi)?
+        pdf.pdfa_generate_id()?
+        pdf.pdfa_add_xmp_metadata()?
+
+        let path = dir.join("adv2_annot.pdf")?
+        pdf.save_to_file(path)?
+        let raw = std.sys.Fs.read(path)?
+        let v = raw.view_of()
+        assert facade_test_has_bytes(v, "/Annots")
+        assert facade_test_has_bytes(v, "/Highlight")
+        assert facade_test_has_bytes(v, "/FreeText")
+        assert facade_test_has_bytes(v, "/Stamp")
+        assert facade_test_has_bytes(v, "/Subtype /Circle")
+        assert facade_test_has_bytes(v, "/QuadPoints")
+        assert facade_test_has_bytes(v, "/BE")
+        assert facade_test_has_bytes(v, "/OutputIntents")
+        assert facade_test_has_bytes(v, "/DestOutputProfile")
+        assert facade_test_has_bytes(v, "/Encrypt")
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            let cmd = std.sys.command("/usr/bin/pdfinfo")
+            std.sys.arg(mut cmd, "-upw")
+            std.sys.arg(mut cmd, "user_adv")
+            std.sys.arg(mut cmd, path)
+            let out = std.sys.Process.run(cmd)?
+            assert out.stdout.contains("Encrypted:")
+            assert out.stdout.contains("yes")
+        }
+
+        // Unencrypted PDF/A with all ICC/output-intent helpers for raw/XMP checks.
+        let pdfa = Pdf.new().compression(.All).metadata(Metadata {
+            title: "PDFA helpers", ..Metadata.default()
+        })?
+        pdfa.set_pdfa(.A3b)?
+        pdfa.add_pdfa_xmp_extension("<rdf:Description xmlns:fx='urn:test' fx:a='b'/>")?
+        pdfa.clear_pdfa_xmp_extensions()
+        pdfa.add_pdfa_xmp_extension("<rdf:Description xmlns:fx='urn:test' fx:a='d'/>")?
+        let ib = std.sys.Fs.read("upstream/libharu/demo/pdf_a/device_rgb.icc")?
+        let ic1 = pdfa.load_icc_mem(ib.view_of(), 3)?
+        let ic2 = pdfa.load_icc_file("upstream/libharu/demo/pdf_a/device_rgb.icc", 3)?
+        pdfa.add_output_intent(ic1, "sRGB")?
+        let oi2 = pdfa.add_custom_output_intent("custom", "cond", "reg", .None, .Some(ic2), false)?
+        pdfa.register_output_intent(oi2)?
+        pdfa.pdfa_generate_id()?
+        pdfa.pdfa_add_xmp_metadata()?
+        let pa = pdfa.begin_page(.A4)?
+        pa.text(72.0, 760.0, "PDF/A helpers", TextStyle.default().size(12.0))?
+        let pdfa = pa.finish()
+        let apath = dir.join("adv2_pdfa.pdf")?
+        pdfa.save_to_file(apath)?
+        let araw = std.sys.Fs.read(apath)?
+        let av = araw.view_of()
+        assert facade_test_has_bytes(av, "/OutputIntents")
+        assert facade_test_has_bytes(av, "pdfaid:part='3'")
+        assert facade_test_has_bytes(av, "fx:a='d'")
+        assert facade_test_gs_ok(apath)
+    }
+}
+
+test "facade complete U3D 3D views measurements and javascript" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-facade-adv3-")?
+        defer dir.close_quiet()
+
+        let u3d_hdr: [u8; 24] = [
+            0x55, 0x33, 0x44, 0x00, 0x18, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+            0x18, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ]
+        let u3d_file_path = dir.join("mesh.u3d")?
+        std.sys.Fs.write(u3d_file_path, u3d_hdr.to_vec())?
+        let js_file_path = dir.join("init.js")?
+        std.sys.write_text(js_file_path, "scene.meshes.getByIndex(0);")?
+
+        let pdf = Pdf.new().compression(.All)
+        let js1 = pdf.add_javascript("app.alert('hola');")?
+        let js2 = pdf.add_javascript_file(js_file_path)?
+        let u1 = pdf.add_u3d_memory(u3d_hdr)?
+        let u2 = pdf.add_u3d_file(u3d_file_path)?
+        assert pdf.u3d_is_valid(u1)
+        assert pdf.u3d_is_valid(u2)
+        let view = pdf.add_3d_view("IsoView")?
+        pdf.view_add_node(view, "PartA", Node3DOptions {
+            opacity: 0.75, visible: true, use_matrix: true, matrix: Matrix3D.identity(),
+        })?
+        pdf.view_set_lighting(view, "CAD")?
+        pdf.view_set_background(view, Color.rgb(0.9, 0.95, 1.0))?
+        pdf.view_set_perspective(view, 30.0)?
+        pdf.view_set_orthogonal(view, 1.0)?
+        pdf.view_set_camera(view, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 25.0, 0.0)?
+        pdf.view_set_camera_matrix(view, Matrix3D.identity(), 25.0)?
+        pdf.view_set_cross_section_on(view, Point3D.new(0.0, 0.0, 0.0), 0.0, 0.0, 0.5, true)?
+        pdf.view_set_cross_section_off(view)?
+        pdf.u3d_add_view(u1, view)?
+        pdf.u3d_add_view(u2, view)?
+        pdf.u3d_add_on_instantiate(u1, js1)?
+        pdf.u3d_add_on_instantiate(u2, js2)?
+        pdf.u3d_set_default_view(u1, "IsoView")?
+
+        // Font helpers.
+        assert pdf.check_ttf_file("upstream/libharu/demo/ttfont/PenguinAttack.ttf", true)?
+        let fm = pdf.font_metrics(FontSpec.helvetica())?
+        assert fm.name == "Helvetica" && fm.valid
+        assert pdf.register_font(FontSpec.helvetica())? == "Helvetica"
+
+        let p = pdf.begin_page(.A4)?
+        p.text(50.0, 780.0, "Modelo 3D", TextStyle.default().size(14.0))?
+        let annot3d = p.add_3d_annotation(
+            Rect.new(50.0, 300.0, 500.0, 750.0),
+            Annot3DOptionsF { show_toolbar: true, show_nav_panel: false },
+            u1,
+            .None,
+        )?
+        let page_view = p.add_3d_view(u1, annot3d, "PageView")?
+        let ex = p.add_3d_exdata()?
+        let m1 = p.add_3d_measure_3dc(Point3D.new(0.0, 0.0, 0.0), Point3D.new(10.0, 10.0, 0.0))?
+        let m2 = p.add_3d_measure_pd3(
+            Point3D.new(0.0, 0.0, 1.0),
+            Point3D.new(0.0, 0.0, 0.0),
+            Point3D.new(5.0, 0.0, 0.0),
+            Point3D.new(0.0, -1.0, 0.0),
+            Point3D.new(2.5, 0.0, 0.0),
+            Point3D.new(0.0, 1.0, 0.0),
+            5.0,
+            "mm",
+        )?
+        let proj = p.add_projection(Rect.new(120.0, 400.0, 220.0, 440.0), "3D Dim")?
+        let link_js = p.add_uri_link(Rect.new(50.0, 250.0, 250.0, 280.0), "https://example.com")?
+        let pdf = p.finish()
+
+        pdf.exdata_set_measurement(ex, m1)?
+        pdf.view_add_measure(page_view, m1)?
+        pdf.view_add_measure(view, m2)?
+        pdf.measure_set_color(m1, Color.rgb(1.0, 0.0, 0.0))?
+        pdf.measure_set_text_size(m1, 10.0)?
+        pdf.measure_set_name(m1, "Dim1")?
+        pdf.measure_set_text_box_size(m1, 20, 10)?
+        pdf.measure_set_text(m1, "Medición")?
+        pdf.measure_set_projection_annotation(m1, proj)?
+        pdf.annotation_projection_set_exdata(proj, ex)?
+        pdf.annotation_set_3d_view(proj, annot3d, page_view)?
+        pdf.annotation_link_set_javascript(link_js, js1)?
+
+        let path = dir.join("adv3_3d.pdf")?
+        pdf.save_to_file(path)?
+        let raw = std.sys.Fs.read(path)?
+        let v = raw.view_of()
+        assert facade_test_has_bytes(v, "/Subtype /U3D")
+        assert facade_test_has_bytes(v, "/Type /3DView")
+        assert facade_test_has_bytes(v, "/Type /3DMeasure")
+        assert facade_test_has_bytes(v, "/Type /ExData")
+        assert facade_test_has_bytes(v, "/OnInstantiate")
+        assert facade_test_has_bytes(v, "/3DA")
+        assert facade_test_has_bytes(v, "/JavaScript")
+        assert facade_test_gs_ok(path)
+        if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
+            let info = facade_test_pdfinfo(path)?
+            assert info.contains("Pages:")
+        }
+    }
+}

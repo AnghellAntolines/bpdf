@@ -1,3 +1,8 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Public API and version constants ported from `include/hpdf_version.h` and `include/hpdf.h`.
@@ -17,14 +22,17 @@ namespace bpdf
 
 // --- Version constants (`include/hpdf_version.h`) ---
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const MAJOR_VERSION: u32 = 2
 pub const MINOR_VERSION: u32 = 4
 pub const BUGFIX_VERSION: u32 = 6
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const EXTRA_VERSION: str = ""
 pub const VERSION_TEXT: str = "2.4.6"
 pub const VERSION_ID: u32 = MAJOR_VERSION * 10000 + MINOR_VERSION * 100 + BUGFIX_VERSION
 
 /// Returns the library version string (`HPDF_GetVersion`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_version() -> str {
     VERSION_TEXT
 }
@@ -32,11 +40,13 @@ pub fn get_version() -> str {
 // --- Document lifecycle & serialization (`include/hpdf.h`) ---
 
 /// Creates a new initialized PDF document (`HPDF_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn new_document() -> Document fails { Error } {
     Document.new()?
 }
 
 /// Creates a new initialized PDF document with the given compression mode (`COMP_*`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn new_document_with_compression(mode: u32) -> Document fails { Error } {
     let doc = Document.new()?
     doc.set_compression_mode(mode)?
@@ -44,161 +54,197 @@ pub fn new_document_with_compression(mode: u32) -> Document fails { Error } {
 }
 
 /// Reinitializes an existing `Document` to a fresh empty PDF (`HPDF_NewDoc`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn new_doc(mut doc: Document) fails { Error } {
     doc.new_doc()?
 }
 
 /// Resets document contents (`HPDF_FreeDoc`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn free_doc(mut doc: Document) fails { Error } {
     doc.free_doc()?
 }
 
 /// Returns true if `doc` is valid and has no pending error (`HPDF_HasDoc`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn has_doc(doc: Document) -> bool {
     doc.has_doc()
 }
 
 /// Saves the PDF into the document's internal stream (`HPDF_SaveToStream`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn save_to_stream(mut doc: Document) fails { Error } {
     doc.save_to_stream()?
 }
 
 /// Serializes the PDF and returns its raw bytes (`HPDF_GetContents`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_contents(mut doc: Document) -> Vec<u8> fails { Error } {
     doc.get_contents()?
 }
 
 /// Returns the byte length of the internal saved stream (`HPDF_GetStreamSize`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_stream_size(doc: Document) -> u64 {
     doc.get_stream_size()
 }
 
 /// Reads from the internal saved stream into `buf` (`HPDF_ReadFromStream`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn read_from_stream(mut doc: Document, mut buf: [u8]) -> u64 fails { Error } {
     doc.read_from_stream(mut buf)?
 }
 
 /// Resets the internal saved stream cursor to offset 0 (`HPDF_ResetStream`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn reset_stream(mut doc: Document) fails { Error } {
     doc.reset_stream()?
 }
 
 /// Writes the serialized PDF to `file_name` (`HPDF_SaveToFile`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn save_to_file(mut doc: Document, file_name: str) needs { std.sys.Fs } fails { Error } {
     doc.save_to_file(file_name)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_error(doc: Document) -> u32 {
     doc.get_error()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_error_detail(doc: Document) -> u32 {
     doc.get_error_detail()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn reset_error(mut doc: Document) {
     doc.reset_error()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_compression_mode(mut doc: Document, mode: u32) fails { Error } {
     doc.set_compression_mode(mode)?
 }
 
 // --- Catalog & Info wrappers ---
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_pages_configuration(mut doc: Document, page_per_pages: u32) fails { Error } {
     doc.set_pages_configuration(page_per_pages)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_page_by_index(doc: Document, index: u64) -> u64 fails { Error } {
     doc.get_page_by_index(index)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_page_layout(doc: Document) -> PageLayout {
     doc.get_page_layout()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_page_layout(mut doc: Document, layout: PageLayout) fails { Error } {
     doc.set_page_layout(layout)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_page_mode(doc: Document) -> PageMode {
     doc.get_page_mode()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_page_mode(mut doc: Document, mode: PageMode) fails { Error } {
     doc.set_page_mode(mode)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_viewer_preference(doc: Document) -> u32 {
     doc.get_viewer_preference()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_viewer_preference(mut doc: Document, value: u32) fails { Error } {
     doc.set_viewer_preference(value)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_open_action(mut doc: Document, open_action: Option<ObjRef>) fails { Error } {
     doc.set_open_action(open_action)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_info_attr(mut doc: Document, info_type: InfoType, value: str) fails { Error } {
     doc.set_info_attr(info_type, value)?
 }
 
 /// Byte-slice variant of `set_info_attr` for raw single/double-byte encoded strings.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_info_attr_bytes(mut doc: Document, info_type: InfoType, value: [u8]) fails { Error } {
     doc.set_info_attr_bytes(info_type, value)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_info_attr(doc: Document, info_type: InfoType) -> Option<str> {
     doc.get_info_attr(info_type)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_info_date_attr(mut doc: Document, info_type: InfoType, value: Date) fails { Error } {
     doc.set_info_date_attr(info_type, value)?
 }
 
 // --- Page creation & ExtGState wrappers ---
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_current_page(doc: Document) -> Option<u64> {
     doc.get_current_page_idx()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn add_page(mut doc: Document) -> u64 fails { Error } {
     doc.add_page()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn insert_page(mut doc: Document, target_page_idx: u64) -> u64 fails { Error } {
     doc.insert_page(target_page_idx)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn create_ext_gstate(mut doc: Document) -> u64 fails { Error } {
     doc.create_ext_gstate()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ext_gstate_set_alpha_stroke(mut eg: ExtGState, value: f32) fails { Error } {
     eg.set_alpha_stroke(value)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ext_gstate_set_alpha_fill(mut eg: ExtGState, value: f32) fails { Error } {
     eg.set_alpha_fill(value)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ext_gstate_set_blend_mode(mut eg: ExtGState, mode: BlendMode) fails { Error } {
     eg.set_blend_mode(mode)?
 }
 
 // --- Page configuration & graphics operator wrappers (`HPDF_Page_*`) ---
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_width(mut page: Page, value: f32) fails { Error } {
     page.set_width(value)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_height(mut page: Page, value: f32) fails { Error } {
     page.set_height(value)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_boundary(
     mut page: Page,
     boundary: PageBoundary,
@@ -210,18 +256,22 @@ pub fn page_set_boundary(
     page.set_boundary(boundary, left, bottom, right, top)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_size(mut page: Page, size: PageSize, direction: PageDirection) fails { Error } {
     page.set_size(size, direction)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_rotate(mut page: Page, angle: u16) fails { Error } {
     page.set_rotate(angle)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_zoom(mut page: Page, zoom: f32) fails { Error } {
     page.set_zoom(zoom)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_slide_show(
     mut page: Page,
     style: TransitionStyle,
@@ -231,54 +281,67 @@ pub fn page_set_slide_show(
     page.set_slide_show(style, disp_time, trans_time)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_line_width(mut page: Page, line_width: f32) fails { Error } {
     page.set_line_width(line_width)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_line_cap(mut page: Page, line_cap: LineCap) fails { Error } {
     page.set_line_cap(line_cap)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_line_join(mut page: Page, line_join: LineJoin) fails { Error } {
     page.set_line_join(line_join)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_miter_limit(mut page: Page, miter_limit: f32) fails { Error } {
     page.set_miter_limit(miter_limit)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_dash(mut page: Page, dash_ptn: [f32], phase: f32) fails { Error } {
     page.set_dash(dash_ptn, phase)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_flat(mut page: Page, flatness: f32) fails { Error } {
     page.set_flat(flatness)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_ext_gstate(mut page: Page, mut eg: ExtGState) fails { Error } {
     page.set_ext_gstate(mut eg)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_gsave(mut page: Page) fails { Error } {
     page.gsave()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_grestore(mut page: Page) fails { Error } {
     page.grestore()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_concat(mut page: Page, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32) fails { Error } {
     page.concat(a, b, c, d, x, y)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_move_to(mut page: Page, x: f32, y: f32) fails { Error } {
     page.move_to(x, y)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_line_to(mut page: Page, x: f32, y: f32) fails { Error } {
     page.line_to(x, y)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_curve_to(
     mut page: Page,
     x1: f32,
@@ -291,142 +354,177 @@ pub fn page_curve_to(
     page.curve_to(x1, y1, x2, y2, x3, y3)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_curve_to2(mut page: Page, x2: f32, y2: f32, x3: f32, y3: f32) fails { Error } {
     page.curve_to2(x2, y2, x3, y3)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_curve_to3(mut page: Page, x1: f32, y1: f32, x3: f32, y3: f32) fails { Error } {
     page.curve_to3(x1, y1, x3, y3)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_close_path(mut page: Page) fails { Error } {
     page.close_path()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_rectangle(mut page: Page, x: f32, y: f32, width: f32, height: f32) fails { Error } {
     page.rectangle(x, y, width, height)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_circle(mut page: Page, x: f32, y: f32, ray: f32) fails { Error } {
     page.circle(x, y, ray)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_ellipse(mut page: Page, x: f32, y: f32, xray: f32, yray: f32) fails { Error } {
     page.ellipse(x, y, xray, yray)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_arc(mut page: Page, x: f32, y: f32, ray: f32, ang1: f32, ang2: f32) fails { Error } {
     page.arc(x, y, ray, ang1, ang2)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_stroke(mut page: Page) fails { Error } {
     page.stroke()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_close_path_stroke(mut page: Page) fails { Error } {
     page.close_path_stroke()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_fill(mut page: Page) fails { Error } {
     page.fill()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_eofill(mut page: Page) fails { Error } {
     page.eofill()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_fill_stroke(mut page: Page) fails { Error } {
     page.fill_stroke()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_eofill_stroke(mut page: Page) fails { Error } {
     page.eofill_stroke()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_close_path_fill_stroke(mut page: Page) fails { Error } {
     page.close_path_fill_stroke()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_close_path_eofill_stroke(mut page: Page) fails { Error } {
     page.close_path_eofill_stroke()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_end_path(mut page: Page) fails { Error } {
     page.end_path()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_clip(mut page: Page) fails { Error } {
     page.clip()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_eoclip(mut page: Page) fails { Error } {
     page.eoclip()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_gray_fill(mut page: Page, gray: f32) fails { Error } {
     page.set_gray_fill(gray)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_gray_stroke(mut page: Page, gray: f32) fails { Error } {
     page.set_gray_stroke(gray)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_rgb_fill(mut page: Page, r: f32, g: f32, b: f32) fails { Error } {
     page.set_rgb_fill(r, g, b)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_rgb_stroke(mut page: Page, r: f32, g: f32, b: f32) fails { Error } {
     page.set_rgb_stroke(r, g, b)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_cmyk_fill(mut page: Page, c: f32, m: f32, y: f32, k: f32) fails { Error } {
     page.set_cmyk_fill(c, m, y, k)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_cmyk_stroke(mut page: Page, c: f32, m: f32, y: f32, k: f32) fails { Error } {
     page.set_cmyk_stroke(c, m, y, k)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_begin_text(mut page: Page) fails { Error } {
     page.begin_text()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_end_text(mut page: Page) fails { Error } {
     page.end_text()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_char_space(mut page: Page, value: f32) fails { Error } {
     page.set_char_space(value)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_word_space(mut page: Page, value: f32) fails { Error } {
     page.set_word_space(value)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_horizontal_scaling(mut page: Page, value: f32) fails { Error } {
     page.set_horizontal_scaling(value)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_text_leading(mut page: Page, value: f32) fails { Error } {
     page.set_text_leading(value)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_text_rendering_mode(mut page: Page, mode: TextRenderingMode) fails { Error } {
     page.set_text_rendering_mode(mode)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_text_rise(mut page: Page, value: f32) fails { Error } {
     page.set_text_rise(value)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_move_text_pos(mut page: Page, x: f32, y: f32) fails { Error } {
     page.move_text_pos(x, y)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_move_text_pos2(mut page: Page, x: f32, y: f32) fails { Error } {
     page.move_text_pos2(x, y)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_text_matrix(
     mut page: Page,
     a: f32,
@@ -439,22 +537,27 @@ pub fn page_set_text_matrix(
     page.set_text_matrix(a, b, c, d, x, y)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_move_to_next_line(mut page: Page) fails { Error } {
     page.move_to_next_line()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_show_text_raw(mut page: Page, text: str) fails { Error } {
     page.show_text_raw(text)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_show_text_array_raw(mut page: Page, items: [TextArrayItem]) fails { Error } {
     page.show_text_array_raw(items)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_show_text_next_line_raw(mut page: Page, text: str) fails { Error } {
     page.show_text_next_line_raw(text)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_show_text_next_line_ex_raw(
     mut page: Page,
     word_space: f32,
@@ -464,6 +567,7 @@ pub fn page_show_text_next_line_ex_raw(
     page.show_text_next_line_ex_raw(word_space, char_space, text)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_text_out_raw(mut page: Page, xpos: f32, ypos: f32, text: str) fails { Error } {
     page.text_out_raw(xpos, ypos, text)?
 }
@@ -471,31 +575,37 @@ pub fn page_text_out_raw(mut page: Page, xpos: f32, ypos: f32, text: str) fails 
 // --- F3 Public API: Fonts, Encoders, Metric Text Operators (`include/hpdf.h`) ---
 
 /// Obtains (or creates and caches) a document `Font` handle (`HPDF_GetFont`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_font(mut doc: Document, font_name: str, encoding_name: Option<str>) -> Font fails { Error } {
     doc.get_font(font_name, encoding_name)?
 }
 
 /// Obtains a `FontDef` by name (`HPDF_GetFontDef`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_font_def(mut doc: Document, font_name: str) -> FontDef fails { Error } {
     doc.get_font_def(font_name)?
 }
 
 /// Obtains (or instantiates) a document `Encoder` by name (`HPDF_GetEncoder`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_encoder(mut doc: Document, encoding_name: str) -> Encoder fails { Error } {
     doc.get_encoder(encoding_name)?
 }
 
 /// Returns the document's active metadata `Encoder`, if any (`HPDF_GetCurrentEncoder`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_current_encoder(doc: Document) -> Option<Encoder> {
     doc.get_current_encoder()
 }
 
 /// Sets the active metadata `Encoder` (`HPDF_SetCurrentEncoder`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_current_encoder(mut doc: Document, encoding_name: str) fails { Error } {
     doc.set_current_encoder(encoding_name)?
 }
 
 /// Enables the `"UTF-8"` CMap encoder on `doc` (`HPDF_UseUTFEncodings`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn use_utf_encodings(mut doc: Document) fails { Error } {
     doc.use_utf_encodings()?
 }
@@ -504,53 +614,62 @@ pub fn use_utf_encodings(mut doc: Document) fails { Error } {
 
 /// Registers Japanese CID fonts (`MS-Gothic`, `MS-PGothic`, `MS-Mincho`, `MS-PMincho`
 /// and Bold/Italic variants) in `doc` (`HPDF_UseJPFonts`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn use_jp_fonts(mut doc: Document) fails { Error } {
     doc.use_jp_fonts()?
 }
 
 /// Registers Korean CID fonts (`DotumChe`, `Dotum`, `BatangChe`, `Batang` and Bold/Italic
 /// variants) in `doc` (`HPDF_UseKRFonts`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn use_kr_fonts(mut doc: Document) fails { Error } {
     doc.use_kr_fonts()?
 }
 
 /// Registers Simplified Chinese CID fonts (`SimSun`, `SimHei` and Bold/Italic variants)
 /// in `doc` (`HPDF_UseCNSFonts`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn use_cns_fonts(mut doc: Document) fails { Error } {
     doc.use_cns_fonts()?
 }
 
 /// Registers Traditional Chinese CID fonts (`MingLiU` and Bold/Italic variants)
 /// in `doc` (`HPDF_UseCNTFonts`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn use_cnt_fonts(mut doc: Document) fails { Error } {
     doc.use_cnt_fonts()?
 }
 
 /// Registers Japanese CMap encodings (`90ms-RKSJ-H`, `90ms-RKSJ-V`, `90msp-RKSJ-H`,
 /// `EUC-H`, `EUC-V`) in `doc` (`HPDF_UseJPEncodings`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn use_jp_encodings(mut doc: Document) fails { Error } {
     doc.use_jp_encodings()?
 }
 
 /// Registers Korean CMap encodings (`KSCms-UHC-H`, `KSCms-UHC-HW-H`, `KSCms-UHC-HW-V`,
 /// `KSC-EUC-H`, `KSC-EUC-V`) in `doc` (`HPDF_UseKREncodings`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn use_kr_encodings(mut doc: Document) fails { Error } {
     doc.use_kr_encodings()?
 }
 
 /// Registers Simplified Chinese CMap encodings (`GBK-EUC-H`, `GBK-EUC-V`, `GB-EUC-H`,
 /// `GB-EUC-V`) in `doc` (`HPDF_UseCNSEncodings`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn use_cns_encodings(mut doc: Document) fails { Error } {
     doc.use_cns_encodings()?
 }
 
 /// Registers Traditional Chinese CMap encodings (`ETen-B5-H`, `ETen-B5-V`)
 /// in `doc` (`HPDF_UseCNTEncodings`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn use_cnt_encodings(mut doc: Document) fails { Error } {
     doc.use_cnt_encodings()?
 }
 
 /// Loads a Type1 font from `.afm` and optional `.pfb` files (`HPDF_LoadType1FontFromFile`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn load_type1_font_from_file(
     mut doc: Document,
     afm_file_name: str,
@@ -560,6 +679,7 @@ pub fn load_type1_font_from_file(
 }
 
 /// Loads a TrueType font `.ttf` from disk (`HPDF_LoadTTFontFromFile`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn load_ttfont_from_file(
     mut doc: Document,
     file_name: str,
@@ -569,6 +689,7 @@ pub fn load_ttfont_from_file(
 }
 
 /// Loads a TrueType font from a `.ttc` collection at `index` (`HPDF_LoadTTFontFromFile2`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn load_ttfont_from_file2(
     mut doc: Document,
     file_name: str,
@@ -579,6 +700,7 @@ pub fn load_ttfont_from_file2(
 }
 
 /// Loads a TrueType font from memory (`HPDF_LoadTTFontFromMemory`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn load_ttfont_from_memory(
     mut doc: Document,
     buffer: [u8],
@@ -588,6 +710,7 @@ pub fn load_ttfont_from_memory(
 }
 
 /// Loads a standalone `FontDef` from a TrueType file (`HPDF_GetTTFontDefFromFile`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_ttfont_def_from_file(
     doc: Document,
     file_name: str,
@@ -596,46 +719,57 @@ pub fn get_ttfont_def_from_file(
     doc.get_ttfont_def_from_file(file_name, embedding)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn font_validate(font: Font) -> bool {
     font.validate()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn font_get_font_name(font: Font) -> str {
     font.get_font_name()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn font_get_encoding_name(font: Font) -> str {
     font.get_encoding_name()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn font_get_unicode_width(font: Font, code: u16) -> i32 {
     font.get_unicode_width(code)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn font_get_bbox(font: Font) -> Rect {
     font.get_bbox()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn font_get_ascent(font: Font) -> i32 {
     font.get_ascent()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn font_get_descent(font: Font) -> i32 {
     font.get_descent()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn font_get_x_height(font: Font) -> u32 {
     font.get_x_height()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn font_get_cap_height(font: Font) -> u32 {
     font.get_cap_height()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn font_text_width(font: Font, text: [u8]) -> TextWidth fails { Error } {
     font.text_width(text)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn font_measure_text(
     font: Font,
     text: [u8],
@@ -648,71 +782,88 @@ pub fn font_measure_text(
     font.measure_text(text, width, font_size, char_space, word_space, wordwrap)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn encoder_get_type(encoder: Encoder) -> EncoderType {
     encoder.get_type()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn encoder_get_byte_type(encoder: Encoder, text: [u8], index: u64) -> ByteType {
     encoder.get_byte_type(text, index)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn encoder_get_unicode(encoder: Encoder, code: u16) -> u16 {
     encoder.get_unicode(code)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn encoder_get_writing_mode(encoder: Encoder) -> WritingMode {
     encoder.get_writing_mode()
 }
 
 /// Returns true if `code` is in the encoder's JWW line-head forbidden list (`HPDF_Encoder_CheckJWWLineHead`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn encoder_check_jww_line_head(encoder: Encoder, code: u16) -> bool {
     encoder.check_jww_line_head(code)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_font_and_size(mut page: Page, font: Font, size: f32) fails { Error } {
     page.set_font_and_size(font, size)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_current_font(page: Page) -> Option<Font> {
     page.get_current_font()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_text_width(page: Page, text: str) -> f32 fails { Error } {
     page.text_width(text)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_text_width_bytes(page: Page, text: [u8]) -> f32 fails { Error } {
     page.text_width_bytes(text)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_measure_text(page: Page, text: str, width: f32, wordwrap: bool) -> (u64, f32) fails { Error } {
     page.measure_text(text, width, wordwrap)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_measure_text_bytes(page: Page, text: [u8], width: f32, wordwrap: bool) -> (u64, f32) fails { Error } {
     page.measure_text_bytes(text, width, wordwrap)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_show_text(mut page: Page, text: str) fails { Error } {
     page.show_text(text)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_show_text_bytes(mut page: Page, text: [u8]) fails { Error } {
     page.show_text_bytes(text)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_show_text_array(mut page: Page, items: [TextArrayItem]) fails { Error } {
     page.show_text_array(items)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_show_text_next_line(mut page: Page, text: str) fails { Error } {
     page.show_text_next_line(text)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_show_text_next_line_bytes(mut page: Page, text: [u8]) fails { Error } {
     page.show_text_next_line_bytes(text)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_show_text_next_line_ex(
     mut page: Page,
     word_space: f32,
@@ -722,6 +873,7 @@ pub fn page_show_text_next_line_ex(
     page.show_text_next_line_ex(word_space, char_space, text)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_show_text_next_line_ex_bytes(
     mut page: Page,
     word_space: f32,
@@ -731,14 +883,17 @@ pub fn page_show_text_next_line_ex_bytes(
     page.show_text_next_line_ex_bytes(word_space, char_space, text)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_text_out(mut page: Page, xpos: f32, ypos: f32, text: str) fails { Error } {
     page.text_out(xpos, ypos, text)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_text_out_bytes(mut page: Page, xpos: f32, ypos: f32, text: [u8]) fails { Error } {
     page.text_out_bytes(xpos, ypos, text)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_text_rect(
     mut page: Page,
     left: f32,
@@ -751,6 +906,7 @@ pub fn page_text_rect(
     page.text_rect(left, top, right, bottom, text, align)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_text_rect_bytes(
     mut page: Page,
     left: f32,
@@ -766,53 +922,65 @@ pub fn page_text_rect_bytes(
 // --- Additional F2 public API wrappers (`include/hpdf.h`) ---
 
 /// Frees the active document and resets compression/error state (`HPDF_FreeDocAll`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn free_doc_all(mut doc: Document) fails { Error } {
     doc.free_doc_all()?
 }
 
 /// Closes and invalidates the document handle (`HPDF_Free`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn close_document(mut doc: Document) {
     doc.close()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_pdf_version(doc: Document) -> PdfVer {
     doc.get_pdf_version()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_pdf_version(mut doc: Document, ver: PdfVer) {
     doc.set_pdf_version(ver)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_count(doc: Document) -> u64 {
     doc.page_count()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn remove_page(mut doc: Document, page_idx: u64) fails { Error } {
     doc.remove_page(page_idx)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn get_current_pages_idx(doc: Document) -> u64 {
     doc.get_current_pages_idx()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_current_pages_idx(mut doc: Document, pages_idx: u64) fails { Error } {
     doc.set_current_pages_idx(pages_idx)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_current_page(mut doc: Document, page_idx: u64) fails { Error } {
     doc.set_current_page_idx(page_idx)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn add_pages_to(mut doc: Document, parent_idx: u64) -> u64 fails { Error } {
     doc.add_pages_to(parent_idx)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn add_page_label(mut doc: Document, page_num: u32, move page_label: PdfDict) fails { Error } {
     doc.add_page_label(page_num, move page_label)?
 }
 
 /// Creates and registers a white-rectangle Form XObject in the document xref
 /// (`HPDF_Page_CreateXObjectAsWhiteRect`, adapted to Blood ownership).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_xobject_as_white_rect(
     mut doc: Document,
     left: f32,
@@ -823,10 +991,12 @@ pub fn page_create_xobject_as_white_rect(
     doc.create_xobject_as_white_rect(left, bottom, right, top)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_new_content_stream(mut doc: Document, page_idx: u64) -> ObjRef fails { Error } {
     doc.page_new_content_stream(page_idx)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_insert_shared_content_stream(
     mut doc: Document,
     page_idx: u64,
@@ -835,46 +1005,57 @@ pub fn page_insert_shared_content_stream(
     doc.page_insert_shared_content_stream(page_idx, shared_ref)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_filter(mut page: Page, filter: u32) {
     page.set_filter(filter)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_rendering_intent(mut page: Page, intent: str) fails { Error } {
     page.set_rendering_intent(intent)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_color_space_fill(mut page: Page, cs: ColorSpace) fails { Error } {
     page.set_color_space_fill(cs)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_color_space_stroke(mut page: Page, cs: ColorSpace) fails { Error } {
     page.set_color_space_stroke(cs)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_color_fill_sc(mut page: Page, comps: [f32]) fails { Error } {
     page.set_color_fill_sc(comps)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_color_stroke_sc(mut page: Page, comps: [f32]) fails { Error } {
     page.set_color_stroke_sc(comps)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_color_fill_scn(mut page: Page, comps: [f32], pattern_name: Option<str>) fails { Error } {
     page.set_color_fill_scn(comps, pattern_name)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_color_stroke_scn(mut page: Page, comps: [f32], pattern_name: Option<str>) fails { Error } {
     page.set_color_stroke_scn(comps, pattern_name)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_shading_ref(mut page: Page, shading_ref: ObjRef) fails { Error } {
     page.set_shading_ref(shading_ref)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_execute_xobject_ref(mut page: Page, xobj_ref: ObjRef) fails { Error } {
     page.execute_xobject_ref(xobj_ref)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_draw_image_ref(
     mut page: Page,
     image_ref: ObjRef,
@@ -890,11 +1071,13 @@ pub fn page_draw_image_ref(
 
 /// Loads a PNG image from a memory buffer (`HPDF_LoadPngImageFromMem`), returning its
 /// index handle in `doc.images`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn load_png_image_from_mem(mut doc: Document, buffer: [u8]) -> u64 fails { Error } {
     doc.load_png_image_from_mem(buffer)?
 }
 
 /// Loads a PNG image from `file_name` (`HPDF_LoadPngImageFromFile`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn load_png_image_from_file(
     mut doc: Document,
     file_name: str
@@ -903,6 +1086,7 @@ pub fn load_png_image_from_file(
 }
 
 /// Loads a PNG image from `file_name` with delayed pixel decoding (`HPDF_LoadPngImageFromFile2`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn load_png_image_from_file2(
     mut doc: Document,
     file_name: str
@@ -911,6 +1095,7 @@ pub fn load_png_image_from_file2(
 }
 
 /// Loads a JPEG image from `file_name` (`HPDF_LoadJpegImageFromFile`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn load_jpeg_image_from_file(
     mut doc: Document,
     file_name: str
@@ -919,11 +1104,13 @@ pub fn load_jpeg_image_from_file(
 }
 
 /// Loads a JPEG image from a memory buffer (`HPDF_LoadJpegImageFromMem`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn load_jpeg_image_from_mem(mut doc: Document, buffer: [u8]) -> u64 fails { Error } {
     doc.load_jpeg_image_from_mem(buffer)?
 }
 
 /// Loads an 8-bpc raw pixel image from `file_name` (`HPDF_LoadRawImageFromFile`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn load_raw_image_from_file(
     mut doc: Document,
     file_name: str,
@@ -935,6 +1122,7 @@ pub fn load_raw_image_from_file(
 }
 
 /// Loads a 1/2/4/8-bpc raw pixel image from memory (`HPDF_LoadRawImageFromMem`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn load_raw_image_from_mem(
     mut doc: Document,
     buffer: [u8],
@@ -948,6 +1136,7 @@ pub fn load_raw_image_from_mem(
 
 /// Loads a 1-bit CCITT Group 4 image from memory (`HPDF_Image_LoadRaw1BitImageFromMem`).
 /// Uses `BitPolarity` for `black_is1` to keep zero lint findings while preserving all 7 parameters.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn image_load_raw1bit_image_from_mem(
     mut doc: Document,
     buf: [u8],
@@ -960,42 +1149,52 @@ pub fn image_load_raw1bit_image_from_mem(
     doc.load_raw1bit_image_from_mem(buf, width, height, line_width, polarity, top_is_first)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn image_validate(image: Image) -> bool {
     image.validate()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn image_get_size(image: Image) -> Point {
     image.get_size()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn image_get_size2(image: Image) -> Point fails { Error } {
     image.get_size2()?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn image_get_width(image: Image) -> u32 {
     image.get_width()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn image_get_height(image: Image) -> u32 {
     image.get_height()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn image_get_bits_per_component(image: Image) -> u32 {
     image.get_bits_per_component()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn image_get_color_space(image: Image) -> Option<str> {
     image.get_color_space()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn image_add_smask(mut image: Image, smask: Image) fails { Error } {
     image.add_smask(smask)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_image_add_smask(mut doc: Document, image_idx: u64, smask_idx: u64) fails { Error } {
     doc.image_add_smask(image_idx, smask_idx)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn image_set_color_mask(
     mut image: Image,
     rmin: u32,
@@ -1008,30 +1207,37 @@ pub fn image_set_color_mask(
     image.set_color_mask(rmin, rmax, gmin, gmax, bmin, bmax)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn image_set_mask_image(mut image: Image, mut mask_image: Image) fails { Error } {
     image.set_mask_image(mut mask_image)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_image_set_mask_image(mut doc: Document, image_idx: u64, mask_idx: u64) fails { Error } {
     doc.image_set_mask_image(image_idx, mask_idx)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn image_set_mask(mut image: Image, mask: bool) fails { Error } {
     image.set_mask(mask)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn image_set_color_space(mut image: Image, move colorspace: PdfArray) fails { Error } {
     image.set_color_space(move colorspace)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn image_set_rendering_intent(mut image: Image, intent: str) fails { Error } {
     image.set_rendering_intent(intent)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn image_as_xobject(image: Image) -> XObject {
     image.as_xobject()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_draw_image(
     mut page: Page,
     image: Image,
@@ -1043,6 +1249,7 @@ pub fn page_draw_image(
     page.draw_image(image, x, y, width, height)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_page_draw_image(
     mut doc: Document,
     page_idx: u64,
@@ -1056,6 +1263,7 @@ pub fn doc_page_draw_image(
 }
 
 /// Creates a Form `XObject` from `doc.images[image_idx]` (`HPDF_Page_CreateXObjectFromImage`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_xobject_from_image(
     mut doc: Document,
     page_idx: u64,
@@ -1067,6 +1275,7 @@ pub fn page_create_xobject_from_image(
 }
 
 /// Creates a Form `XObject` from an `Image` value (`HPDF_Page_CreateXObjectFromImage`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn create_xobject_from_image_obj(
     mut doc: Document,
     rect: Rect,
@@ -1076,155 +1285,193 @@ pub fn create_xobject_from_image_obj(
     doc.create_xobject_from_image(rect, image, zoom)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_execute_xobject(mut page: Page, obj: XObject) fails { Error } {
     page.execute_xobject(obj)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_page_execute_xobject(mut doc: Document, page_idx: u64, obj: XObject) fails { Error } {
     doc.page_execute_xobject(page_idx, obj)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_execute_image(mut page: Page, image: Image) fails { Error } {
     page.execute_image(image)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_page_execute_image(mut doc: Document, page_idx: u64, image_idx: u64) fails { Error } {
     doc.page_execute_image(page_idx, image_idx)?
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_show_text_with_advance(mut page: Page, text: str, advance_width: f32) fails { Error } {
     page.show_text_with_advance(text, advance_width)?
 }
 
 // Page state getters (`HPDF_Page_Get*`)
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_media_box(page: Page) -> Rect {
     page.get_media_box()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_width(page: Page) -> f32 {
     page.get_width()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_height(page: Page) -> f32 {
     page.get_height()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_gmode(page: Page) -> u32 {
     page.get_gmode()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_current_pos(page: Page) -> Point {
     page.get_current_pos()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_current_text_pos(page: Page) -> Point {
     page.get_current_text_pos()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_current_font_ref(page: Page) -> Option<ObjRef> {
     page.get_current_font_ref()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_current_font_size(page: Page) -> f32 {
     page.get_current_font_size()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_trans_matrix(page: Page) -> TransMatrix {
     page.get_trans_matrix()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_line_width(page: Page) -> f32 {
     page.get_line_width()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_line_cap(page: Page) -> LineCap {
     page.get_line_cap()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_line_join(page: Page) -> LineJoin {
     page.get_line_join()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_miter_limit(page: Page) -> f32 {
     page.get_miter_limit()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_dash(page: Page) -> DashMode {
     page.get_dash()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_flat(page: Page) -> f32 {
     page.get_flat()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_char_space(page: Page) -> f32 {
     page.get_char_space()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_word_space(page: Page) -> f32 {
     page.get_word_space()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_horizontal_scalling(page: Page) -> f32 {
     page.get_horizontal_scalling()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_horizontal_scaling(page: Page) -> f32 {
     page.get_horizontal_scaling()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_text_leading(page: Page) -> f32 {
     page.get_text_leading()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_text_rendering_mode(page: Page) -> TextRenderingMode {
     page.get_text_rendering_mode()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_text_rise(page: Page) -> f32 {
     page.get_text_rise()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_text_raise(page: Page) -> f32 {
     page.get_text_raise()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_rgb_fill(page: Page) -> RgbColor {
     page.get_rgb_fill()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_rgb_stroke(page: Page) -> RgbColor {
     page.get_rgb_stroke()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_cmyk_fill(page: Page) -> CmykColor {
     page.get_cmyk_fill()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_cmyk_stroke(page: Page) -> CmykColor {
     page.get_cmyk_stroke()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_gray_fill(page: Page) -> f32 {
     page.get_gray_fill()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_gray_stroke(page: Page) -> f32 {
     page.get_gray_stroke()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_stroking_color_space(page: Page) -> Option<ColorSpace> {
     page.get_stroking_color_space()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_filling_color_space(page: Page) -> Option<ColorSpace> {
     page.get_filling_color_space()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_text_matrix(page: Page) -> TransMatrix {
     page.get_text_matrix()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_get_gstate_depth(page: Page) -> u32 {
     page.get_gstate_depth()
 }
@@ -1956,16 +2203,19 @@ test "milestone 4 multipage PDF with JPEG, PNG, Raw, CCITT, Form XObject and ext
 // --- Encryption ---
 
 /// Enables PDF encryption (`Encrypt` dictionary initialized lazily if absent).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_set_encrypt_on(mut doc: Document) fails { Error } {
     doc.set_encrypt_on()?
 }
 
 /// Disables PDF encryption on `doc`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_set_encrypt_off(mut doc: Document) fails { Error } {
     doc.set_encrypt_off()?
 }
 
 /// Sets owner and user passwords and enables encryption (`HPDF_SetPassword`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_password(
     mut doc: Document,
     owner_passwd: str,
@@ -1975,11 +2225,13 @@ pub fn set_password(
 }
 
 /// Sets document permission bitmask (`HPDF_SetPermission`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_permission(mut doc: Document, permission: u32) fails { Error } {
     doc.set_permission(permission)?
 }
 
 /// Sets RC4 encryption revision and key length in bytes (`HPDF_SetEncryptionMode`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_encryption_mode(
     mut doc: Document,
     mode: EncryptMode,
@@ -1991,21 +2243,25 @@ pub fn set_encryption_mode(
 // --- PDF/A & ICC OutputIntents ---
 
 /// Configures PDF/A conformance level (`HPDF_SetPDFAConformance`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_pdfa_conformance(mut doc: Document, pdfa_type: PdfAType) fails { Error } {
     doc.set_pdfa_conformance(pdfa_type)?
 }
 
 /// Appends an XMP extension XML snippet (`HPDF_AddPDFAXmpExtension`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn add_pdfa_xmp_extension(mut doc: Document, xmp_ext: str) fails { Error } {
     doc.add_pdfa_xmp_extension(xmp_ext)?
 }
 
 /// Clears all XMP extensions registered on `doc` (`HPDF_PDFA_ClearXmpExtensions`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn clear_pdfa_xmp_extensions(mut doc: Document) {
     doc.clear_pdfa_xmp_extensions()
 }
 
 /// Loads an ICC profile from bytes (`HPDF_ICC_LoadIccFromMem`), returning its document index.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn icc_load_from_mem(
     mut doc: Document,
     icc_data: [u8],
@@ -2015,6 +2271,7 @@ pub fn icc_load_from_mem(
 }
 
 /// Loads an ICC profile from file (`HPDF_LoadIccProfileFromFile`), returning its document index.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn load_icc_profile_from_file(
     mut doc: Document,
     icc_file_name: str,
@@ -2024,6 +2281,7 @@ pub fn load_icc_profile_from_file(
 }
 
 /// Creates an `[/ICCBased ...]` color space array for `doc.icc_profiles[icc_idx]` (`HPDF_AddColorspaceFromProfile`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_add_colorspace_from_profile(
     doc: Document,
     icc_idx: u64
@@ -2032,6 +2290,7 @@ pub fn doc_add_colorspace_from_profile(
 }
 
 /// Appends a PDF/A `OutputIntent` entry referencing `doc.icc_profiles[icc_idx]` (`HPDF_AppendOutputIntents`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn append_output_intents(
     mut doc: Document,
     icc_name: str,
@@ -2041,6 +2300,7 @@ pub fn append_output_intents(
 }
 
 /// Creates a PDF/X `OutputIntent` entry (`HPDF_OutputIntent_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn output_intent_new(
     mut doc: Document,
     identifier: str,
@@ -2053,16 +2313,19 @@ pub fn output_intent_new(
 }
 
 /// Registers an `OutputIntent` entry created by `output_intent_new` in the catalog (`HPDF_AddIntent`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn add_intent(mut doc: Document, intent_idx: u64) fails { Error } {
     doc.add_intent(intent_idx)?
 }
 
 /// Generates trailer `/ID` if absent (`HPDF_PDFA_GenerateID`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn pdfa_generate_id(mut doc: Document) fails { Error } {
     doc.pdfa_generate_id()?
 }
 
 /// Attaches PDF/A structure and XMP `/Metadata` stream (`HPDF_PDFA_AddXmpMetadata`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn pdfa_add_xmp_metadata(mut doc: Document) fails { Error } {
     doc.pdfa_add_xmp_metadata()?
 }
@@ -2070,6 +2333,7 @@ pub fn pdfa_add_xmp_metadata(mut doc: Document) fails { Error } {
 // --- PageLabels ---
 
 /// Adds a styled page label range starting at 0-based page index `page_num` (`HPDF_AddPageLabel`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn add_page_label_styled(
     mut doc: Document,
     page_num: u32,
@@ -2083,21 +2347,25 @@ pub fn add_page_label_styled(
 // --- Destinations & OpenAction ---
 
 /// Creates a `Destination` targeting `page_idx` (`HPDF_Page_CreateDestination`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_destination(mut doc: Document, page_idx: u64) -> u64 fails { Error } {
     doc.page_create_destination(page_idx)?
 }
 
 /// Sets `/OpenAction` on catalog to `doc.destinations[dst_idx]` (`HPDF_SetOpenAction`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn set_open_action_dest(mut doc: Document, dst_idx: Option<u64>) fails { Error } {
     doc.set_open_action_dest(dst_idx)?
 }
 
 /// Validates a `Destination` handle (`HPDF_Destination_Validate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn destination_validate(dst: Destination) -> bool {
     dst.validate()
 }
 
 /// Sets destination to `/XYZ left top zoom` (`HPDF_Destination_SetXYZ`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn destination_set_xyz(
     mut dst: Destination,
     left: f32,
@@ -2108,21 +2376,25 @@ pub fn destination_set_xyz(
 }
 
 /// Sets destination to `/Fit` (`HPDF_Destination_SetFit`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn destination_set_fit(mut dst: Destination) fails { Error } {
     dst.set_fit()?
 }
 
 /// Sets destination to `/FitH top` (`HPDF_Destination_SetFitH`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn destination_set_fit_h(mut dst: Destination, top: f32) fails { Error } {
     dst.set_fit_h(top)?
 }
 
 /// Sets destination to `/FitV left` (`HPDF_Destination_SetFitV`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn destination_set_fit_v(mut dst: Destination, left: f32) fails { Error } {
     dst.set_fit_v(left)?
 }
 
 /// Sets destination to `/FitR left bottom right top` (`HPDF_Destination_SetFitR`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn destination_set_fit_r(
     mut dst: Destination,
     left: f32,
@@ -2134,16 +2406,19 @@ pub fn destination_set_fit_r(
 }
 
 /// Sets destination to `/FitB` (`HPDF_Destination_SetFitB`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn destination_set_fit_b(mut dst: Destination) fails { Error } {
     dst.set_fit_b()?
 }
 
 /// Sets destination to `/FitBH top` (`HPDF_Destination_SetFitBH`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn destination_set_fit_bh(mut dst: Destination, top: f32) fails { Error } {
     dst.set_fit_bh(top)?
 }
 
 /// Sets destination to `/FitBV left` (`HPDF_Destination_SetFitBV`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn destination_set_fit_bv(mut dst: Destination, left: f32) fails { Error } {
     dst.set_fit_bv(left)?
 }
@@ -2151,6 +2426,7 @@ pub fn destination_set_fit_bv(mut dst: Destination, left: f32) fails { Error } {
 // --- Outlines ---
 
 /// Creates an outline item under `parent_idx` (`HPDF_CreateOutline`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn create_outline(
     mut doc: Document,
     parent_idx: Option<u64>,
@@ -2161,6 +2437,7 @@ pub fn create_outline(
 }
 
 /// Byte-slice variant of `create_outline`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn create_outline_bytes(
     mut doc: Document,
     parent_idx: Option<u64>,
@@ -2171,6 +2448,7 @@ pub fn create_outline_bytes(
 }
 
 /// Binds an outline item's `/Dest` to `doc.destinations[dst_idx]` (`HPDF_Outline_SetDestination`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn outline_set_destination(
     mut doc: Document,
     outline_idx: u64,
@@ -2180,6 +2458,7 @@ pub fn outline_set_destination(
 }
 
 /// Sets whether outline item `outline_idx` is open (`HPDF_Outline_SetOpened`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn outline_set_opened(
     mut doc: Document,
     outline_idx: u64,
@@ -2189,36 +2468,43 @@ pub fn outline_set_opened(
 }
 
 /// Validates an `Outline` handle (`HPDF_Outline_Validate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn outline_validate(o: Outline) -> bool {
     o.validate()
 }
 
 /// Returns whether outline item `o` is opened (`HPDF_Outline_GetOpened`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn outline_get_opened(o: Outline) -> bool {
     o.get_opened()
 }
 
 /// Returns the first child index of `o` (`HPDF_Outline_GetFirst`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn outline_get_first(o: Outline) -> Option<u64> {
     o.get_first()
 }
 
 /// Returns the last child index of `o` (`HPDF_Outline_GetLast`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn outline_get_last(o: Outline) -> Option<u64> {
     o.get_last()
 }
 
 /// Returns the previous sibling index of `o` (`HPDF_Outline_GetPrev`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn outline_get_prev(o: Outline) -> Option<u64> {
     o.get_prev()
 }
 
 /// Returns the next sibling index of `o` (`HPDF_Outline_GetNext`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn outline_get_next(o: Outline) -> Option<u64> {
     o.get_next()
 }
 
 /// Returns the parent index of `o` (`HPDF_Outline_GetParent`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn outline_get_parent(o: Outline) -> Option<u64> {
     o.get_parent()
 }
@@ -2226,6 +2512,7 @@ pub fn outline_get_parent(o: Outline) -> Option<u64> {
 // --- Attachments / EmbeddedFiles ---
 
 /// Attaches a file from disk into `doc`'s `/EmbeddedFiles` name tree (`HPDF_AttachFile`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn attach_file(
     mut doc: Document,
     file_path: str
@@ -2234,6 +2521,7 @@ pub fn attach_file(
 }
 
 /// Attaches an in-memory buffer into `doc`'s `/EmbeddedFiles` name tree.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn attach_file_from_mem(
     mut doc: Document,
     file_name: str,
@@ -2243,16 +2531,19 @@ pub fn attach_file_from_mem(
 }
 
 /// Validates an `EmbeddedFile` handle (`HPDF_EmbeddedFile_Validate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn embedded_file_validate(ef: EmbeddedFile) -> bool {
     ef.validate()
 }
 
 /// Sets `/F` and `/UF` on an embedded file (`HPDF_EmbeddedFile_SetName`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn embedded_file_set_name(mut ef: EmbeddedFile, new_name: str) fails { Error } {
     ef.set_name(new_name)?
 }
 
 /// Sets `/Desc` on an embedded file (`HPDF_EmbeddedFile_SetDescription`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn embedded_file_set_description(
     mut ef: EmbeddedFile,
     new_description: str
@@ -2261,11 +2552,13 @@ pub fn embedded_file_set_description(
 }
 
 /// Sets MIME `/Subtype` on an embedded file stream (`HPDF_EmbeddedFile_SetSubtype`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn embedded_file_set_subtype(mut ef: EmbeddedFile, subtype: str) fails { Error } {
     ef.set_subtype(subtype)?
 }
 
 /// Sets `/AFRelationship` on an embedded file (`HPDF_EmbeddedFile_SetAFRelationship`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn embedded_file_set_af_relationship(
     mut ef: EmbeddedFile,
     rel: AFRelationship
@@ -2274,11 +2567,13 @@ pub fn embedded_file_set_af_relationship(
 }
 
 /// Sets `/Params /Size` on an embedded file stream (`HPDF_EmbeddedFile_SetSize`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn embedded_file_set_size(mut ef: EmbeddedFile, size: u64) fails { Error } {
     ef.set_size(size)?
 }
 
 /// Sets `/Params /CreationDate` on an embedded file (`HPDF_EmbeddedFile_SetCreationDate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn embedded_file_set_creation_date(
     mut ef: EmbeddedFile,
     creation_date: Date
@@ -2287,6 +2582,7 @@ pub fn embedded_file_set_creation_date(
 }
 
 /// Sets `/Params /ModDate` on an embedded file (`HPDF_EmbeddedFile_SetLastModificationDate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn embedded_file_set_last_modification_date(
     mut ef: EmbeddedFile,
     last_modification_date: Date
@@ -2297,6 +2593,7 @@ pub fn embedded_file_set_last_modification_date(
 // --- Annotations ---
 
 /// Creates a Text annotation on `page_idx` (`HPDF_Page_CreateTextAnnot`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_text_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2308,6 +2605,7 @@ pub fn page_create_text_annot(
 }
 
 /// Byte-slice variant of `page_create_text_annot`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_text_annot_bytes(
     mut doc: Document,
     page_idx: u64,
@@ -2319,6 +2617,7 @@ pub fn page_create_text_annot_bytes(
 }
 
 /// Creates a FreeText annotation on `page_idx` (`HPDF_Page_CreateFreeTextAnnot`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_free_text_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2330,6 +2629,7 @@ pub fn page_create_free_text_annot(
 }
 
 /// Creates a Line annotation on `page_idx` (`HPDF_Page_CreateLineAnnot`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_line_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2340,6 +2640,7 @@ pub fn page_create_line_annot(
 }
 
 /// Creates a Widget annotation on `page_idx` (`HPDF_Page_CreateWidgetAnnot`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_widget_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2349,6 +2650,7 @@ pub fn page_create_widget_annot(
 }
 
 /// Creates a Widget annotation visible only in print (`HPDF_Page_CreateWidgetAnnot_WhiteOnlyWhilePrint`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_widget_annot_white_only_while_print(
     mut doc: Document,
     page_idx: u64,
@@ -2358,6 +2660,7 @@ pub fn page_create_widget_annot_white_only_while_print(
 }
 
 /// Creates a Link annotation on `page_idx` (`HPDF_Page_CreateLinkAnnot`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_link_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2368,6 +2671,7 @@ pub fn page_create_link_annot(
 }
 
 /// Creates a URI Link annotation on `page_idx` (`HPDF_Page_CreateURILinkAnnot`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_uri_link_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2378,6 +2682,7 @@ pub fn page_create_uri_link_annot(
 }
 
 /// Creates a text markup annotation (`HPDF_Page_CreateTextMarkupAnnot`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_text_markup_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2390,6 +2695,7 @@ pub fn page_create_text_markup_annot(
 }
 
 /// Creates a Highlight annotation (`HPDF_Page_CreateHighlightAnnot`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_highlight_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2401,6 +2707,7 @@ pub fn page_create_highlight_annot(
 }
 
 /// Creates an Underline annotation (`HPDF_Page_CreateUnderlineAnnot`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_underline_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2412,6 +2719,7 @@ pub fn page_create_underline_annot(
 }
 
 /// Creates a Squiggly annotation (`HPDF_Page_CreateSquigglyAnnot`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_squiggly_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2423,6 +2731,7 @@ pub fn page_create_squiggly_annot(
 }
 
 /// Creates a StrikeOut annotation (`HPDF_Page_CreateStrikeOutAnnot`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_strike_out_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2434,6 +2743,7 @@ pub fn page_create_strike_out_annot(
 }
 
 /// Creates a Popup annotation referencing `parent_annot_idx` (`HPDF_Page_CreatePopupAnnot`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_popup_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2444,6 +2754,7 @@ pub fn page_create_popup_annot(
 }
 
 /// Creates a Stamp annotation (`HPDF_Page_CreateStampAnnot`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_stamp_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2456,6 +2767,7 @@ pub fn page_create_stamp_annot(
 }
 
 /// Creates a Projection annotation (`HPDF_Page_CreateProjectionAnnot`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_projection_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2467,6 +2779,7 @@ pub fn page_create_projection_annot(
 }
 
 /// Creates a Square annotation (`HPDF_Page_CreateSquareAnnot`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_square_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2478,6 +2791,7 @@ pub fn page_create_square_annot(
 }
 
 /// Creates a Circle annotation (`HPDF_Page_CreateCircleAnnot`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_circle_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2489,6 +2803,7 @@ pub fn page_create_circle_annot(
 }
 
 /// Creates a 3D annotation (`HPDF_Page_Create3DAnnot`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_3d_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2501,6 +2816,7 @@ pub fn page_create_3d_annot(
 }
 
 /// Binds a JavaScript action to `doc.annotations[annot_idx]` (`HPDF_LinkAnnot_SetJavaScript`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_link_annot_set_javascript(
     mut doc: Document,
     annot_idx: u64,
@@ -2510,6 +2826,7 @@ pub fn doc_link_annot_set_javascript(
 }
 
 /// Binds a popup annotation to `doc.annotations[annot_idx]` (`HPDF_MarkupAnnot_SetPopup`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_markup_annot_set_popup(
     mut doc: Document,
     annot_idx: u64,
@@ -2519,6 +2836,7 @@ pub fn doc_markup_annot_set_popup(
 }
 
 /// Binds a 3D view reference to `doc.annotations[annot_idx]` (`HPDF_Annot_Set3DView`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_annot_set_3d_view(
     mut doc: Document,
     annot_idx: u64,
@@ -2529,6 +2847,7 @@ pub fn doc_annot_set_3d_view(
 }
 
 /// Binds an `ExData` entry to a projection annotation (`HPDF_ProjectionAnnot_SetExData`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_projection_annot_set_ex_data(
     mut doc: Document,
     annot_idx: u64,
@@ -2538,16 +2857,19 @@ pub fn doc_projection_annot_set_ex_data(
 }
 
 /// Validates an `Annotation` handle (`HPDF_Annotation_Validate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn annot_validate(annot: Annotation) -> bool {
     annot.validate()
 }
 
 /// Sets `/F` flags on an `Annotation` (`HPDF_Annotation_SetFlags`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn annot_set_flags(mut annot: Annotation, flags: u32) fails { Error } {
     annot.set_flags(flags)?
 }
 
 /// Sets `/BS` border style on an `Annotation` (`HPDF_Annotation_SetBorderStyle`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn annot_set_border_style(
     mut annot: Annotation,
     subtype: BSSubtype,
@@ -2560,6 +2882,7 @@ pub fn annot_set_border_style(
 }
 
 /// Sets `/Border` on a Link annotation (`HPDF_LinkAnnot_SetBorderStyle`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn link_annot_set_border_style(
     mut annot: Annotation,
     width: f32,
@@ -2570,6 +2893,7 @@ pub fn link_annot_set_border_style(
 }
 
 /// Sets `/H` highlight mode on a Link annotation (`HPDF_LinkAnnot_SetHighlightMode`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn link_annot_set_highlight_mode(
     mut annot: Annotation,
     mode: AnnotHighlightMode
@@ -2578,71 +2902,85 @@ pub fn link_annot_set_highlight_mode(
 }
 
 /// Sets icon on a Text annotation (`HPDF_TextAnnot_SetIcon`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn text_annot_set_icon(mut annot: Annotation, icon: AnnotIcon) fails { Error } {
     annot.text_set_icon(icon)?
 }
 
 /// Sets opened state on a Text annotation (`HPDF_TextAnnot_SetOpened`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn text_annot_set_opened(mut annot: Annotation, opened: bool) fails { Error } {
     annot.text_set_opened(opened)?
 }
 
 /// Sets opened state on a Popup annotation (`HPDF_PopupAnnot_SetOpened`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn popup_annot_set_opened(mut annot: Annotation, opened: bool) fails { Error } {
     annot.popup_set_opened(opened)?
 }
 
 /// Sets RGB color `/C` on an annotation (`HPDF_Annot_SetRGBColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn annot_set_rgb_color(mut annot: Annotation, color: RgbColor) fails { Error } {
     annot.set_rgb_color(color)?
 }
 
 /// Sets CMYK color `/C` on an annotation (`HPDF_Annot_SetCMYKColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn annot_set_cmyk_color(mut annot: Annotation, color: CmykColor) fails { Error } {
     annot.set_cmyk_color(color)?
 }
 
 /// Sets Gray color `/C` on an annotation (`HPDF_Annot_SetGrayColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn annot_set_gray_color(mut annot: Annotation, color: f32) fails { Error } {
     annot.set_gray_color(color)?
 }
 
 /// Sets transparent `/C []` on an annotation (`HPDF_Annot_SetNoColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn annot_set_no_color(mut annot: Annotation) fails { Error } {
     annot.set_no_color()?
 }
 
 /// Sets markup annotation `/T` title (`HPDF_MarkupAnnot_SetTitle`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn markup_annot_set_title(mut annot: Annotation, name: str) fails { Error } {
     annot.markup_set_title(name)?
 }
 
 /// Sets markup annotation `/Subj` subject (`HPDF_MarkupAnnot_SetSubject`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn markup_annot_set_subject(mut annot: Annotation, name: str) fails { Error } {
     annot.markup_set_subject(name)?
 }
 
 /// Sets markup annotation `/CreationDate` (`HPDF_MarkupAnnot_SetCreationDate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn markup_annot_set_creation_date(mut annot: Annotation, value: Date) fails { Error } {
     annot.markup_set_creation_date(value)?
 }
 
 /// Sets markup annotation `/CA` transparency (`HPDF_MarkupAnnot_SetTransparency`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn markup_annot_set_transparency(mut annot: Annotation, value: f32) fails { Error } {
     annot.markup_set_transparency(value)?
 }
 
 /// Sets markup annotation `/IT` intent (`HPDF_MarkupAnnot_SetIntent`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn markup_annot_set_intent(mut annot: Annotation, intent: AnnotIntent) fails { Error } {
     annot.markup_set_intent(intent)?
 }
 
 /// Sets markup annotation `/RD` rect diff (`HPDF_MarkupAnnot_SetRectDiff`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn markup_annot_set_rect_diff(mut annot: Annotation, rect: Rect) fails { Error } {
     annot.markup_set_rect_diff(rect)?
 }
 
 /// Sets markup annotation `/BE` cloud border effect (`HPDF_MarkupAnnot_SetCloudEffect`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn markup_annot_set_cloud_effect(
     mut annot: Annotation,
     cloud_intensity: i32
@@ -2651,6 +2989,7 @@ pub fn markup_annot_set_cloud_effect(
 }
 
 /// Sets markup annotation `/IC` interior RGB color (`HPDF_MarkupAnnot_SetInteriorRGBColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn markup_annot_set_interior_rgb_color(
     mut annot: Annotation,
     color: RgbColor
@@ -2659,6 +2998,7 @@ pub fn markup_annot_set_interior_rgb_color(
 }
 
 /// Sets markup annotation `/IC` interior CMYK color (`HPDF_MarkupAnnot_SetInteriorCMYKColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn markup_annot_set_interior_cmyk_color(
     mut annot: Annotation,
     color: CmykColor
@@ -2667,16 +3007,19 @@ pub fn markup_annot_set_interior_cmyk_color(
 }
 
 /// Sets markup annotation `/IC` interior Gray color (`HPDF_MarkupAnnot_SetInteriorGrayColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn markup_annot_set_interior_gray_color(mut annot: Annotation, color: f32) fails { Error } {
     annot.markup_set_interior_gray_color(color)?
 }
 
 /// Sets markup annotation `/IC` interior transparent (`HPDF_MarkupAnnot_SetInteriorTransparent`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn markup_annot_set_interior_transparent(mut annot: Annotation) fails { Error } {
     annot.markup_set_interior_transparent()?
 }
 
 /// Sets `/QuadPoints` on a text markup annotation (`HPDF_TextMarkupAnnot_SetQuadPoints`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn text_markup_annot_set_quad_points(
     mut annot: Annotation,
     lb: Point,
@@ -2688,6 +3031,7 @@ pub fn text_markup_annot_set_quad_points(
 }
 
 /// Sets `/LE` line ending styles on a FreeText annotation (`HPDF_FreeTextAnnot_SetLineEndingStyle`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn free_text_annot_set_line_ending_style(
     mut annot: Annotation,
     start_style: LineAnnotEndingStyle,
@@ -2697,11 +3041,13 @@ pub fn free_text_annot_set_line_ending_style(
 }
 
 /// Sets `/DS` default style string on a FreeText annotation (`HPDF_FreeTextAnnot_SetDefaultStyle`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn free_text_annot_set_default_style(mut annot: Annotation, style: str) fails { Error } {
     annot.free_text_set_default_style(style)?
 }
 
 /// Sets a 3-point callout line `/CL` on a FreeText annotation (`HPDF_FreeTextAnnot_Set3PointCalloutLine`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn free_text_annot_set_3point_callout_line(
     mut annot: Annotation,
     start_pt: Point,
@@ -2712,6 +3058,7 @@ pub fn free_text_annot_set_3point_callout_line(
 }
 
 /// Sets a 2-point callout line `/CL` on a FreeText annotation (`HPDF_FreeTextAnnot_Set2PointCalloutLine`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn free_text_annot_set_2point_callout_line(
     mut annot: Annotation,
     start_pt: Point,
@@ -2721,6 +3068,7 @@ pub fn free_text_annot_set_2point_callout_line(
 }
 
 /// Sets `/L` endpoints and `/LE` styles on a Line annotation (`HPDF_LineAnnot_SetPosition`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn line_annot_set_position(
     mut annot: Annotation,
     start_pt: Point,
@@ -2732,6 +3080,7 @@ pub fn line_annot_set_position(
 }
 
 /// Sets leader line lengths on a Line annotation (`HPDF_LineAnnot_SetLeader`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn line_annot_set_leader(
     mut annot: Annotation,
     leader_len: i32,
@@ -2742,6 +3091,7 @@ pub fn line_annot_set_leader(
 }
 
 /// Sets caption options on a Line annotation (`HPDF_LineAnnot_SetCaption`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn line_annot_set_caption(
     mut annot: Annotation,
     show_caption: bool,
@@ -2755,6 +3105,7 @@ pub fn line_annot_set_caption(
 // --- Shading ---
 
 /// Creates a Type-4 Free-Form Triangle Mesh shading (`HPDF_Shading_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn shading_new(
     mut doc: Document,
     shading_type: ShadingType,
@@ -2768,6 +3119,7 @@ pub fn shading_new(
 }
 
 /// Appends an RGB vertex to `shading` (`HPDF_Shading_AddVertexRGB`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn shading_add_vertex_rgb(
     mut shading: Shading,
     edge_flag: ShadingEdgeFlag,
@@ -2781,11 +3133,13 @@ pub fn shading_add_vertex_rgb(
 }
 
 /// Paints `shading` onto `page` (`HPDF_Page_SetShading`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_set_shading(mut page: Page, shading: Shading) fails { Error } {
     page.set_shading(shading)?
 }
 
 /// Paints `doc.shadings[shading_idx]` onto `doc.pages_tree.pages[page_idx]` (`HPDF_Page_SetShading`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_page_set_shading(
     mut doc: Document,
     page_idx: u64,
@@ -2797,11 +3151,13 @@ pub fn doc_page_set_shading(
 // --- ExData & U3D / 3D Views / 3D Measures / JavaScript ---
 
 /// Creates an `ExData` dictionary (`HPDF_Page_Create3DAnnotExData`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_3d_annot_ex_data(mut doc: Document, page_idx: u64) -> u64 fails { Error } {
     doc.page_create_3d_annot_ex_data(page_idx)?
 }
 
 /// Binds `doc.measures_3d[measure_idx]` to `doc.exdatas[exdata_idx]` (`HPDF_3DAnnotExData_Set3DMeasurement`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_exdata_set_3d_measurement(
     mut doc: Document,
     exdata_idx: u64,
@@ -2811,11 +3167,13 @@ pub fn doc_exdata_set_3d_measurement(
 }
 
 /// Creates a JavaScript object on `doc` (`HPDF_CreateJavaScript`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn create_javascript(mut doc: Document, code: str) -> u64 fails { Error } {
     doc.create_javascript(code)?
 }
 
 /// Loads a JavaScript source file onto `doc` (`HPDF_LoadJSFromFile`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn load_js_from_file(
     mut doc: Document,
     filename: str
@@ -2824,11 +3182,13 @@ pub fn load_js_from_file(
 }
 
 /// Loads a U3D/PRC model from memory (`HPDF_LoadU3DFromMem`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn load_u3d_from_mem(mut doc: Document, data: [u8]) -> u64 fails { Error } {
     doc.load_u3d_from_mem(data)?
 }
 
 /// Loads a U3D/PRC model from file (`HPDF_LoadU3DFromFile`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn load_u3d_from_file(
     mut doc: Document,
     filename: str
@@ -2837,16 +3197,19 @@ pub fn load_u3d_from_file(
 }
 
 /// Creates an indirect `View3D` on `doc` (`HPDF_Create3DView`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn create_3d_view(mut doc: Document, name: str) -> u64 fails { Error } {
     doc.create_3d_view(name)?
 }
 
 /// Creates a direct standalone `View3D` (`HPDF_Create3DView` without registration).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn create_direct_3d_view(name: str) -> View3D fails { Error } {
     View3D.create(name)?
 }
 
 /// Creates and attaches a `View3D` on `doc.u3ds[u3d_idx]` (`HPDF_Page_Create3DView`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_3d_view(
     mut doc: Document,
     page_idx: u64,
@@ -2858,6 +3221,7 @@ pub fn page_create_3d_view(
 }
 
 /// Appends `doc.views_3d[view_idx]` to `doc.u3ds[u3d_idx]` (`HPDF_U3D_Add3DView`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_u3d_add_3d_view(
     mut doc: Document,
     u3d_idx: u64,
@@ -2867,6 +3231,7 @@ pub fn doc_u3d_add_3d_view(
 }
 
 /// Binds an `/OnInstantiate` JavaScript reference to `doc.u3ds[u3d_idx]` (`HPDF_U3D_AddOnInstanciate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_u3d_add_on_instanciate(
     mut doc: Document,
     u3d_idx: u64,
@@ -2876,41 +3241,49 @@ pub fn doc_u3d_add_on_instanciate(
 }
 
 /// Sets default 3D view name `/DV` on `u` (`HPDF_U3D_SetDefault3DView`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn u3d_set_default_3d_view(mut u: U3D, name: str) fails { Error } {
     u.set_default_3d_view(name)?
 }
 
 /// Creates a `Node3D` for `view` (`HPDF_3DView_CreateNode`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn view_3d_create_node(view: View3D, name: str) -> Node3D fails { Error } {
     view.create_node(name)?
 }
 
 /// Adds `node` to `view` (`HPDF_3DView_AddNode`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn view_3d_add_node(mut view: View3D, node: Node3D) fails { Error } {
     view.add_node(node)?
 }
 
 /// Sets opacity on `node` (`HPDF_3DViewNode_SetOpacity`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn view_3d_node_set_opacity(mut node: Node3D, opacity: f32) fails { Error } {
     node.set_opacity(opacity)?
 }
 
 /// Sets visibility on `node` (`HPDF_3DViewNode_SetVisibility`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn view_3d_node_set_visibility(mut node: Node3D, visible: bool) fails { Error } {
     node.set_visibility(visible)?
 }
 
 /// Sets 3D transform matrix on `node` (`HPDF_3DViewNode_SetMatrix`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn view_3d_node_set_matrix(mut node: Node3D, mat: Matrix3D) fails { Error } {
     node.set_matrix(mat)?
 }
 
 /// Sets lighting scheme on `view` (`HPDF_3DView_SetLighting`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn view_3d_set_lighting(mut view: View3D, scheme: str) fails { Error } {
     view.set_lighting(scheme)?
 }
 
 /// Sets background color on `view` (`HPDF_3DView_SetBackgroundColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn view_3d_set_background_color(
     mut view: View3D,
     r: f32,
@@ -2921,16 +3294,19 @@ pub fn view_3d_set_background_color(
 }
 
 /// Sets perspective projection on `view` (`HPDF_3DView_SetPerspectiveProjection`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn view_3d_set_perspective_projection(mut view: View3D, fov: f32) fails { Error } {
     view.set_perspective_projection(fov)?
 }
 
 /// Sets orthogonal projection on `view` (`HPDF_3DView_SetOrthogonalProjection`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn view_3d_set_orthogonal_projection(mut view: View3D, mag: f32) fails { Error } {
     view.set_orthogonal_projection(mag)?
 }
 
 /// Sets camera transform on `view` (`HPDF_3DView_SetCamera`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn view_3d_set_camera(
     mut view: View3D,
     coox: f32,
@@ -2946,6 +3322,7 @@ pub fn view_3d_set_camera(
 }
 
 /// Sets camera transform by matrix on `view` (`HPDF_3DView_SetCameraByMatrix`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn view_3d_set_camera_by_matrix(
     mut view: View3D,
     mat: Matrix3D,
@@ -2955,6 +3332,7 @@ pub fn view_3d_set_camera_by_matrix(
 }
 
 /// Enables cross-section on `view` (`HPDF_3DView_SetCrossSectionOn`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn view_3d_set_cross_section_on(
     mut view: View3D,
     center: Point3D,
@@ -2967,11 +3345,13 @@ pub fn view_3d_set_cross_section_on(
 }
 
 /// Disables cross-section on `view` (`HPDF_3DView_SetCrossSectionOff`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn view_3d_set_cross_section_off(mut view: View3D) fails { Error } {
     view.set_cross_section_off()?
 }
 
 /// Creates a 3DC 3D measurement (`HPDF_Page_Create3DC3DMeasure`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_3dc_3d_measure(
     mut doc: Document,
     page_idx: u64,
@@ -2982,6 +3362,7 @@ pub fn page_create_3dc_3d_measure(
 }
 
 /// Creates a PD3 3D measurement (`HPDF_Page_CreatePD33DMeasure`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_create_pd3_3d_measure(
     mut doc: Document,
     page_idx: u64,
@@ -3008,6 +3389,7 @@ pub fn page_create_pd3_3d_measure(
 }
 
 /// Appends `doc.measures_3d[measure_idx]` to `doc.views_3d[view_idx]` (`HPDF_3DView_Add3DC3DMeasure`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_view_3d_add_3dc_3d_measure(
     mut doc: Document,
     view_idx: u64,
@@ -3017,6 +3399,7 @@ pub fn doc_view_3d_add_3dc_3d_measure(
 }
 
 /// Sets projection annotation `/S` on `doc.measures_3d[measure_idx]` (`HPDF_3DC3DMeasure_SetProjectionAnotation`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn doc_measure_3dc_set_projection_annotation(
     mut doc: Document,
     measure_idx: u64,
@@ -3026,26 +3409,31 @@ pub fn doc_measure_3dc_set_projection_annotation(
 }
 
 /// Sets RGB color on `Measure3D` (`HPDF_3DMeasure_SetColor`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn measure_3d_set_color(mut m: Measure3D, color: RgbColor) fails { Error } {
     m.set_color(color)?
 }
 
 /// Sets text size on `Measure3D` (`HPDF_3DMeasure_SetTextSize`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn measure_3d_set_text_size(mut m: Measure3D, text_size: f32) fails { Error } {
     m.set_text_size(text_size)?
 }
 
 /// Sets name on `Measure3D` (`HPDF_3DMeasure_SetName`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn measure_3d_set_name(mut m: Measure3D, name: str) fails { Error } {
     m.set_name(name)?
 }
 
 /// Sets text box size on `Measure3D` (`HPDF_3DC3DMeasure_SetTextBoxSize`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn measure_3dc_set_text_box_size(mut m: Measure3D, x: i32, y: i32) fails { Error } {
     m.set_text_box_size(x, y)?
 }
 
 /// Sets text on `Measure3D` (`HPDF_3DC3DMeasure_SetText`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn measure_3dc_set_text(
     mut m: Measure3D,
     text: str,

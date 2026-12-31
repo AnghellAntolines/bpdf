@@ -1,0 +1,1443 @@
+namespace bpdf
+
+// Friendly page session: text, shapes, paths, images, links, bookmarks and
+// page-level metadata. All methods delegate to the core operators.
+
+/// Stable handle to a page created by the facade (copyable, no internal index exposed).
+@derive(Copy, Eq, Show)
+pub struct PageId {
+    priv idx: u64,
+}
+
+/// Stable handle to an image registered in the facade document.
+@derive(Copy, Eq, Show)
+pub struct ImageId {
+    priv idx: u64,
+}
+
+/// A page session owning the facade document state until `finish()`.
+///
+/// ```
+/// let p = pdf.begin_page(.A4)?
+/// p.text(72.0, 750.0, "Hola", TextStyle.default())?
+/// let pdf = p.finish()
+/// ```
+pub struct PdfPage {
+    priv state: FacadeState,
+    priv page_idx: u64,
+    priv margins: Margins,
+    priv paper: PaperSize,
+    priv orientation: PageOrientation,
+}
+
+/// Graphics style for filled/stroked shapes.
+@derive(Copy, Show)
+pub struct ShapeStyle {
+    pub fill: Option<Color>,
+    pub stroke: Option<Color>,
+    pub line_width: f32,
+}
+
+/// Filled shape style without a border.
+pub fn ShapeStyle.filled(color: Color) -> ShapeStyle {
+    ShapeStyle { fill: .Some(color), stroke: .None, line_width: 1.0 }
+}
+
+/// Outlined shape style without fill.
+pub fn ShapeStyle.outlined(color: Color, width: f32) -> ShapeStyle {
+    ShapeStyle { fill: .None, stroke: .Some(color), line_width: width }
+}
+
+/// Shape with both fill and stroke.
+pub fn ShapeStyle.both(fill: Color, stroke: Color, width: f32) -> ShapeStyle {
+    ShapeStyle { fill: .Some(fill), stroke: .Some(stroke), line_width: width }
+}
+
+/// Default outline shape style (1 pt black border).
+pub fn ShapeStyle.default() -> ShapeStyle {
+    ShapeStyle.outlined(Color.black(), 1.0)
+}
+
+/// Path operation recorded by the `PdfPath` builder.
+@derive(Copy, Show)
+pub enum PathOp {
+    MoveTo { x: f32, y: f32 },
+    LineTo { x: f32, y: f32 },
+    CurveTo { x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32 },
+    CurveTo2 { x2: f32, y2: f32, x3: f32, y3: f32 },
+    CurveTo3 { x1: f32, y1: f32, x3: f32, y3: f32 },
+    Close,
+}
+
+/// Fluent vector path builder independent of the page.
+///
+/// ```
+/// let path = PdfPath.new()
+///     .move_to(50.0, 50.0)
+///     .line_to(150.0, 50.0)
+///     .line_to(100.0, 120.0)
+///     .close()
+/// ```
+pub struct PdfPath {
+    pub ops: Vec<PathOp>,
+}
+
+/// Creates an empty path.
+pub fn PdfPath.new() -> PdfPath {
+    PdfPath { ops: Vec.new() }
+}
+
+/// Adds a `moveto` operation, returning the updated path.
+pub fn PdfPath.move_to(move path: PdfPath, x: f32, y: f32) -> PdfPath {
+    let out = path
+    out.ops.push(PathOp.MoveTo { x: x, y: y })
+    out
+}
+
+/// Adds a `lineto` operation, returning the updated path.
+pub fn PdfPath.line_to(move path: PdfPath, x: f32, y: f32) -> PdfPath {
+    let out = path
+    out.ops.push(PathOp.LineTo { x: x, y: y })
+    out
+}
+
+/// Adds a cubic Bézier curve, returning the updated path.
+pub fn PdfPath.curve_to(
+    move path: PdfPath,
+    x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32
+) -> PdfPath {
+    let out = path
+    out.ops.push(PathOp.CurveTo { x1: x1, y1: y1, x2: x2, y2: y2, x3: x3, y3: y3 })
+    out
+}
+
+/// Adds a smooth cubic curve using the current point as first control point.
+pub fn PdfPath.curve_to_smooth(move path: PdfPath, x2: f32, y2: f32, x3: f32, y3: f32) -> PdfPath {
+    let out = path
+    out.ops.push(PathOp.CurveTo2 { x2: x2, y2: y2, x3: x3, y3: y3 })
+    out
+}
+
+/// Adds a smooth cubic curve using `(x1, y1)` as second control point.
+pub fn PdfPath.curve_to_smooth2(move path: PdfPath, x1: f32, y1: f32, x3: f32, y3: f32) -> PdfPath {
+    let out = path
+    out.ops.push(PathOp.CurveTo3 { x1: x1, y1: y1, x3: x3, y3: y3 })
+    out
+}
+
+/// Closes the current subpath, returning the updated path.
+pub fn PdfPath.close(move path: PdfPath) -> PdfPath {
+    let out = path
+    out.ops.push(PathOp.Close)
+    out
+}
+
+// --- Type conversions ---
+
+priv fn map_text_align(align: TextAlign) -> TextAlignment {
+    match align {
+        .Left => .Left,
+        .Right => .Right,
+        .Center => .Center,
+        .Justify => .Justify,
+    }
+}
+
+priv fn map_render_mode(mode: RenderMode) -> TextRenderingMode {
+    match mode {
+        .Fill => .Fill,
+        .Stroke => .Stroke,
+        .FillThenStroke => .FillThenStroke,
+        .Invisible => .Invisible,
+        .FillClipping => .FillClipping,
+        .StrokeClipping => .StrokeClipping,
+        .FillStrokeClipping => .FillStrokeClipping,
+        .Clipping => .Clipping,
+    }
+}
+
+priv fn validate_rect(rect: Rect) -> () fails { PdfError } {
+    if rect.right <= rect.left || rect.top <= rect.bottom {
+        fail .PathOutOfRange {
+            detail: "rectángulo inválido: se requiere right > left y top > bottom",
+        }
+    }
+}
+
+priv fn validate_positive(value: f32, what: str) fails { PdfError } {
+    if value <= 0.0 {
+        fail .PathOutOfRange {
+            detail: "${what} debe ser mayor que cero",
+        }
+    }
+}
+
+// --- Color and state helpers ---
+
+priv fn set_fill_on_page(mut page: Page, color: Color) fails { PdfError } {
+    match color {
+        .Gray(v) => {
+            unwrap_core(try page.set_gray_fill(v), "color de relleno gris")?
+        }
+        .Rgb { r, g, b } => {
+            unwrap_core(try page.set_rgb_fill(r, g, b), "color de relleno RGB")?
+        }
+        .Cmyk { c, m, y, k } => {
+            unwrap_core(try page.set_cmyk_fill(c, m, y, k), "color de relleno CMYK")?
+        }
+    }
+}
+
+priv fn set_stroke_on_page(mut page: Page, color: Color) fails { PdfError } {
+    match color {
+        .Gray(v) => {
+            unwrap_core(try page.set_gray_stroke(v), "color de trazo gris")?
+        }
+        .Rgb { r, g, b } => {
+            unwrap_core(try page.set_rgb_stroke(r, g, b), "color de trazo RGB")?
+        }
+        .Cmyk { c, m, y, k } => {
+            unwrap_core(try page.set_cmyk_stroke(c, m, y, k), "color de trazo CMYK")?
+        }
+    }
+}
+
+priv fn apply_text_style_to_page(
+    mut page: Page,
+    font: Font,
+    style: TextStyle
+) fails { PdfError } {
+    if style.size <= 0.0 {
+        fail .InvalidArgument { detail: "el tamaño de fuente debe ser positivo" }
+    }
+    set_fill_on_page(mut page, style.color)?
+    unwrap_core(try page.set_font_and_size(font, style.size), "tamaño de fuente")?
+    unwrap_core(try page.set_char_space(style.char_space), "espaciado de caracteres")?
+    unwrap_core(try page.set_word_space(style.word_space), "espaciado de palabras")?
+    let leading = if style.leading > 0.0 { style.leading } else { style.size * 1.2 }
+    unwrap_core(try page.set_text_leading(leading), "interlineado")?
+    unwrap_core(
+        try page.set_text_rendering_mode(map_render_mode(style.render_mode)),
+        "modo de renderizado de texto",
+    )?
+}
+
+// --- Text encoding ---
+
+/// Converts a UTF-8 `str` into the byte sequence expected by `font`'s encoder.
+pub fn encode_text_for_font(font: Font, text: str) -> Vec<u8> {
+    if font.font_type is .Type0Tt | .Type0Cid {
+        if font.encoder.is_utf8 {
+            return std.bytes.of_str(text)
+        }
+        if font.encoder.cmap is .Some(cm) {
+            if cm.builtin != .Custom {
+                let out = std.bytes.Bytes.with_capacity(text.len() * 2)
+                let at: u64 = 0
+                while at < text.len() {
+                    let dec = std.text.decode_char(text, at)
+                    let cp: u32 = dec.c
+                    at += dec.len
+                    if cp < 0x80 {
+                        out.push_byte(cp.to_u8())
+                    } else if cp <= 0xFFFF {
+                        if cjk_builtin_find_code_by_unicode(cm.builtin, cp.to_u16()) is .Some(code) {
+                            if code > 0xFF {
+                                out.push_byte(((code >> 8) & 0xFF).to_u8())
+                            }
+                            out.push_byte((code & 0xFF).to_u8())
+                        } else {
+                            out.push_byte(0x3F)
+                        }
+                    } else {
+                        out.push_byte(0x3F)
+                    }
+                }
+                return std.bytes.Bytes.into_vec(move out)
+            }
+        }
+        return std.bytes.of_str(text)
+    }
+    if font.encoder.basic is .Some(basic) {
+        let out = std.bytes.Bytes.with_capacity(text.len())
+        let at: u64 = 0
+        while at < text.len() {
+            let dec = std.text.decode_char(text, at)
+            let cp: u32 = dec.c
+            let lo = basic.first_char.to_u64()
+            let hi = basic.last_char.to_u64()
+            let code: u8 = for i in lo..=hi {
+                let u = if basic.builtin_id != .Custom {
+                    basic_builtin_unicode(basic.builtin_id, i.to_u8())
+                } else if i < basic.unicode_map.len() {
+                    basic.unicode_map[i]
+                } else {
+                    0
+                }
+                if u.to_u32() == cp {
+                    break i.to_u8()
+                }
+            } else {
+                0x3F
+            }
+            out.push_byte(code)
+            at += dec.len
+        }
+        return std.bytes.Bytes.into_vec(move out)
+    }
+    std.bytes.of_str(text)
+}
+
+// --- Internal document-level text operations ---
+
+priv fn draw_text_with_font(
+    mut page: Page,
+    font: Font,
+    bytes: [u8],
+    x: f32,
+    y: f32,
+    style: TextStyle
+) fails { PdfError } {
+    unwrap_core(try page.begin_text(), "iniciar objeto de texto")?
+    apply_text_style_to_page(mut page, font, style)?
+    let draw_res = try page.text_out_bytes(x, y, bytes)
+    let end_res = try page.end_text()
+    unwrap_core(move draw_res, "escribir texto")?
+    unwrap_core(move end_res, "cerrar objeto de texto")?
+}
+
+priv fn draw_text_rect_with_font(
+    mut page: Page,
+    font: Font,
+    bytes: [u8],
+    rect: Rect,
+    style: TextStyle,
+    align: TextAlign
+) -> u64 fails { PdfError } {
+    unwrap_core(try page.begin_text(), "iniciar objeto de texto")?
+    apply_text_style_to_page(mut page, font, style)?
+    let res = try page.text_rect_bytes(
+        rect.left, rect.top, rect.right, rect.bottom, bytes, map_text_align(align)
+    )
+    let end_res = try page.end_text()
+    let count = unwrap_core(move res, "ajustar texto en rectángulo")?
+    unwrap_core(move end_res, "cerrar objeto de texto")?
+    count
+}
+
+/// Draws `text` at `(x, y)`. Shared by `PdfPage.text` and footer finalization.
+pub fn draw_text_for_document(
+    mut doc: Document,
+    mut fonts: FontRegistry,
+    page_idx: u64,
+    x: f32,
+    y: f32,
+    text: str,
+    style: TextStyle
+) needs { std.sys.Fs } fails { PdfError } {
+    let fi = FontRegistry.resolve(mut fonts, mut doc, style.font)?
+    let bytes = encode_text_for_font(fonts.entries[fi].font, text)
+    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+        fail .Core { error: .InvalidPage, context: "dibujar texto" }
+    }
+    draw_text_with_font(
+        mut doc.pages_tree.pages[page_idx],
+        fonts.entries[fi].font,
+        bytes.view_of(),
+        x,
+        y,
+        style,
+    )?
+}
+
+/// Draws `text` inside `rect` with alignment. Shared by facade page and auto footers.
+pub fn draw_text_rect_for_document(
+    mut doc: Document,
+    mut fonts: FontRegistry,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    style: TextStyle,
+    align: TextAlign
+) -> u64 needs { std.sys.Fs } fails { PdfError } {
+    validate_rect(rect)?
+    let fi = FontRegistry.resolve(mut fonts, mut doc, style.font)?
+    let bytes = encode_text_for_font(fonts.entries[fi].font, text)
+    if page_idx >= doc.pages_tree.pages.len() || !doc.pages_tree.pages[page_idx].validate() {
+        fail .Core { error: .InvalidPage, context: "escribir párrafo" }
+    }
+    draw_text_rect_with_font(
+        mut doc.pages_tree.pages[page_idx],
+        fonts.entries[fi].font,
+        bytes.view_of(),
+        rect,
+        style,
+        align,
+    )?
+}
+
+// --- PdfPage lifecycle and geometry ---
+
+/// Returns a copyable `PageId` for linking and bookmarks.
+pub fn PdfPage.id(p: PdfPage) -> PageId {
+    PageId { idx: p.page_idx }
+}
+
+/// Returns the current page width in points.
+pub fn PdfPage.width(p: PdfPage) -> f32 {
+    let page = p.state.doc.pages_tree.pages[p.page_idx]
+    page.get_width()
+}
+
+/// Returns the current page height in points.
+pub fn PdfPage.height(p: PdfPage) -> f32 {
+    let page = p.state.doc.pages_tree.pages[p.page_idx]
+    page.get_height()
+}
+
+/// Returns the current page margins.
+pub fn PdfPage.margins(p: PdfPage) -> Margins {
+    p.margins
+}
+
+/// Replaces the page margins; they define the content area for layout helpers.
+pub fn PdfPage.set_margins(mut p: PdfPage, margins: Margins) {
+    p.margins = margins
+}
+
+/// Sets uniform margins on every side.
+pub fn PdfPage.set_margins_all(mut p: PdfPage, value: f32) {
+    p.margins = Margins.all(value)
+}
+
+/// Content rectangle (page box minus margins).
+pub fn PdfPage.content_rect(mut p: PdfPage) -> Rect {
+    let w = p.width()
+    let h = p.height()
+    Rect.new(p.margins.left, p.margins.bottom, w - p.margins.right, h - p.margins.top)
+}
+
+/// Appends another page of the same size/orientation and makes it current.
+///
+/// ```
+/// p.next_page()? // p now draws on the new page
+/// ```
+pub fn PdfPage.next_page(mut p: PdfPage) fails { PdfError } {
+    let margins = p.margins
+    let paper = p.paper
+    let orient = p.orientation
+    append_page_internal(mut p, paper, orient, margins)?
+}
+
+/// Appends a page with an explicit paper size, keeping current margins.
+pub fn PdfPage.new_page(mut p: PdfPage, size: PaperSize) fails { PdfError } {
+    let margins = p.margins
+    append_page_internal(mut p, size, .Portrait, margins)?
+}
+
+priv fn append_page_internal(
+    mut p: PdfPage,
+    size: PaperSize,
+    orientation: PageOrientation,
+    margins: Margins
+) fails { PdfError } {
+    let (w, h) = size.dimensions(orientation)
+    p.state.footer_applied = false
+    let idx = unwrap_core(try p.state.doc.add_page(), "crear página")?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[idx].set_width(w),
+        "ancho de página",
+    )?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[idx].set_height(h),
+        "alto de página",
+    )?
+    p.page_idx = idx
+    p.paper = size
+    p.orientation = orientation
+    p.margins = margins
+}
+
+/// Closes the page session and returns the document facade.
+pub fn PdfPage.finish(move p: PdfPage) -> Pdf {
+    Pdf { state: p.state }
+}
+
+/// Alias of `PdfPage.finish`.
+pub fn PdfPage.to_pdf(move p: PdfPage) -> Pdf {
+    Pdf { state: p.state }
+}
+
+/// Sets the four margins explicitly (left, bottom, right, top).
+pub fn PdfPage.set_margins_sides(
+    mut p: PdfPage,
+    left: f32,
+    bottom: f32,
+    right: f32,
+    top: f32
+) {
+    p.margins = Margins.new(left, bottom, right, top)
+}
+
+/// Fills matrix details for `ImageFit` inside a target box.
+pub fn fit_rect_for_image(
+    x: f32, y: f32, w: f32, h: f32,
+    image_w: f32, image_h: f32,
+    fit: ImageFit
+) -> (f32, f32, f32, f32) {
+    if image_w <= 0.0 || image_h <= 0.0 {
+        return (x, y, w, h)
+    }
+    match fit {
+        .Stretch => (x, y, w, h),
+        .Contain => {
+            let sx = w / image_w
+            let sy = h / image_h
+            let s = if sx < sy { sx } else { sy }
+            let dw = image_w * s
+            let dh = image_h * s
+            (x + (w - dw) / 2.0, y + (h - dh) / 2.0, dw, dh)
+        }
+        .Cover => {
+            let sx = w / image_w
+            let sy = h / image_h
+            let s = if sx > sy { sx } else { sy }
+            let dw = image_w * s
+            let dh = image_h * s
+            (x + (w - dw) / 2.0, y + (h - dh) / 2.0, dw, dh)
+        }
+        .Center => (x + (w - image_w) / 2.0, y + (h - image_h) / 2.0, image_w, image_h),
+    }
+}
+
+// --- Text ---
+
+/// Draws `text` at PDF coordinates `(x, y)` with `style`.
+pub fn PdfPage.text(
+    mut p: PdfPage,
+    x: f32,
+    y: f32,
+    text: str,
+    style: TextStyle
+) needs { std.sys.Fs } fails { PdfError } {
+    draw_text_for_document(
+        mut p.state.doc,
+        mut p.state.fonts,
+        p.page_idx,
+        x,
+        y,
+        text,
+        style,
+    )?
+}
+
+/// Draws `text` centered horizontally inside `rect`.
+pub fn PdfPage.text_centered(
+    mut p: PdfPage,
+    rect: Rect,
+    text: str,
+    style: TextStyle
+) needs { std.sys.Fs } fails { PdfError } {
+    let _ = draw_text_rect_for_document(
+        mut p.state.doc,
+        mut p.state.fonts,
+        p.page_idx,
+        rect,
+        text,
+        style,
+        .Center,
+    )?
+}
+
+/// Draws `text` right-aligned inside `rect`.
+pub fn PdfPage.text_right(
+    mut p: PdfPage,
+    rect: Rect,
+    text: str,
+    style: TextStyle
+) needs { std.sys.Fs } fails { PdfError } {
+    let _ = draw_text_rect_for_document(
+        mut p.state.doc,
+        mut p.state.fonts,
+        p.page_idx,
+        rect,
+        text,
+        style,
+        .Right,
+    )?
+}
+
+/// Draws a wrapped paragraph inside `rect` using the style alignment.
+pub fn PdfPage.paragraph(
+    mut p: PdfPage,
+    rect: Rect,
+    text: str,
+    style: TextStyle
+) -> u64 needs { std.sys.Fs } fails { PdfError } {
+    if !style.wordwrap {
+        let baseline = rect.top - style.size
+        draw_text_for_document(
+            mut p.state.doc,
+            mut p.state.fonts,
+            p.page_idx,
+            rect.left,
+            baseline,
+            text,
+            style,
+        )?
+        return text.len()
+    }
+    draw_text_rect_for_document(
+        mut p.state.doc,
+        mut p.state.fonts,
+        p.page_idx,
+        rect,
+        text,
+        style,
+        style.align,
+    )?
+}
+
+/// Computes the rendered width of `text` in points for `style`.
+pub fn PdfPage.text_width(
+    mut p: PdfPage,
+    text: str,
+    style: TextStyle
+) -> f32 needs { std.sys.Fs } fails { PdfError } {
+    let fi = FontRegistry.resolve(mut p.state.fonts, mut p.state.doc, style.font)?
+    let font = p.state.fonts.entries[fi].font
+    let bytes = encode_text_for_font(font, text)
+    let tw = unwrap_core(try font.text_width(bytes.view_of()), "medir ancho de texto")?
+    tw.width.to_f32() * style.size / 1000.0
+        + style.word_space * tw.numspace.to_f32()
+        + style.char_space * tw.numchars.to_f32()
+}
+
+/// Measures how many encoded bytes of `text` fit in `width`.
+pub fn PdfPage.measure_text(
+    mut p: PdfPage,
+    text: str,
+    style: TextStyle,
+    width: f32,
+    wordwrap: bool
+) -> (u64, f32) needs { std.sys.Fs } fails { PdfError } {
+    let fi = FontRegistry.resolve(mut p.state.fonts, mut p.state.doc, style.font)?
+    let font = p.state.fonts.entries[fi].font
+    let bytes = encode_text_for_font(font, text)
+    unwrap_core(
+        try font.measure_text(
+            bytes.view_of(),
+            width,
+            style.size,
+            style.char_space,
+            style.word_space,
+            wordwrap,
+        ),
+        "medir texto",
+    )?
+}
+
+/// Draws a bold title near the top-left content margin.
+pub fn PdfPage.title(mut p: PdfPage, text: str) needs { std.sys.Fs } fails { PdfError } {
+    let h = p.height()
+    let y = h - p.margins.top - 18.0
+    let style = TextStyle.default().font(FontSpec.helvetica_bold()).size(18.0)
+    draw_text_for_document(
+        mut p.state.doc,
+        mut p.state.fonts,
+        p.page_idx,
+        p.margins.left,
+        y,
+        text,
+        style,
+    )?
+}
+
+// --- Shapes, colors and graphics state ---
+
+/// Sets the active fill color.
+pub fn PdfPage.set_fill(mut p: PdfPage, color: Color) fails { PdfError } {
+    set_fill_on_page(mut p.state.doc.pages_tree.pages[p.page_idx], color)?
+}
+
+/// Sets the active stroke color.
+pub fn PdfPage.set_stroke(mut p: PdfPage, color: Color) fails { PdfError } {
+    set_stroke_on_page(mut p.state.doc.pages_tree.pages[p.page_idx], color)?
+}
+
+/// Sets the active line width in points.
+pub fn PdfPage.set_line_width(mut p: PdfPage, width: f32) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_line_width(width),
+        "grosor de línea",
+    )?
+}
+
+/// Saves the current graphics state.
+pub fn PdfPage.save(mut p: PdfPage) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].gsave(),
+        "guardar estado gráfico",
+    )?
+}
+
+/// Restores the last saved graphics state.
+pub fn PdfPage.restore(mut p: PdfPage) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].grestore(),
+        "restaurar estado gráfico",
+    )?
+}
+
+/// Fills a rectangle.
+pub fn PdfPage.fill_rect(
+    mut p: PdfPage,
+    rect: Rect,
+    color: Color
+) fails { PdfError } {
+    validate_rect(rect)?
+    set_fill_on_page(mut p.state.doc.pages_tree.pages[p.page_idx], color)?
+    let w = rect.right - rect.left
+    let h = rect.top - rect.bottom
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].rectangle(rect.left, rect.bottom, w, h),
+        "rectángulo",
+    )?
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].fill(), "rellenar rectángulo")?
+}
+
+/// Strokes a rectangle with the given color and line width.
+pub fn PdfPage.stroke_rect(
+    mut p: PdfPage,
+    rect: Rect,
+    color: Color,
+    width: f32
+) fails { PdfError } {
+    validate_rect(rect)?
+    set_stroke_on_page(mut p.state.doc.pages_tree.pages[p.page_idx], color)?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_line_width(width),
+        "grosor de línea",
+    )?
+    let w = rect.right - rect.left
+    let h = rect.top - rect.bottom
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].rectangle(rect.left, rect.bottom, w, h),
+        "rectángulo",
+    )?
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].stroke(), "trazar rectángulo")?
+}
+
+/// Draws a rectangle with fill, stroke, or both.
+pub fn PdfPage.rect(mut p: PdfPage, rect: Rect, style: ShapeStyle) fails { PdfError } {
+    validate_rect(rect)?
+    paint_page_path(mut p.state.doc.pages_tree.pages[p.page_idx], style, true, rect)?
+}
+
+/// Draws a straight line.
+pub fn PdfPage.line(
+    mut p: PdfPage,
+    x1: f32, y1: f32, x2: f32, y2: f32,
+    color: Color,
+    width: f32
+) fails { PdfError } {
+    set_stroke_on_page(mut p.state.doc.pages_tree.pages[p.page_idx], color)?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_line_width(width),
+        "grosor de línea",
+    )?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].move_to(x1, y1),
+        "mover a",
+    )?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].line_to(x2, y2),
+        "línea",
+    )?
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].stroke(), "trazar línea")?
+}
+
+/// Fills a circle centered at `(x, y)`.
+pub fn PdfPage.fill_circle(
+    mut p: PdfPage, x: f32, y: f32, radius: f32, color: Color
+) fails { PdfError } {
+    validate_positive(radius, "radio")?
+    set_fill_on_page(mut p.state.doc.pages_tree.pages[p.page_idx], color)?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].circle(x, y, radius),
+        "círculo",
+    )?
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].fill(), "rellenar círculo")?
+}
+
+/// Strokes a circle centered at `(x, y)`.
+pub fn PdfPage.stroke_circle(
+    mut p: PdfPage, x: f32, y: f32, radius: f32, color: Color, width: f32
+) fails { PdfError } {
+    validate_positive(radius, "radio")?
+    set_stroke_on_page(mut p.state.doc.pages_tree.pages[p.page_idx], color)?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_line_width(width),
+        "grosor de línea",
+    )?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].circle(x, y, radius),
+        "círculo",
+    )?
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].stroke(), "trazar círculo")?
+}
+
+/// Draws a circle with fill and/or stroke style.
+pub fn PdfPage.circle(
+    mut p: PdfPage, x: f32, y: f32, radius: f32, style: ShapeStyle
+) fails { PdfError } {
+    validate_positive(radius, "radio")?
+    apply_shape_paint(mut p.state.doc.pages_tree.pages[p.page_idx], style)?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].circle(x, y, radius),
+        "círculo",
+    )?
+    paint_after_shape(mut p.state.doc.pages_tree.pages[p.page_idx], style)?
+}
+
+/// Fills an ellipse centered at `(x, y)`.
+pub fn PdfPage.fill_ellipse(
+    mut p: PdfPage, x: f32, y: f32, xray: f32, yray: f32, color: Color
+) fails { PdfError } {
+    validate_positive(xray, "radio horizontal")?
+    validate_positive(yray, "radio vertical")?
+    set_fill_on_page(mut p.state.doc.pages_tree.pages[p.page_idx], color)?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].ellipse(x, y, xray, yray),
+        "elipse",
+    )?
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].fill(), "rellenar elipse")?
+}
+
+/// Strokes an ellipse centered at `(x, y)`.
+pub fn PdfPage.stroke_ellipse(
+    mut p: PdfPage, x: f32, y: f32, xray: f32, yray: f32, color: Color, width: f32
+) fails { PdfError } {
+    validate_positive(xray, "radio horizontal")?
+    validate_positive(yray, "radio vertical")?
+    set_stroke_on_page(mut p.state.doc.pages_tree.pages[p.page_idx], color)?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_line_width(width),
+        "grosor de línea",
+    )?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].ellipse(x, y, xray, yray),
+        "elipse",
+    )?
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].stroke(), "trazar elipse")?
+}
+
+/// Draws an ellipse with fill and/or stroke style.
+pub fn PdfPage.ellipse(
+    mut p: PdfPage, x: f32, y: f32, xray: f32, yray: f32, style: ShapeStyle
+) fails { PdfError } {
+    validate_positive(xray, "radio horizontal")?
+    validate_positive(yray, "radio vertical")?
+    apply_shape_paint(mut p.state.doc.pages_tree.pages[p.page_idx], style)?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].ellipse(x, y, xray, yray),
+        "elipse",
+    )?
+    paint_after_shape(mut p.state.doc.pages_tree.pages[p.page_idx], style)?
+}
+
+/// Returns a new empty path builder.
+pub fn PdfPage.path(_p: PdfPage) -> PdfPath {
+    PdfPath.new()
+}
+
+priv fn apply_shape_paint(mut page: Page, style: ShapeStyle) fails { PdfError } {
+    if style.fill is .Some(c) {
+        set_fill_on_page(mut page, c)?
+    }
+    if style.stroke is .Some(c) {
+        set_stroke_on_page(mut page, c)?
+        unwrap_core(try page.set_line_width(style.line_width), "grosor de línea")?
+    }
+    if style.fill.is_none() && style.stroke.is_none() {
+        fail .InvalidArgument { detail: "ShapeStyle sin fill ni stroke" }
+    }
+}
+
+priv fn paint_after_shape(mut page: Page, style: ShapeStyle) fails { PdfError } {
+    let has_fill = style.fill.is_some()
+    let has_stroke = style.stroke.is_some()
+    if has_fill && has_stroke {
+        unwrap_core(try page.fill_stroke(), "rellenar y trazar figura")?
+    } else if has_fill {
+        unwrap_core(try page.fill(), "rellenar figura")?
+    } else {
+        unwrap_core(try page.stroke(), "trazar figura")?
+    }
+}
+
+priv fn replay_path(mut page: Page, path: PdfPath) fails { PdfError } {
+    if path.ops.is_empty() {
+        fail .InvalidArgument { detail: "path vacío" }
+    }
+    for i in 0..path.ops.len() {
+        match path.ops[i] {
+            .MoveTo { x, y } => {
+                unwrap_core(try page.move_to(x, y), "moveto")?
+            }
+            .LineTo { x, y } => {
+                unwrap_core(try page.line_to(x, y), "lineto")?
+            }
+            .CurveTo { x1, y1, x2, y2, x3, y3 } => {
+                unwrap_core(try page.curve_to(x1, y1, x2, y2, x3, y3), "curveto")?
+            }
+            .CurveTo2 { x2, y2, x3, y3 } => {
+                unwrap_core(try page.curve_to2(x2, y2, x3, y3), "curveto v")?
+            }
+            .CurveTo3 { x1, y1, x3, y3 } => {
+                unwrap_core(try page.curve_to3(x1, y1, x3, y3), "curveto y")?
+            }
+            .Close => {
+                unwrap_core(try page.close_path(), "closepath")?
+            }
+        }
+    }
+}
+
+priv fn paint_page_path(
+    mut page: Page,
+    style: ShapeStyle,
+    rectangle_mode: bool,
+    rect: Rect
+) fails { PdfError } {
+    apply_shape_paint(mut page, style)?
+    if rectangle_mode {
+        let w = rect.right - rect.left
+        let h = rect.top - rect.bottom
+        unwrap_core(try page.rectangle(rect.left, rect.bottom, w, h), "rectángulo")?
+    }
+    paint_after_shape(mut page, style)?
+}
+
+/// Fills a path with `color`.
+pub fn PdfPage.fill_path(mut p: PdfPage, path: PdfPath, color: Color) fails { PdfError } {
+    apply_shape_paint(
+        mut p.state.doc.pages_tree.pages[p.page_idx],
+        ShapeStyle.filled(color),
+    )?
+    replay_path(mut p.state.doc.pages_tree.pages[p.page_idx], path)?
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].fill(), "rellenar path")?
+}
+
+/// Strokes a path with `color` and `width`.
+pub fn PdfPage.stroke_path(
+    mut p: PdfPage, path: PdfPath, color: Color, width: f32
+) fails { PdfError } {
+    apply_shape_paint(
+        mut p.state.doc.pages_tree.pages[p.page_idx],
+        ShapeStyle.outlined(color, width),
+    )?
+    replay_path(mut p.state.doc.pages_tree.pages[p.page_idx], path)?
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].stroke(), "trazar path")?
+}
+
+/// Fills and strokes a path.
+pub fn PdfPage.fill_stroke_path(
+    mut p: PdfPage, path: PdfPath, fill: Color, stroke: Color, width: f32
+) fails { PdfError } {
+    apply_shape_paint(
+        mut p.state.doc.pages_tree.pages[p.page_idx],
+        ShapeStyle.both(fill, stroke, width),
+    )?
+    replay_path(mut p.state.doc.pages_tree.pages[p.page_idx], path)?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].fill_stroke(),
+        "rellenar y trazar path",
+    )?
+}
+
+/// Paints a path using a `ShapeStyle`.
+pub fn PdfPage.draw_path(mut p: PdfPage, path: PdfPath, style: ShapeStyle) fails { PdfError } {
+    apply_shape_paint(mut p.state.doc.pages_tree.pages[p.page_idx], style)?
+    replay_path(mut p.state.doc.pages_tree.pages[p.page_idx], path)?
+    paint_after_shape(mut p.state.doc.pages_tree.pages[p.page_idx], style)?
+}
+
+// --- Images ---
+
+/// Detects PNG/JPEG from magic bytes; returns `.Auto` when unknown.
+pub fn detect_image_format(data: [u8]) -> ImageFormat {
+    if data.len() >= 8
+        && data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47
+    {
+        return .Png
+    }
+    if data.len() >= 2 && data[0] == 0xFF && data[1] == 0xD8 {
+        return .Jpeg
+    }
+    .Auto
+}
+
+/// Loads an image from memory and returns an `ImageId` reusable across pages.
+pub fn PdfPage.load_image(
+    mut p: PdfPage,
+    bytes: [u8],
+    format: ImageFormat
+) -> ImageId fails { PdfError } {
+    let fmt = if format == .Auto {
+        let d = detect_image_format(bytes)
+        if d == .Auto {
+            fail .ImageDecodeFailed {
+                source: "memoria",
+                detail: "formato de imagen no reconocido",
+            }
+        }
+        d
+    } else {
+        format
+    }
+    let idx = match fmt {
+        .Png => unwrap_core(
+            try p.state.doc.load_png_image_from_mem(bytes),
+            "decodificar PNG",
+        )?,
+        .Jpeg => unwrap_core(
+            try p.state.doc.load_jpeg_image_from_mem(bytes),
+            "decodificar JPEG",
+        )?,
+        .Auto => fail .InvalidArgument { detail: "formato automático sin firma válida" },
+    }
+    ImageId { idx: idx }
+}
+
+/// Loads an image from disk (PNG/JPEG detected automatically).
+pub fn PdfPage.load_image_file(
+    mut p: PdfPage,
+    path: str
+) -> ImageId needs { std.sys.Fs } fails { PdfError } {
+    let data = std.sys.Fs.read(path) catch {
+        e => fail .Io { path: path.clone(), context: "leer imagen", detail: "$e" }
+    }
+    let id = p.load_image(data.view_of(), .Auto)?
+    id
+}
+
+priv fn image_fit_draw(
+    mut p: PdfPage,
+    id: ImageId,
+    x: f32, y: f32, w: f32, h: f32,
+    fit: ImageFit
+) fails { PdfError } {
+    validate_positive(w, "ancho de imagen")?
+    validate_positive(h, "alto de imagen")?
+    if id.idx >= p.state.doc.images.len()
+        || !p.state.doc.images[id.idx].validate()
+    {
+        fail .ImageDecodeFailed {
+            source: "ImageId",
+            detail: "imagen no registrada en el documento",
+        }
+    }
+    let iw = p.state.doc.images[id.idx].get_width().to_f32()
+    let ih = p.state.doc.images[id.idx].get_height().to_f32()
+    let (dx, dy, dw, dh) = fit_rect_for_image(x, y, w, h, iw, ih, fit)
+    if fit == .Cover {
+        unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].gsave(), "guardar estado")?
+        unwrap_core(
+            try p.state.doc.pages_tree.pages[p.page_idx].rectangle(x, y, w, h),
+            "recorte de imagen",
+        )?
+        unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].clip(), "recortar")?
+        unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].end_path(), "cerrar recorte")?
+        unwrap_core(
+            try p.state.doc.page_draw_image(p.page_idx, id.idx, dx, dy, dw, dh),
+            "dibujar imagen",
+        )?
+        unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].grestore(), "restaurar estado")?
+    } else {
+        unwrap_core(
+            try p.state.doc.page_draw_image(p.page_idx, id.idx, dx, dy, dw, dh),
+            "dibujar imagen",
+        )?
+    }
+}
+
+/// Draws a previously loaded image inside the given box.
+pub fn PdfPage.image(
+    mut p: PdfPage, id: ImageId, x: f32, y: f32, w: f32, h: f32, fit: ImageFit
+) fails { PdfError } {
+    image_fit_draw(mut p, id, x, y, w, h, fit)?
+}
+
+/// Alias of `PdfPage.image` (draws a loaded image handle).
+pub fn PdfPage.image_loaded(
+    mut p: PdfPage, id: ImageId, x: f32, y: f32, w: f32, h: f32, fit: ImageFit
+) fails { PdfError } {
+    image_fit_draw(mut p, id, x, y, w, h, fit)?
+}
+
+/// Loads an image from disk and draws it in a single call.
+pub fn PdfPage.image_file(
+    mut p: PdfPage, path: str, x: f32, y: f32, w: f32, h: f32, fit: ImageFit
+) needs { std.sys.Fs } fails { PdfError } {
+    let id = p.load_image_file(path)?
+    image_fit_draw(mut p, id, x, y, w, h, fit)?
+}
+
+/// Loads an image from memory and draws it in a single call.
+pub fn PdfPage.image_memory(
+    mut p: PdfPage,
+    bytes: [u8],
+    format: ImageFormat,
+    x: f32, y: f32, w: f32, h: f32,
+    fit: ImageFit
+) fails { PdfError } {
+    let id = p.load_image(bytes, format)?
+    image_fit_draw(mut p, id, x, y, w, h, fit)?
+}
+
+/// Loads a raw pixel image from memory and draws it in a single call.
+pub fn PdfPage.image_raw(
+    mut p: PdfPage,
+    bytes: [u8],
+    width: u32,
+    height: u32,
+    color: RawColorSpace,
+    bits_per_component: u32,
+    x: f32, y: f32, w: f32, h: f32,
+    fit: ImageFit
+) fails { PdfError } {
+    let cs: ColorSpace = match color {
+        .Gray => .DeviceGray,
+        .Rgb => .DeviceRgb,
+        .Cmyk => .DeviceCmyk,
+    }
+    let idx = unwrap_core(
+        try p.state.doc.load_raw_image_from_mem(
+            bytes, width, height, cs, bits_per_component
+        ),
+        "cargar imagen raw",
+    )?
+    let id = ImageId { idx: idx }
+    image_fit_draw(mut p, id, x, y, w, h, fit)?
+}
+
+// --- Bookmarks, links, background and rotation ---
+
+priv fn ensure_utf_encoder_for_outline(
+    mut doc: Document,
+    mut fonts: FontRegistry
+) -> Encoder fails { PdfError } {
+    if !fonts.utf_ready {
+        unwrap_core(try doc.use_utf_encodings(), "registrar UTF-8 para marcadores")?
+        fonts.utf_ready = true
+    }
+    unwrap_core(try doc.get_encoder(ENCODING_UTF8), "obtener encoder UTF-8")?
+}
+
+/// Creates a top-level bookmark targeting the current page; returns its outline index.
+pub fn PdfPage.bookmark(mut p: PdfPage, title: str) -> u64 fails { PdfError } {
+    let dst = unwrap_core(
+        try p.state.doc.page_create_destination(p.page_idx),
+        "destino de marcador",
+    )?
+    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    let oi = unwrap_core(
+        try p.state.doc.create_outline(.None, title, .Some(enc)),
+        "crear marcador",
+    )?
+    unwrap_core(
+        try p.state.doc.outline_set_destination(oi, .Some(dst)),
+        "asignar destino a marcador",
+    )?
+    unwrap_core(
+        try p.state.doc.outline_set_opened(oi, true),
+        "abrir marcador",
+    )?
+    oi
+}
+
+/// Creates a nested bookmark under `parent` outline index.
+pub fn PdfPage.bookmark_child(
+    mut p: PdfPage, title: str, parent: u64, opened: bool
+) -> u64 fails { PdfError } {
+    let dst = unwrap_core(
+        try p.state.doc.page_create_destination(p.page_idx),
+        "destino de marcador",
+    )?
+    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    let oi = unwrap_core(
+        try p.state.doc.create_outline(.Some(parent), title, .Some(enc)),
+        "crear marcador hijo",
+    )?
+    unwrap_core(
+        try p.state.doc.outline_set_destination(oi, .Some(dst)),
+        "asignar destino a marcador",
+    )?
+    unwrap_core(
+        try p.state.doc.outline_set_opened(oi, opened),
+        "estado de marcador",
+    )?
+    oi
+}
+
+/// Adds a URI link annotation over `rect`.
+pub fn PdfPage.link_uri(mut p: PdfPage, rect: Rect, url: str) fails { PdfError } {
+    validate_rect(rect)?
+    let _ = unwrap_core(
+        try p.state.doc.page_create_uri_link_annot(p.page_idx, rect, url),
+        "enlace URI",
+    )?
+}
+
+/// Adds an internal link annotation over `rect` targeting another page.
+pub fn PdfPage.link_page(mut p: PdfPage, rect: Rect, target: PageId) fails { PdfError } {
+    validate_rect(rect)?
+    if target.idx >= p.state.doc.pages_tree.pages.len()
+        || !p.state.doc.pages_tree.pages[target.idx].validate()
+    {
+        fail .InvalidArgument { detail: "página destino inválida" }
+    }
+    let dst = unwrap_core(
+        try p.state.doc.page_create_destination(target.idx),
+        "destino de enlace",
+    )?
+    let _ = unwrap_core(
+        try p.state.doc.page_create_link_annot(p.page_idx, rect, .Some(dst)),
+        "enlace interno",
+    )?
+}
+
+/// Adds a link from a `LinkSpec` (URI or page target; optional visible text).
+pub fn PdfPage.link_spec(
+    mut p: PdfPage, spec: LinkSpec
+) needs { std.sys.Fs } fails { PdfError } {
+    validate_rect(spec.rect)?
+    if spec.text is .Some(txt) {
+        let style = TextStyle.new(10.0).color(Color.rgb(0.0, 0.0, 0.8))
+        let _ = draw_text_rect_for_document(
+            mut p.state.doc,
+            mut p.state.fonts,
+            p.page_idx,
+            spec.rect,
+            txt,
+            style,
+            .Left,
+        )?
+    }
+    if spec.uri is .Some(url) {
+        p.link_uri(spec.rect, url)?
+    } else if spec.target is .Some(target) {
+        p.link_page(spec.rect, target)?
+    } else {
+        fail .InvalidArgument { detail: "LinkSpec requiere uri o target" }
+    }
+}
+
+/// Paints a full-page background rectangle (call before other content).
+pub fn PdfPage.set_background(mut p: PdfPage, color: Color) fails { PdfError } {
+    let w = p.width()
+    let h = p.height()
+    p.fill_rect(Rect.new(0.0, 0.0, w, h), color)?
+}
+
+/// Sets page `/Rotate` in degrees (multiple of 90).
+pub fn PdfPage.set_rotation(mut p: PdfPage, degrees: u16) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].set_rotate(degrees),
+        "rotación de página",
+    )?
+}
+
+// --- Direct path operators (advanced escape-free equivalents) ---
+
+/// Starts a new subpath at `(x, y)` (`m`).
+pub fn PdfPage.move_to(mut p: PdfPage, x: f32, y: f32) fails { PdfError } {
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].move_to(x, y), "moveto")?
+}
+
+/// Adds a line to `(x, y)` (`l`).
+pub fn PdfPage.line_to(mut p: PdfPage, x: f32, y: f32) fails { PdfError } {
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].line_to(x, y), "lineto")?
+}
+
+/// Adds a cubic Bézier curve to the current path (`c`).
+pub fn PdfPage.curve_to_point(
+    mut p: PdfPage,
+    x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32
+) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].curve_to(x1, y1, x2, y2, x3, y3),
+        "curveto",
+    )?
+}
+
+/// Closes the current subpath (`h`).
+pub fn PdfPage.close_path(mut p: PdfPage) fails { PdfError } {
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].close_path(), "closepath")?
+}
+
+/// Adds a rectangle to the current path (`re`).
+pub fn PdfPage.rectangle_path(
+    mut p: PdfPage, x: f32, y: f32, width: f32, height: f32
+) fails { PdfError } {
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].rectangle(x, y, width, height),
+        "rectángulo",
+    )?
+}
+
+/// Adds a circle subpath to the current path.
+pub fn PdfPage.circle_path(
+    mut p: PdfPage, x: f32, y: f32, radius: f32
+) fails { PdfError } {
+    validate_positive(radius, "radio")?
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].circle(x, y, radius), "círculo")?
+}
+
+/// Adds an ellipse subpath to the current path.
+pub fn PdfPage.ellipse_path(
+    mut p: PdfPage, x: f32, y: f32, xray: f32, yray: f32
+) fails { PdfError } {
+    validate_positive(xray, "radio horizontal")?
+    validate_positive(yray, "radio vertical")?
+    unwrap_core(
+        try p.state.doc.pages_tree.pages[p.page_idx].ellipse(x, y, xray, yray),
+        "elipse",
+    )?
+}
+
+/// Strokes the current path (`S`).
+pub fn PdfPage.paint_stroke(mut p: PdfPage) fails { PdfError } {
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].stroke(), "trazo")?
+}
+
+/// Fills the current path (`f`).
+pub fn PdfPage.paint_fill(mut p: PdfPage) fails { PdfError } {
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].fill(), "relleno")?
+}
+
+/// Fills and strokes the current path (`B`).
+pub fn PdfPage.paint_fill_stroke(mut p: PdfPage) fails { PdfError } {
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].fill_stroke(), "relleno y trazo")?
+}
+
+/// Resizes the current page (sets width and height).
+pub fn PdfPage.resize(mut p: PdfPage, width: f32, height: f32) fails { PdfError } {
+    validate_positive(width, "ancho de página")?
+    validate_positive(height, "alto de página")?
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].set_width(width), "ancho")?
+    unwrap_core(try p.state.doc.pages_tree.pages[p.page_idx].set_height(height), "alto")?
+}
+
+/// Changes current page paper size and orientation.
+pub fn PdfPage.set_paper(
+    mut p: PdfPage, size: PaperSize, orientation: PageOrientation
+) fails { PdfError } {
+    let (w, h) = size.dimensions(orientation)
+    p.resize(w, h)?
+    p.paper = size
+    p.orientation = orientation
+}
+
+/// Renders width for raw encoded bytes with `style`.
+pub fn PdfPage.text_width_bytes(
+    mut p: PdfPage, bytes: [u8], style: TextStyle
+) -> f32 needs { std.sys.Fs } fails { PdfError } {
+    let fi = FontRegistry.resolve(mut p.state.fonts, mut p.state.doc, style.font)?
+    let font = p.state.fonts.entries[fi].font
+    let tw = unwrap_core(try font.text_width(bytes), "medir ancho de bytes")?
+    tw.width.to_f32() * style.size / 1000.0
+        + style.word_space * tw.numspace.to_f32()
+        + style.char_space * tw.numchars.to_f32()
+}
+
+/// Measures raw encoded bytes against `width`.
+pub fn PdfPage.measure_text_bytes(
+    mut p: PdfPage,
+    bytes: [u8],
+    style: TextStyle,
+    width: f32,
+    wordwrap: bool
+) -> (u64, f32) needs { std.sys.Fs } fails { PdfError } {
+    let fi = FontRegistry.resolve(mut p.state.fonts, mut p.state.doc, style.font)?
+    let font = p.state.fonts.entries[fi].font
+    unwrap_core(
+        try font.measure_text(
+            bytes, width, style.size, style.char_space, style.word_space, wordwrap
+        ),
+        "medir bytes",
+    )?
+}
+
+/// Draws a wrapped paragraph from raw already-encoded bytes.
+pub fn PdfPage.paragraph_bytes(
+    mut p: PdfPage,
+    rect: Rect,
+    bytes: [u8],
+    style: TextStyle,
+    align: TextAlign
+) -> u64 needs { std.sys.Fs } fails { PdfError } {
+    validate_rect(rect)?
+    let fi = FontRegistry.resolve(mut p.state.fonts, mut p.state.doc, style.font)?
+    draw_text_rect_with_font(
+        mut p.state.doc.pages_tree.pages[p.page_idx],
+        p.state.fonts.entries[fi].font,
+        bytes,
+        rect,
+        style,
+        align,
+    )?
+}
+
+/// Returns metrics for the currently active font, if any.
+pub fn PdfPage.active_font_metrics(p: PdfPage) -> Option<FontMetrics> {
+    let page = p.state.doc.pages_tree.pages[p.page_idx]
+    match page.get_current_font() {
+        .Some(f) => .Some(FontMetrics {
+            name: f.get_font_name(),
+            encoding: f.get_encoding_name(),
+            valid: f.validate(),
+            ascent: f.get_ascent(),
+            descent: f.get_descent(),
+            x_height: f.get_x_height(),
+            cap_height: f.get_cap_height(),
+            bbox: f.get_bbox(),
+        }),
+        .None => .None,
+    }
+}
+
+/// Returns the active fill color if it can be represented by a color space.
+pub fn PdfPage.current_fill_color(p: PdfPage) -> Option<Color> {
+    let page = p.state.doc.pages_tree.pages[p.page_idx]
+    match page.get_filling_color_space() {
+        .Some(.DeviceRgb) => {
+            let c = page.get_rgb_fill()
+            .Some(Color.rgb(c.r, c.g, c.b))
+        }
+        .Some(.DeviceCmyk) => {
+            let c = page.get_cmyk_fill()
+            .Some(Color.cmyk(c.c, c.m, c.y, c.k))
+        }
+        .Some(.DeviceGray) => .Some(Color.gray(page.get_gray_fill())),
+        _ => .None,
+    }
+}
+
+/// Returns the active stroke color if it can be represented by a color space.
+pub fn PdfPage.current_stroke_color(p: PdfPage) -> Option<Color> {
+    let page = p.state.doc.pages_tree.pages[p.page_idx]
+    match page.get_stroking_color_space() {
+        .Some(.DeviceRgb) => {
+            let c = page.get_rgb_stroke()
+            .Some(Color.rgb(c.r, c.g, c.b))
+        }
+        .Some(.DeviceCmyk) => {
+            let c = page.get_cmyk_stroke()
+            .Some(Color.cmyk(c.c, c.m, c.y, c.k))
+        }
+        .Some(.DeviceGray) => .Some(Color.gray(page.get_gray_stroke())),
+        _ => .None,
+    }
+}

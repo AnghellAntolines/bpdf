@@ -1,3 +1,8 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Page numbering label dictionaries ported from `src/hpdf_page_label.c`
@@ -15,6 +20,7 @@ priv fn page_num_style_name(style: PageNumStyle) -> str {
 
 /// Creates a `/PageLabels` dictionary entry (`HPDF_PageLabel_New`).
 /// `first_page != 0` sets `/St first_page`; non-empty `prefix` sets `/P`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_label_new(
     style: PageNumStyle,
     first_page: u32,
@@ -42,6 +48,7 @@ pub fn page_label_new(
 }
 
 /// Byte-slice prefix variant of `page_label_new` for non-UTF-8 single/double-byte encodings.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn page_label_new_bytes(
     style: PageNumStyle,
     first_page: u32,

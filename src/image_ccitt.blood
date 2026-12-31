@@ -1,3 +1,8 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // CCITT Group 4 (T.6 / Fax4) 1-bit image encoder and loader ported from
@@ -7,15 +12,18 @@ namespace bpdf
 /// Replaces `black_is1: bool` to preserve a clean strongly-typed API without
 /// `lint[bool_param_flag]` while keeping the 7-parameter slot order.
 @derive(Copy, Eq, Show)
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub enum BitPolarity {
     WhiteIs1,
     BlackIs1,
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn BitPolarity.from_bool(black_is1: bool) -> BitPolarity {
     if black_is1 { .BlackIs1 } else { .WhiteIs1 }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn BitPolarity.is_black1(p: BitPolarity) -> bool {
     p == .BlackIs1
 }
@@ -501,6 +509,7 @@ priv fn fax3_encode_2d_row(mut st: CcittState, mut dst: MemStream, bp: [u8]) {
 
 /// Encodes a 1-bit pixel buffer into a CCITT Group 4 (T.6) bitstream inside `dst`
 /// (`HPDF_Stream_CcittToStream`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn ccitt_to_stream(
     buf: [u8],
     mut dst: MemStream,
@@ -544,6 +553,7 @@ pub fn ccitt_to_stream(
 /// Loads a 1-bit image encoded with CCITT Group 4 (`HPDF_Image_Load1BitImageFromMem`).
 /// When `(compression_mode & COMP_IMAGE) != 0`, attaches `/Filter [/CCITTFaxDecode]`
 /// and `/DecodeParms [<< /K -1 /Columns width /Rows height /BlackIs1 ... >>]`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.load_1bit_from_mem(
     self_ref: ObjRef,
     doc_id: u64,

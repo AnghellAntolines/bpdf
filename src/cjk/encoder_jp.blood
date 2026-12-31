@@ -1,11 +1,18 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Japanese CMap encoders (`90ms-RKSJ-H`, `90ms-RKSJ-V`, `90msp-RKSJ-H`, `EUC-H`,
 // `EUC-V`), Unicode tables, and JWW line-head punctuation ported from `src/hpdf_encoder_jp.c`.
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const ENCODING_90MS_RKSJ_H: str = "90ms-RKSJ-H"
 pub const ENCODING_90MS_RKSJ_V: str = "90ms-RKSJ-V"
 pub const ENCODING_90MSP_RKSJ_H: str = "90msp-RKSJ-H"
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const ENCODING_EUC_H: str = "EUC-H"
 pub const ENCODING_EUC_V: str = "EUC-V"
 
@@ -15707,21 +15714,25 @@ priv const EUC_JP_CSR: [CidRange; 3] = [
 ]
 
 /// Shift-JIS / RKSJ lead-byte predicate (`RKSJ_IsLeadByte`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn rksj_is_lead_byte(b: u8) -> bool {
     (b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xFC)
 }
 
 /// Shift-JIS / RKSJ trail-byte predicate (`RKSJ_IsTrialByte`, excludes 0x7F).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn rksj_is_trail_byte(b: u8) -> bool {
     b >= 0x40 && b <= 0xFC && b != 0x7F
 }
 
 /// EUC-JP lead-byte predicate (`EUC_IsLeadByte`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn euc_jp_is_lead_byte(b: u8) -> bool {
     (b >= 0xA1 && b <= 0xFE) || b == 0x8E
 }
 
 /// EUC-JP trail-byte predicate (`EUC_IsTrialByte`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn euc_jp_is_trail_byte(b: u8) -> bool {
     b >= 0xA0 && b <= 0xFE
 }
@@ -15729,6 +15740,7 @@ pub fn euc_jp_is_trail_byte(b: u8) -> bool {
 priv const JP_NOTDEF_231: [CidRange; 1] = [CidRange { from: 0x00, to: 0x1F, cid: 231 }]
 priv const JP_NOTDEF_1: [CidRange; 1] = [CidRange { from: 0x00, to: 0x1F, cid: 1 }]
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn jp_cjk_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     match builtin {
         .Rksj90msH => bsearch_cmap_ranges_opt(CMAP_ARRAY_90ms_RKSJ_H, code) ?? 0,
@@ -15750,6 +15762,7 @@ pub fn jp_cjk_to_cid(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn jp_cjk_to_unicode(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     match builtin {
         .Rksj90msH | .Rksj90msV | .Rksj90mspH => bsearch_unicode_entries(CP932_UNICODE_ARRAY, code),
@@ -15758,6 +15771,7 @@ pub fn jp_cjk_to_unicode(builtin: CjkBuiltinCmap, code: u16) -> u16 {
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn jp_cjk_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) -> Option<u16> {
     match builtin {
         .Rksj90msH | .Rksj90msV | .Rksj90mspH => find_code_by_unicode(CP932_UNICODE_ARRAY, unicode),
@@ -15766,6 +15780,7 @@ pub fn jp_cjk_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) -> Opt
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn jp_cjk_check_jww(builtin: CjkBuiltinCmap, code: u16) -> bool {
     match builtin {
         .Rksj90msH | .Rksj90msV | .Rksj90mspH => check_u16_list_nz(JWW_LINE_HEAD_SJIS, code),
@@ -15774,6 +15789,7 @@ pub fn jp_cjk_check_jww(builtin: CjkBuiltinCmap, code: u16) -> bool {
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn jp_cjk_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
     match builtin {
         .Rksj90msH => write_cmap_sections_from_slices(RKSJ_CSR, JP_NOTDEF_231, CMAP_ARRAY_90ms_RKSJ_H, [], mut s),
@@ -15785,6 +15801,7 @@ pub fn jp_cjk_write_cmap_sections(builtin: CjkBuiltinCmap, mut s: MemStream) {
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn jp_cjk_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp_map: Vec<u16>) -> u32 {
     match builtin {
         .Rksj90msH => fill_cid_to_gid_from_slices(CMAP_ARRAY_90ms_RKSJ_H, [], CP932_UNICODE_ARRAY, fontdef, mut tmp_map),
@@ -15796,6 +15813,7 @@ pub fn jp_cjk_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, mut tmp
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn jp_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
     match builtin {
         .Rksj90msH => materialize_builtin_cmap(mut cm, RKSJ_CSR, JP_NOTDEF_231, CMAP_ARRAY_90ms_RKSJ_H, [], CP932_UNICODE_ARRAY, JWW_LINE_HEAD_SJIS),
@@ -15808,6 +15826,7 @@ pub fn jp_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
 }
 
 /// Initializes a Japanese CMap `Encoder` if `e.name` matches one.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn init_cjk_encoder_jp(mut e: Encoder) -> bool fails { Error } {
     match e.name {
         "90ms-RKSJ-H" => {
@@ -15836,6 +15855,7 @@ pub fn init_cjk_encoder_jp(mut e: Encoder) -> bool fails { Error } {
 
 /// Registers the 5 Japanese CMap encoders (`90ms-RKSJ-H`, `90ms-RKSJ-V`,
 /// `90msp-RKSJ-H`, `EUC-H`, `EUC-V`) in `doc` (`HPDF_UseJPEncodings`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Document.use_jp_encodings(mut doc: Document) fails { Error } {
     let names: [str; 5] = [
         ENCODING_90MS_RKSJ_H, ENCODING_90MS_RKSJ_V, ENCODING_90MSP_RKSJ_H,

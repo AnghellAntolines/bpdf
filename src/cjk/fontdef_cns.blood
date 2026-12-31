@@ -1,14 +1,22 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Simplified Chinese (CNS) CID font definitions and width tables ported from
 // `src/hpdf_fontdef_cns.c` (`SimSun` and `SimHei` sharing identical width table).
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const FONT_SIMSUN: str = "SimSun"
 pub const FONT_SIMSUN_BOLD: str = "SimSun,Bold"
 pub const FONT_SIMSUN_ITALIC: str = "SimSun,Italic"
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const FONT_SIMSUN_BOLD_ITALIC: str = "SimSun,BoldItalic"
 pub const FONT_SIMHEI: str = "SimHei"
 pub const FONT_SIMHEI_BOLD: str = "SimHei,Bold"
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const FONT_SIMHEI_ITALIC: str = "SimHei,Italic"
 pub const FONT_SIMHEI_BOLD_ITALIC: str = "SimHei,BoldItalic"
 
@@ -142,10 +150,12 @@ priv const SIMSUN_W_ARRAY: [CidWidth; 127] = [
     CidWidth { cid: 0xFFFF, width: 0 },
 ]
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn cns_cid_get_width(cid: u16, dw: i16) -> i16 {
     bsearch_cid_width(SIMSUN_W_ARRAY, cid, dw)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn cns_cid_write_w(mut w_arr: PdfArray) fails { Error } {
     cid_write_w_from_slice(SIMSUN_W_ARRAY, mut w_arr)?
 }
@@ -177,6 +187,7 @@ priv fn init_simhei(mut fd: FontDef, style: CidFontStyle) fails { Error } {
 }
 
 /// Initializes a Simplified Chinese CID `FontDef` if `fd.base_font` matches one.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn init_cjk_fontdef_cns(mut fd: FontDef) -> bool fails { Error } {
     match fd.base_font {
         "SimSun" => { init_simsun(mut fd, CidFontStyle { bold: false, italic: false })?; true }
@@ -193,6 +204,7 @@ pub fn init_cjk_fontdef_cns(mut fd: FontDef) -> bool fails { Error } {
 
 /// Registers the 8 Simplified Chinese CID fonts (`SimSun`, `SimHei` and Bold/Italic
 /// variants) in `doc` (`HPDF_UseCNSFonts`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Document.use_cns_fonts(mut doc: Document) fails { Error } {
     let names: [str; 8] = [
         FONT_SIMSUN, FONT_SIMSUN_BOLD, FONT_SIMSUN_ITALIC, FONT_SIMSUN_BOLD_ITALIC,

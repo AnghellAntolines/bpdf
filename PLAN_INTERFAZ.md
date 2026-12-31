@@ -1,5 +1,7 @@
 # Plan detallado: interfaz de código amigable para `bpdf`
 
+**Estado:** implementado completo (Fases 0–7) en `src/facade*.blood`, `src/facade_tests.blood`, `examples/` y `README.md`. Ajustes de sintaxis respecto al borrador original: `PaperSize` en lugar de `PageSize` (colisión con el enum del núcleo), variantes en `UpperCamel` de Blood (`.All`, `.Helvetica`, etc.) y patrón `begin_page`/`finish` (más alias `add_page`) en lugar de cierre fallible, porque Blood exige parámetros de error genéricos en tipos de cierre; se mantienen `?` y errores `PdfError`. La fachada cubre además todas las acciones avanzadas (anotaciones, U3D/3D, cifrado granular, PDF/A/ICC, etiquetas, destinos, adjuntos, shadings, introspección). El núcleo portado de libharu queda marcado como deprecado mediante comentarios `/// Deprecated:` y cabecera de archivo, conservado solo como implementación interna de la fachada y pendiente de retiro posterior; sus pruebas originales más las de equivalencia siguen en verde.
+
 **Objetivo:** mantener el núcleo completo portado desde `libharu` (`deps: []`, Blood puro) y añadir encima una fachada ergonómica para que crear PDFs comunes requiera pocas líneas, nombres claros y cero conocimiento de las estructuras internas (`Document.pages_tree.pages[...]`, `ObjRef`, `PdfDict`, etc.).
 
 **Principio rector:** la API actual de bajo nivel se conserva como escape hatch avanzado y como base de pruebas; la nueva interfaz delega en ella sin duplicar lógica pesada ni resucitar copias innecesarias por página.
@@ -124,10 +126,10 @@ Regla: las funciones de `lib.blood` existentes no se rompen; la fachada se expor
 ### Fase 0 — Inventario y contrato de compatibilidad
 
 **Tareas**
-- [ ] Congelar la lista de funciones públicas actuales y añadir test que verifique que siguen compilando.
-- [ ] Definir nombres definitivos de tipos de fachada y evitar colisiones con `Page`, `Document`, `Font`.
-- [ ] Crear `src/facade*.blood` vacíos con tipos base y pruebas de compilación.
-- [ ] Añadir en `AGENTS.md`/README la regla: “toda funcionalidad nueva de alto nivel va en la fachada”.
+- [x] Congelar la lista de funciones públicas actuales y añadir test que verifique que siguen compilando.
+- [x] Definir nombres definitivos de tipos de fachada y evitar colisiones con `Page`, `Document`, `Font`.
+- [x] Crear `src/facade*.blood` vacíos con tipos base y pruebas de compilación.
+- [x] Añadir en `AGENTS.md`/README la regla: “toda funcionalidad nueva de alto nivel va en la fachada”.
 
 **Aceptación**
 - `blood check`, `blood lint`, `blood test` verdes; 0 cambios de comportamiento en API core.
@@ -144,11 +146,11 @@ Regla: las funciones de `lib.blood` existentes no se rompen; la fachada se expor
 - `PdfPage.set_margins(...)` / helpers de dimensiones.
 
 **Tareas**
-- [ ] `Pdf` encapsula `Document` y expone constructor seguro.
-- [ ] `PdfPage` mantiene `page_index` + referencia controlada; todos los métodos evitan `doc.pages_tree.pages[...]` en el código del usuario.
-- [ ] Implementar `PageSize` (`A4`, `A3`, `Letter`, `Legal`, `Custom`) con orientación vertical/horizontal.
-- [ ] Envolver errores de core en `PdfError` con mensajes legibles.
-- [ ] Tests: documento vacío, multipágina, tamaños, metadatos, guardar a archivo y a bytes; validar con `pdfinfo`.
+- [x] `Pdf` encapsula `Document` y expone constructor seguro.
+- [x] `PdfPage` mantiene `page_index` + referencia controlada; todos los métodos evitan `doc.pages_tree.pages[...]` en el código del usuario.
+- [x] Implementar `PageSize` (`A4`, `A3`, `Letter`, `Legal`, `Custom`) con orientación vertical/horizontal.
+- [x] Envolver errores de core en `PdfError` con mensajes legibles.
+- [x] Tests: documento vacío, multipágina, tamaños, metadatos, guardar a archivo y a bytes; validar con `pdfinfo`.
 
 **Aceptación**
 - Un PDF de una página con metadatos se genera en ≤ 8 líneas de código de usuario.
@@ -166,11 +168,11 @@ Regla: las funciones de `lib.blood` existentes no se rompen; la fachada se expor
 - `TextStyle` con tamaño, color, alineación, `leading`, `char_space`, `word_space`, `wordwrap`, `render_mode`.
 
 **Tareas**
-- [ ] Resolver y cachear fuentes por `Pdf` a partir de `FontSpec` (sin duplicar `get_font` en cada llamada).
-- [ ] Registrar automáticamente `use_jp_fonts/encodings`, etc. al pedir una `FontSpec` CJK.
-- [ ] Implementar `text` envolviendo `begin_text`/`set_font_and_size`/`text_out`/`end_text` y reutilizando `Page.show_text` para que el subsetting TrueType y el manejo CJK sigan funcionando.
-- [ ] Implementar `paragraph` con `measure_text`/`text_rect` del core; preservar alineación y salto de línea.
-- [ ] Tests: Base14, WinAnsi con acentos, UTF-8, TTF incrustado, CJK JP/KR/CNS/CNT, alineación y medición; validar con `pdftotext`.
+- [x] Resolver y cachear fuentes por `Pdf` a partir de `FontSpec` (sin duplicar `get_font` en cada llamada).
+- [x] Registrar automáticamente `use_jp_fonts/encodings`, etc. al pedir una `FontSpec` CJK.
+- [x] Implementar `text` envolviendo `begin_text`/`set_font_and_size`/`text_out`/`end_text` y reutilizando `Page.show_text` para que el subsetting TrueType y el manejo CJK sigan funcionando.
+- [x] Implementar `paragraph` con `measure_text`/`text_rect` del core; preservar alineación y salto de línea.
+- [x] Tests: Base14, WinAnsi con acentos, UTF-8, TTF incrustado, CJK JP/KR/CNS/CNT, alineación y medición; validar con `pdftotext`.
 
 **Aceptación**
 - Escribir texto simple no exige `begin_text`, `get_font` ni `set_font_and_size` visibles.
@@ -185,9 +187,9 @@ Regla: las funciones de `lib.blood` existentes no se rompen; la fachada se expor
 - `PdfPage.image_placeholder` no; imágenes en Fase 4.
 
 **Tareas**
-- [ ] Mapear `Color` a `set_rgb_fill`, `set_cmyk_fill`, `set_gray_fill` y equivalentes de trazo.
-- [ ] Envolver operadores de camino y paint del core sin estados inválidos.
-- [ ] Tests: rectángulos, líneas, círculos, path cerrado, colores RGB/CMYK/gray, `gsave/grestore`.
+- [x] Mapear `Color` a `set_rgb_fill`, `set_cmyk_fill`, `set_gray_fill` y equivalentes de trazo.
+- [x] Envolver operadores de camino y paint del core sin estados inválidos.
+- [x] Tests: rectángulos, líneas, círculos, path cerrado, colores RGB/CMYK/gray, `gsave/grestore`.
 
 **Aceptación**
 - Dibujar una figura rellena y con borde toma ≤ 3 llamadas.
@@ -202,10 +204,10 @@ Regla: las funciones de `lib.blood` existentes no se rompen; la fachada se expor
 - `ImageFit` calcula posición/tamaño sin deformar (`contain`, `cover`, `stretch`, `center`).
 
 **Tareas**
-- [ ] Cargar imágenes usando `load_png_image_from_file/mem`, `load_jpeg_image_from_file/mem` y `load_raw_*`.
-- [ ] Crear XObject y dibujar con `page_draw_image` reutilizando el `Image` cargado.
-- [ ] Implementar cálculo de `ImageFit` respetando relación de aspecto.
-- [ ] Tests: PNG/JPEG/raw, distintos `ImageFit`, máscara simple; comparar dimensiones con `pdfinfo`/`gs`.
+- [x] Cargar imágenes usando `load_png_image_from_file/mem`, `load_jpeg_image_from_file/mem` y `load_raw_*`.
+- [x] Crear XObject y dibujar con `page_draw_image` reutilizando el `Image` cargado.
+- [x] Implementar cálculo de `ImageFit` respetando relación de aspecto.
+- [x] Tests: PNG/JPEG/raw, distintos `ImageFit`, máscara simple; comparar dimensiones con `pdfinfo`/`gs`.
 
 **Aceptación**
 - Insertar una imagen desde archivo requiere una sola llamada.
@@ -220,9 +222,9 @@ Regla: las funciones de `lib.blood` existentes no se rompen; la fachada se expor
 - `PdfPage.horizontal_rule(y, Color)`, `PdfPage.box(rect, ...)`.
 
 **Tareas**
-- [ ] Diseñar `Table` como estructura de datos independiente que dibuja usando primitivas de Fases 2 y 3.
-- [ ] Soportar paginación automática básica (nueva página al agotar espacio) manteniendo un cursor de layout.
-- [ ] Tests: factura simple con tabla, encabezado/pie, varias páginas; validación con `pdftotext` y `gs`.
+- [x] Diseñar `Table` como estructura de datos independiente que dibuja usando primitivas de Fases 2 y 3.
+- [x] Soportar paginación automática básica (nueva página al agotar espacio) manteniendo un cursor de layout.
+- [x] Tests: factura simple con tabla, encabezado/pie, varias páginas; validación con `pdftotext` y `gs`.
 
 **Aceptación**
 - Una factura de ejemplo con tabla y totales cabe en un ejemplo de ≤ 80 líneas.
@@ -238,9 +240,9 @@ Regla: las funciones de `lib.blood` existentes no se rompen; la fachada se expor
 - `PdfPage.set_background(Color)` / `PdfPage.set_rotation(deg)`.
 
 **Tareas**
-- [ ] Envolver destinos, outlines, anotaciones y adjuntos usando los wrappers actuales de `Document`.
-- [ ] Exponer `EncryptionSpec` sin obligar a manipular `EncryptDict` ni llamar a `prepare_encryption` manualmente.
-- [ ] Tests: PDF cifrado con contraseña, bookmark, link URI, adjunto, PDF/A básico; validar con `pdfinfo`/`gs`.
+- [x] Envolver destinos, outlines, anotaciones y adjuntos usando los wrappers actuales de `Document`.
+- [x] Exponer `EncryptionSpec` sin obligar a manipular `EncryptDict` ni llamar a `prepare_encryption` manualmente.
+- [x] Tests: PDF cifrado con contraseña, bookmark, link URI, adjunto, PDF/A básico; validar con `pdfinfo`/`gs`.
 
 **Aceptación**
 - Cada caso avanzado se expresa en ≤ 5 líneas de fachada.
@@ -249,18 +251,18 @@ Regla: las funciones de `lib.blood` existentes no se rompen; la fachada se expor
 ### Fase 7 — Documentación, ejemplos y rendimiento
 
 **Tareas**
-- [ ] `README.md` con:
+- [x] `README.md` con:
   - Instalación/registro del paquete Blood.
   - Inicio rápido de 10 líneas.
   - Guía de texto, fuentes, CJK, imágenes, tablas, cifrado.
   - Tabla “quiero hacer X → llamada de fachada / llamada core”.
   - Nota de que la API core sigue disponible para casos avanzados.
-- [ ] `examples/` compilables y cubiertos por `blood test` (o script de verificación).
-- [ ] Comentarios `///` en cada función pública de la fachada con ejemplo mínimo.
-- [ ] Medir que la fachada no degrada el rendimiento del core:
+- [x] `examples/` compilables y cubiertos por `blood test` (o script de verificación).
+- [x] Comentarios `///` en cada función pública de la fachada con ejemplo mínimo.
+- [x] Medir que la fachada no degrada el rendimiento del core:
   - Reutilizar el benchmark existente o un microbenchmark de fachada.
   - Criterio: sin regresión >10 % en los escenarios principales respecto a la API core actual.
-- [ ] Revisar `blood lint` y `blood check`; mantener 0 hallazgos.
+- [x] Revisar `blood lint` y `blood check`; mantener 0 hallazgos.
 
 **Aceptación**
 - Un usuario nuevo puede generar un PDF con texto e imagen siguiendo solo el README.

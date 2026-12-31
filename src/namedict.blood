@@ -1,3 +1,8 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // PDF Name dictionaries, Name trees, and EmbeddedFile attachments ported from
@@ -25,6 +30,7 @@ priv fn af_relationship_name(rel: AFRelationship) -> str {
 // --- NameDict ---
 
 /// PDF `/Names` dictionary (`HPDF_NameDict`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct NameDict {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -33,6 +39,7 @@ pub struct NameDict {
 }
 
 /// Creates a new `NameDict` bound to `self_ref` (`HPDF_NameDict_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn NameDict.new(self_ref: ObjRef, doc_id: u64) -> NameDict {
     NameDict {
         self_ref: self_ref,
@@ -43,6 +50,7 @@ pub fn NameDict.new(self_ref: ObjRef, doc_id: u64) -> NameDict {
 }
 
 /// Returns the indirect reference to the name tree under `key`, if present (`HPDF_NameDict_GetNameTree`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn NameDict.get_name_tree_ref(nd: NameDict, key: NameDictKey) -> Option<ObjRef> {
     if !nd.valid {
         return .None
@@ -56,6 +64,7 @@ pub fn NameDict.get_name_tree_ref(nd: NameDict, key: NameDictKey) -> Option<ObjR
 }
 
 /// Associates `tree_ref` with `key` in `nd` (`HPDF_NameDict_SetNameTree`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn NameDict.set_name_tree_ref(
     mut nd: NameDict,
     key: NameDictKey,
@@ -68,11 +77,13 @@ pub fn NameDict.set_name_tree_ref(
 }
 
 /// Validates that `nd` is an initialized `NameDict` (`HPDF_NameDict_Validate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn NameDict.validate(nd: NameDict) -> bool {
     nd.valid && nd.self_ref.id > 0
 }
 
 /// Writes `nd` into `xref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn NameDict.write_to_xref(nd: NameDict, mut xref: Xref) fails { Error } {
     xref.set_obj(nd.self_ref, .Dict(nd.dict.clone()))?
 }
@@ -80,6 +91,7 @@ pub fn NameDict.write_to_xref(nd: NameDict, mut xref: Xref) fails { Error } {
 // --- NameTree ---
 
 /// PDF Name Tree node (`/Names [k0 v0 k1 v1 ...]`, `HPDF_NameTree`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct NameTree {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -88,6 +100,7 @@ pub struct NameTree {
 }
 
 /// Creates a new `NameTree` with an empty `/Names` array (`HPDF_NameTree_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn NameTree.new(self_ref: ObjRef, doc_id: u64) -> NameTree fails { Error } {
     let dict = PdfDict.new()
     dict.add("Names", .Array(PdfArray.new()))?
@@ -100,6 +113,7 @@ pub fn NameTree.new(self_ref: ObjRef, doc_id: u64) -> NameTree fails { Error } {
 }
 
 /// Validates that `tree` is an active `NameTree` with `/Names` array (`HPDF_NameTree_Validate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn NameTree.validate(tree: NameTree) -> bool {
     if !tree.valid || tree.self_ref.id == 0 {
         return false
@@ -111,6 +125,7 @@ pub fn NameTree.validate(tree: NameTree) -> bool {
 }
 
 /// Inserts `(name, obj)` into the sorted `/Names` array (`HPDF_NameTree_Add`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn NameTree.add(mut tree: NameTree, name: [u8], move obj: PdfObj) fails { Error } {
     if !tree.valid || name.is_empty() {
         fail .InvalidParameter
@@ -151,18 +166,21 @@ pub fn NameTree.add(mut tree: NameTree, name: [u8], move obj: PdfObj) fails { Er
 }
 
 /// Convenience wrapper of `NameTree.add` taking `str` key (`HPDF_NameTree_Add`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn NameTree.add_str(mut tree: NameTree, name: str, move obj: PdfObj) fails { Error } {
     let kb = std.bytes.of_str(name)
     tree.add(kb.view_of(), move obj)?
 }
 
 /// Inserts a `(name, value)` string entry into `tree` (`HPDF_NameTree_Add_String`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn NameTree.add_string(mut tree: NameTree, name: str, value: str) fails { Error } {
     let v = PdfObj.string_from_str(value)?
     tree.add_str(name, move v)?
 }
 
 /// Writes `tree` into `xref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn NameTree.write_to_xref(tree: NameTree, mut xref: Xref) fails { Error } {
     xref.set_obj(tree.self_ref, .Dict(tree.dict.clone()))?
 }
@@ -170,6 +188,7 @@ pub fn NameTree.write_to_xref(tree: NameTree, mut xref: Xref) fails { Error } {
 // --- EmbeddedFile ---
 
 /// Embedded file `/Filespec` + `/EmbeddedFile` stream pair (`HPDF_EmbeddedFile`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct EmbeddedFile {
     pub self_ref: ObjRef,
     pub filestream_ref: ObjRef,
@@ -180,6 +199,7 @@ pub struct EmbeddedFile {
 }
 
 /// Creates an `EmbeddedFile` from an in-memory payload `data`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn EmbeddedFile.new_from_bytes(
     self_ref: ObjRef,
     filestream_ref: ObjRef,
@@ -215,6 +235,7 @@ pub fn EmbeddedFile.new_from_bytes(
 }
 
 /// Loads `file_path` from disk and creates an `EmbeddedFile` (`HPDF_EmbeddedFile_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn EmbeddedFile.new_from_file(
     self_ref: ObjRef,
     filestream_ref: ObjRef,
@@ -226,11 +247,13 @@ pub fn EmbeddedFile.new_from_file(
 }
 
 /// Validates an `EmbeddedFile` handle (`HPDF_EmbeddedFile_Validate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn EmbeddedFile.validate(ef: EmbeddedFile) -> bool {
     ef.valid && ef.self_ref.id > 0 && ef.filestream_ref.id > 0
 }
 
 /// Updates `/F` and `/UF` display file name (`HPDF_EmbeddedFile_SetName`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn EmbeddedFile.set_name(mut ef: EmbeddedFile, new_name: str) fails { Error } {
     if !ef.validate() {
         fail .InvalidObject
@@ -240,6 +263,7 @@ pub fn EmbeddedFile.set_name(mut ef: EmbeddedFile, new_name: str) fails { Error 
 }
 
 /// Sets `/Desc` description string (`HPDF_EmbeddedFile_SetDescription`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn EmbeddedFile.set_description(mut ef: EmbeddedFile, new_description: str) fails { Error } {
     if !ef.validate() {
         fail .InvalidObject
@@ -248,6 +272,7 @@ pub fn EmbeddedFile.set_description(mut ef: EmbeddedFile, new_description: str) 
 }
 
 /// Sets the MIME `/Subtype` name on the embedded file stream (`HPDF_EmbeddedFile_SetSubtype`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn EmbeddedFile.set_subtype(mut ef: EmbeddedFile, subtype: str) fails { Error } {
     if !ef.validate() {
         fail .InvalidObject
@@ -256,6 +281,7 @@ pub fn EmbeddedFile.set_subtype(mut ef: EmbeddedFile, subtype: str) fails { Erro
 }
 
 /// Sets `/AFRelationship` on the filespec dictionary (`HPDF_EmbeddedFile_SetAFRelationship`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn EmbeddedFile.set_af_relationship(mut ef: EmbeddedFile, rel: AFRelationship) fails { Error } {
     if !ef.validate() {
         fail .InvalidObject
@@ -291,6 +317,7 @@ priv fn add_embedded_param(
 }
 
 /// Sets `/Params /Size` on the embedded file stream (`HPDF_EmbeddedFile_SetSize`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn EmbeddedFile.set_size(mut ef: EmbeddedFile, size: u64) fails { Error } {
     if !ef.validate() {
         fail .InvalidObject
@@ -299,6 +326,7 @@ pub fn EmbeddedFile.set_size(mut ef: EmbeddedFile, size: u64) fails { Error } {
 }
 
 /// Sets `/Params /CreationDate` (`HPDF_EmbeddedFile_SetCreationDate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn EmbeddedFile.set_creation_date(mut ef: EmbeddedFile, creation_date: Date) fails { Error } {
     if !ef.validate() {
         fail .InvalidObject
@@ -309,6 +337,7 @@ pub fn EmbeddedFile.set_creation_date(mut ef: EmbeddedFile, creation_date: Date)
 }
 
 /// Sets `/Params /ModDate` (`HPDF_EmbeddedFile_SetLastModificationDate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn EmbeddedFile.set_last_modification_date(
     mut ef: EmbeddedFile,
     last_modification_date: Date
@@ -322,6 +351,7 @@ pub fn EmbeddedFile.set_last_modification_date(
 }
 
 /// Writes both the embedded file stream and its filespec dictionary into `xref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn EmbeddedFile.write_to_xref(ef: EmbeddedFile, mut xref: Xref) fails { Error } {
     xref.set_obj(ef.filestream_ref, .Dict(ef.filestream.clone()))?
     xref.set_obj(ef.self_ref, .Dict(ef.dict.clone()))?

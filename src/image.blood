@@ -1,14 +1,21 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Core PDF image XObject handling (JPEG and raw image loading, metadata queries,
 // masks, and validation) ported from `include/hpdf_image.h` and `src/hpdf_image.c`.
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const COL_CMYK: str = "DeviceCMYK"
 pub const COL_RGB: str = "DeviceRGB"
 pub const COL_GRAY: str = "DeviceGray"
 
 /// Subtype of a PDF `/XObject` dictionary.
 @derive(Copy, Eq, Show)
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub enum XObjectKind {
     Image,
     Form,
@@ -16,6 +23,7 @@ pub enum XObjectKind {
 
 /// Validated handle to a PDF `/XObject` (`Subtype /Image` or `/Form`) registered in `Xref`.
 @derive(Copy, Eq, Show)
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct XObject {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -24,12 +32,14 @@ pub struct XObject {
 }
 
 /// Validates that `obj` refers to a valid XObject (`HPDF_OCLASS_DICT | HPDF_OSUBCLASS_XOBJECT`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn XObject.validate(obj: XObject) -> bool {
     obj.valid && obj.self_ref.id > 0
 }
 
 /// PDF image XObject (`HPDF_Image`) owning its dictionary/stream and optional
 /// delayed-loading state for `LoadPngImageFromFile2`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct Image {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -42,6 +52,7 @@ pub struct Image {
 }
 
 /// Creates an empty `/XObject` `/Image` stream dictionary bound to `self_ref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.new_dict_stream(self_ref: ObjRef, doc_id: u64) -> Image fails { Error } {
     let dict = PdfDict.new_stream()
     dict.add_name("Type", "XObject")?
@@ -59,6 +70,7 @@ pub fn Image.new_dict_stream(self_ref: ObjRef, doc_id: u64) -> Image fails { Err
 }
 
 /// Returns a validated `XObject` descriptor referencing this image.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.as_xobject(img: Image) -> XObject {
     XObject {
         self_ref: img.self_ref,
@@ -149,6 +161,7 @@ priv fn load_jpeg_header(mut img: Image, data: [u8]) fails { Error } {
 
 /// Loads a JPEG byte buffer (`HPDF_Image_LoadJpegImageFromMem`), extracting header
 /// geometry/colorspace and passing the compressed JPEG payload through with `/DCTDecode`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.load_jpeg_from_mem(self_ref: ObjRef, doc_id: u64, buf: [u8]) -> Image fails { Error } {
     let img = Image.new_dict_stream(self_ref, doc_id)?
     img.dict.filter = STREAM_FILTER_DCT_DECODE
@@ -158,6 +171,7 @@ pub fn Image.load_jpeg_from_mem(self_ref: ObjRef, doc_id: u64, buf: [u8]) -> Ima
 }
 
 /// Loads a JPEG from an in-memory `MemStream` (`HPDF_Image_LoadJpegImage`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.load_jpeg_from_stream(self_ref: ObjRef, doc_id: u64, jpeg_data: MemStream) -> Image fails { Error } {
     if !jpeg_data.validate() {
         fail .InvalidStream
@@ -175,6 +189,7 @@ priv fn raw_color_space_info(cs: ColorSpace) -> (str, u64) fails { Error } {
 }
 
 /// Loads 8-bpc raw pixel bytes from a stream (`HPDF_Image_LoadRawImage`), validating exact byte length.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.load_raw_from_stream(
     self_ref: ObjRef,
     doc_id: u64,
@@ -203,6 +218,7 @@ pub fn Image.load_raw_from_stream(
 }
 
 /// Loads 1/2/4/8-bpc raw pixel bytes from memory (`HPDF_Image_LoadRawImageFromMem`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.load_raw_from_mem(
     self_ref: ObjRef,
     doc_id: u64,
@@ -235,6 +251,7 @@ pub fn Image.load_raw_from_mem(
 }
 
 /// Validates that `image` is an active `/XObject` with `/Subtype /Image` (`HPDF_Image_Validate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.validate(image: Image) -> bool {
     if !image.valid {
         return false
@@ -261,6 +278,7 @@ priv fn read_image_dims(image: Image) -> (f32, f32) {
 }
 
 /// Returns image dimensions `(width, height)` as `Point` (`HPDF_Image_GetSize`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.get_size(image: Image) -> Point {
     if !image.validate() {
         return Point.new(0.0, 0.0)
@@ -270,6 +288,7 @@ pub fn Image.get_size(image: Image) -> Point {
 }
 
 /// Returns image dimensions `(width, height)` or fails `.InvalidImage` (`HPDF_Image_GetSize2`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.get_size2(image: Image) -> Point fails { Error } {
     if !image.validate() {
         fail .InvalidImage
@@ -279,16 +298,19 @@ pub fn Image.get_size2(image: Image) -> Point fails { Error } {
 }
 
 /// Returns image width in pixels (`HPDF_Image_GetWidth`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.get_width(image: Image) -> u32 {
     image.get_size().x.to_u32()
 }
 
 /// Returns image height in pixels (`HPDF_Image_GetHeight`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.get_height(image: Image) -> u32 {
     image.get_size().y.to_u32()
 }
 
 /// Returns `BitsPerComponent` (`HPDF_Image_GetBitsPerComponent`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.get_bits_per_component(image: Image) -> u32 {
     if !image.validate() {
         return 0
@@ -304,6 +326,7 @@ pub fn Image.get_bits_per_component(image: Image) -> u32 {
 }
 
 /// Returns the PDF `/ColorSpace` name (or first element when `/ColorSpace` is an array such as `[/Indexed ...]`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.get_color_space(image: Image) -> Option<str> {
     if image.dict.get_view("ColorSpace") is .Some(v) {
         match v {
@@ -322,6 +345,7 @@ pub fn Image.get_color_space(image: Image) -> Option<str> {
 }
 
 /// Marks/unmarks a 1-bit image as an `/ImageMask` (`HPDF_Image_SetMask`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.set_mask(mut image: Image, mask: bool) fails { Error } {
     if !image.validate() {
         fail .InvalidImage
@@ -333,6 +357,7 @@ pub fn Image.set_mask(mut image: Image, mask: bool) fails { Error } {
 }
 
 /// Sets `mask_image` as an explicit `/Mask` image (`HPDF_Image_SetMaskImage`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.set_mask_image(mut image: Image, mut mask_image: Image) fails { Error } {
     if !image.validate() || !mask_image.validate() {
         fail .InvalidImage
@@ -342,6 +367,7 @@ pub fn Image.set_mask_image(mut image: Image, mut mask_image: Image) fails { Err
 }
 
 /// Sets a chroma-key RGB `/Mask` range `[rmin rmax gmin gmax bmin bmax]` (`HPDF_Image_SetColorMask`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.set_color_mask(
     mut image: Image,
     rmin: u32,
@@ -380,6 +406,7 @@ pub fn Image.set_color_mask(
 }
 
 /// Attaches a `DeviceGray` soft mask image (`/SMask`) (`HPDF_Image_AddSMask`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.add_smask(mut image: Image, smask: Image) fails { Error } {
     if !image.validate() || !smask.validate() {
         fail .InvalidImage
@@ -396,6 +423,7 @@ pub fn Image.add_smask(mut image: Image, smask: Image) fails { Error } {
 }
 
 /// Overrides `/ColorSpace` with an array specification (`HPDF_Image_SetColorSpace`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.set_color_space(mut image: Image, move colorspace: PdfArray) fails { Error } {
     if !image.validate() {
         fail .InvalidImage
@@ -404,6 +432,7 @@ pub fn Image.set_color_space(mut image: Image, move colorspace: PdfArray) fails 
 }
 
 /// Sets `/Intent` rendering intent on the image (`HPDF_Image_SetRenderingIntent`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.set_rendering_intent(mut image: Image, intent: str) fails { Error } {
     if !image.validate() {
         fail .InvalidImage
@@ -412,6 +441,7 @@ pub fn Image.set_rendering_intent(mut image: Image, intent: str) fails { Error }
 }
 
 /// Writes the image dictionary and stream into `xref` at `image.self_ref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Image.write_to_xref(image: Image, mut xref: Xref) fails { Error } {
     xref.set_obj(image.self_ref, .Dict(image.dict.clone()))?
 }

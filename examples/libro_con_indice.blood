@@ -1,0 +1,42 @@
+namespace bpdf
+
+// Libro breve con marcadores, índice con enlaces internos, enlaces URI,
+// adjunto y numeración automática de páginas.
+
+pub fn example_libro_con_indice(out_path: str) needs { std.sys.Fs } fails { PdfError } {
+    let pdf = Pdf.new()
+        .compression(.All)
+        .metadata(Metadata {
+            title: "Libro de ejemplo",
+            author: "Equipo bpdf",
+            ..Metadata.default()
+        })?
+    let p = pdf.begin_page(.A4)?
+    let id_portada = p.id()
+    p.footer_page_numbers(TextStyle.default().size(9.0))
+    p.title("Libro de ejemplo")?
+    p.text(60.0, 720.0, "Índice:", TextStyle.default().size(12.0))?
+    let _bm0 = p.bookmark("Portada e índice")?
+    p.link_page(Rect.new(60.0, 660.0, 300.0, 690.0), p.id())?
+    p.text(60.0, 670.0, "1. Capítulo uno", TextStyle.default().size(12.0))?
+    p.link_uri(Rect.new(60.0, 620.0, 300.0, 650.0), "https://libharu.org")?
+    p.text(60.0, 630.0, "Referencia en línea", TextStyle.default().size(11.0).color(Color.rgb(0.0, 0.0, 0.8)))?
+
+    p.next_page()?
+    let id_cap1 = p.id()
+    p.title("Capítulo uno")?
+    let bm1 = p.bookmark("Capítulo uno")?
+    p.text(60.0, 720.0, "Contenido del capítulo uno.", TextStyle.default().size(12.0))?
+    p.link_page(Rect.new(60.0, 680.0, 220.0, 705.0), id_portada)?
+    p.text(60.0, 690.0, "Volver al índice", TextStyle.default().size(10.0))?
+
+    p.next_page()?
+    p.title("Capítulo dos")?
+    let _bm2 = p.bookmark_child("Capítulo dos", bm1, true)?
+    p.text(60.0, 720.0, "Contenido del capítulo dos.", TextStyle.default().size(12.0))?
+    let pdf = p.finish()
+    let _ = pdf.outline(OutlineSpec.new("Portada", id_portada))?
+    let _ = id_cap1
+    pdf.attach_bytes("nota.txt", std.bytes.of_str("Adjunto del libro").view_of())?
+    pdf.save_to_file(out_path)?
+}

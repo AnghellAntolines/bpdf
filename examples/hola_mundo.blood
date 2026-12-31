@@ -1,0 +1,27 @@
+namespace bpdf
+
+// Ejemplo mínimo de la fachada amigable:
+// crea un PDF A4 con metadatos, título, texto y una línea divisoria.
+//
+// Uso desde una app Blood: llama a `example_hola_mundo("salida.pdf")`
+// dentro de `provide { std.sys.Host } { ... }`.
+
+pub fn example_hola_mundo(out_path: str) needs { std.sys.Fs } fails { PdfError } {
+    let pdf = Pdf.new()
+        .compression(.All)
+        .metadata(Metadata {
+            title: "Hola mundo",
+            author: "Equipo bpdf",
+            ..Metadata.default()
+        })?
+    let p = pdf.begin_page(.A4)?
+    p.title("Hola mundo desde bpdf")?
+    p.text(72.0, 720.0, "PDF generado con la API amigable de bpdf.", TextStyle {
+        font: .Helvetica,
+        size: 12.0,
+        ..TextStyle.default()
+    })?
+    p.horizontal_rule(700.0, Color.gray(0.6))?
+    let pdf = p.finish()
+    pdf.save_to_file(out_path)?
+}

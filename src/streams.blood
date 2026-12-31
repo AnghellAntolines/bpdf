@@ -1,3 +1,8 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Streams and compression ported from `src/hpdf_streams.c` and `include/hpdf_streams.h`.
@@ -12,15 +17,19 @@ namespace bpdf
 // - Encryption hooks (`HPDF_Encrypt`) belong to F5 (`src/encrypt.blood`) and are
 //   intentionally absent until that phase.
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const STREAM_SIG_BYTES: u32 = 0x5354524D
 pub const STREAM_FILTER_NONE: u32 = 0x0000
 pub const STREAM_FILTER_ASCIIHEX: u32 = 0x0100
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const STREAM_FILTER_ASCII85: u32 = 0x0200
 pub const STREAM_FILTER_FLATE_DECODE: u32 = 0x0400
 pub const STREAM_FILTER_DCT_DECODE: u32 = 0x0800
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub const STREAM_FILTER_CCITT_DECODE: u32 = 0x1000
 
 @derive(Copy, Eq, Show)
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub enum StreamType {
     Unknown,
     Callback,
@@ -29,6 +38,7 @@ pub enum StreamType {
 }
 
 @derive(Copy, Eq, Show)
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub enum WhenceMode {
     SeekSet,
     SeekCur,
@@ -36,11 +46,13 @@ pub enum WhenceMode {
 }
 
 /// High-performance in-memory PDF stream backed by `std.bytes.Bytes`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct MemStream {
     pub buf: std.bytes.Bytes,
     pub r_pos: u64,
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.new() -> MemStream {
     MemStream {
         buf: std.bytes.Bytes.with_capacity(STREAM_BUF_SIZ),
@@ -48,6 +60,7 @@ pub fn MemStream.new() -> MemStream {
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.with_capacity(cap: u64) -> MemStream {
     MemStream {
         buf: std.bytes.Bytes.with_capacity(cap),
@@ -55,77 +68,93 @@ pub fn MemStream.with_capacity(cap: u64) -> MemStream {
     }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.from_bytes(data: [u8]) -> MemStream {
     let b = std.bytes.Bytes.with_capacity(data.len())
     b.push_bytes(data)
     MemStream { buf: b, r_pos: 0 }
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.len(s: MemStream) -> u64 {
     s.buf.len()
 }
 
 /// Stream kind (only `.Memory` is implemented in F1).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.stream_type(_s: MemStream) -> StreamType {
     .Memory
 }
 
 /// `HPDF_MemStream_GetBufPtr`: returns the contiguous buffer view.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.get_buf_ptr(s: MemStream) -> [u8] {
     s.buf.view_of()
 }
 
 /// `HPDF_MemStream_GetBufCount`: number of bytes currently stored.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.get_buf_count(s: MemStream) -> u64 {
     s.buf.len()
 }
 
 /// `HPDF_MemStream_GetBufSize`: configured block size for new memory streams.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.get_buf_size(_s: MemStream) -> u64 {
     STREAM_BUF_SIZ
 }
 
 /// `HPDF_MemStream_FreeData`: drops buffered bytes, keeping the stream usable.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.free_data(mut s: MemStream) {
     s.clear()
 }
 
 /// `HPDF_Stream_Validate`: a memory stream is always structurally valid.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.validate(s: MemStream) -> bool {
     s.r_pos <= s.buf.len()
 }
 
 /// `HPDF_Stream_Flush`: no-op for an in-memory stream.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.flush(_s: MemStream) {
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.is_empty(s: MemStream) -> bool {
     s.buf.is_empty()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.tell(s: MemStream) -> u64 {
     s.r_pos
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.eof(s: MemStream) -> bool {
     s.r_pos >= s.buf.len()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.view_of(s: MemStream) -> [u8] {
     s.buf.view_of()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.clear(mut s: MemStream) {
     s.buf.clear()
     s.r_pos = 0
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.rewrite(mut s: MemStream, data: [u8]) {
     s.buf.clear()
     s.buf.push_bytes(data)
     s.r_pos = 0
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.seek(mut s: MemStream, offset: i64, mode: WhenceMode) fails { Error } {
     let total = s.buf.len().to_i64()
     let target = match mode {
@@ -139,6 +168,7 @@ pub fn MemStream.seek(mut s: MemStream, offset: i64, mode: WhenceMode) fails { E
     s.r_pos = target.to_u64()
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.read(mut s: MemStream, mut out: [u8]) -> u64 {
     let avail = if s.r_pos < s.buf.len() { s.buf.len() - s.r_pos } else { 0 }
     let to_read = if out.len() < avail { out.len() } else { avail }
@@ -150,6 +180,7 @@ pub fn MemStream.read(mut s: MemStream, mut out: [u8]) -> u64 {
     to_read
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.read_ln(mut s: MemStream) -> Option<Vec<u8>> {
     if s.eof() {
         return .None
@@ -178,26 +209,32 @@ pub fn MemStream.read_ln(mut s: MemStream) -> Option<Vec<u8>> {
     .Some(line)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.write(mut s: MemStream, data: [u8]) {
     s.buf.push_bytes(data)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.write_byte(mut s: MemStream, b: u8) {
     s.buf.push_byte(b)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.write_str(mut s: MemStream, text: str) {
     s.buf.push_str(text)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.write_int(mut s: MemStream, val: i32) {
     push_itoa(mut s.buf, val)
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.write_uint(mut s: MemStream, val: u32) {
     s.buf.push_u64(val.to_u64())
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.write_real(mut s: MemStream, val: f32) {
     push_ftoa(mut s.buf, val)
 }
@@ -212,6 +249,7 @@ fn hex_upper(nibble: u8) -> u8 {
 }
 
 /// Writes a PDF name (`/Name`), escaping special bytes as `#XX` (up to `LIMIT_MAX_NAME_LEN`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.write_escape_name(mut s: MemStream, name: str) {
     let bytes: [u8] = name
     let len = if bytes.len() > LIMIT_MAX_NAME_LEN { LIMIT_MAX_NAME_LEN } else { bytes.len() }
@@ -235,6 +273,7 @@ pub fn MemStream.write_escape_name(mut s: MemStream, name: str) {
 }
 
 /// Writes a PDF literal string `(...)`, escaping special bytes as `\OOO` octal.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.write_escape_text(mut s: MemStream, text: [u8]) {
     s.buf.push_byte(0x28) // '('
     let n = text.len()
@@ -258,12 +297,14 @@ pub fn MemStream.write_escape_text(mut s: MemStream, text: [u8]) {
     s.buf.push_byte(0x29) // ')'
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.write_escape_str(mut s: MemStream, text: str) {
     let bytes: [u8] = text
     s.write_escape_text(bytes)
 }
 
 /// Writes raw bytes as uppercase hexadecimal pairs (without `<` / `>` delimiters).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.write_binary(mut s: MemStream, data: [u8]) {
     let n = data.len()
     if n == 0 {
@@ -287,6 +328,7 @@ pub fn MemStream.write_binary(mut s: MemStream, data: [u8]) {
 
 /// Writes raw bytes as uppercase hexadecimal pairs (without `<` / `>` delimiters),
 /// encrypting bytes first when `enc` is `.Some`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.write_binary_encrypted(
     mut s: MemStream,
     data: [u8],
@@ -299,6 +341,7 @@ pub fn MemStream.write_binary_encrypted(
 
 /// Writes `src` contents into `dst`, applying `filter` (e.g. `STREAM_FILTER_FLATE_DECODE`)
 /// and encrypting the resulting payload when `enc` is `.Some`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.write_to_stream_encrypted(
     src: MemStream,
     mut dst: MemStream,
@@ -325,12 +368,14 @@ pub fn MemStream.write_to_stream_encrypted(
 /// Matches libharu: only `/FlateDecode` transforms the bytes; any other filter
 /// (DCTDecode, CCITTFaxDecode, etc.) is written verbatim, since those streams
 /// are already encoded by the caller.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.write_to_stream(src: MemStream, mut dst: MemStream, filter: u32) {
     let no_enc: Option<Encrypt> = .None
     src.write_to_stream_encrypted(mut dst, filter, mut no_enc)
 }
 
 /// Decompresses zlib-wrapped deflate bytes (PDF `/FlateDecode`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn inflate_zlib(data: [u8]) -> Vec<u8> fails { Error } {
     std.compress.deflate.inflate_zlib(data, std.compress.deflate.Options.default()) catch {
         _ => fail .ZlibError
@@ -338,6 +383,7 @@ pub fn inflate_zlib(data: [u8]) -> Vec<u8> fails { Error } {
 }
 
 /// Writes the stream contents to a file on disk (or MemFs in tests).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.save_to_file(s: MemStream, path: str) needs { std.sys.Fs } fails { Error } {
     std.sys.Fs.write(path, s.buf.view_of().to_vec()) catch {
         std.sys.IoError { .. } => fail .FileIoError
@@ -345,6 +391,7 @@ pub fn MemStream.save_to_file(s: MemStream, path: str) needs { std.sys.Fs } fail
 }
 
 /// Loads a file from disk (or MemFs in tests) into a `MemStream`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn MemStream.load_from_file(path: str) -> MemStream needs { std.sys.Fs } fails { Error } {
     let data = std.sys.Fs.read(path) catch {
         std.sys.IoError { .. } => fail .FileOpenError

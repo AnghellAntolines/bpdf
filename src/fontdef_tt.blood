@@ -1,3 +1,8 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // TrueType / OpenType parser and subsetter ported from `src/hpdf_fontdef_tt.c`.
@@ -62,6 +67,7 @@ priv fn default_ttf_cmap() -> TtfCmapRange {
 }
 
 /// Creates a blank TrueType `FontDef` (`HPDF_TTFontDef_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.new_tt() -> FontDef {
     FontDef {
         sig_bytes: FONTDEF_SIG_BYTES,
@@ -670,6 +676,7 @@ priv fn load_tt_at_offset(
 }
 
 /// Loads a TrueType font definition from a stream (`HPDF_TTFontDef_Load`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.load_tt(move stream: MemStream, embedding: bool) -> FontDef fails { Error } {
     let fd = FontDef.new_tt()
     load_tt_at_offset(mut fd, move stream, embedding, 0)?
@@ -677,6 +684,7 @@ pub fn FontDef.load_tt(move stream: MemStream, embedding: bool) -> FontDef fails
 }
 
 /// Loads a TrueType font definition at `index` from a `.ttc` collection stream (`HPDF_TTFontDef_Load2`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.load_tt2(move stream: MemStream, index: u32, embedding: bool) -> FontDef fails { Error } {
     stream.seek(0, .SeekSet)?
     let tag: [u8; 4] = [0, 0, 0, 0]
@@ -698,6 +706,7 @@ pub fn FontDef.load_tt2(move stream: MemStream, index: u32, embedding: bool) -> 
 }
 
 /// Looks up the glyph ID for UCS-2 `unicode` (`HPDF_TTFontDef_GetGlyphid`, pure).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.tt_get_glyph_id(fd: FontDef, unicode: u16) -> u16 {
     let .Some(tt) = fd.tt else { return 0 }
     if tt.cmap.format == 0 {
@@ -744,6 +753,7 @@ pub fn FontDef.tt_get_glyph_id(fd: FontDef, unicode: u16) -> u16 {
 }
 
 /// Pure advance-width lookup in 1000-unit em space without mutating glyph usage flags.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.tt_get_char_width_pure(fd: FontDef, unicode: u16) -> i16 {
     let .Some(tt) = fd.tt else { return fd.missing_width }
     let gid = fd.tt_get_glyph_id(unicode)
@@ -820,6 +830,7 @@ priv fn check_composite_glyph(mut tt: TTFontDefAttr, data: [u8], gid: u16) {
 }
 
 /// Marks the glyph for `unicode` (and any composite sub-glyphs) as used for TTF subsetting.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.tt_mark_unicode_used(mut fd: FontDef, unicode: u16) {
     let gid = fd.tt_get_glyph_id(unicode)
     let taken_tt = std.mem.replace(mut fd.tt, .None)
@@ -842,12 +853,14 @@ pub fn FontDef.tt_mark_unicode_used(mut fd: FontDef, unicode: u16) {
 }
 
 /// Marks `unicode` used and returns its width (`HPDF_TTFontDef_GetCharWidth`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.tt_get_char_width(mut fd: FontDef, unicode: u16) -> i16 {
     fd.tt_mark_unicode_used(unicode)
     fd.tt_get_char_width_pure(unicode)
 }
 
 /// Returns advance width for a glyph ID (`HPDF_TTFontDef_GetGidWidth`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.tt_get_gid_width(fd: FontDef, gid: u16) -> i16 {
     let .Some(tt) = fd.tt else { return fd.missing_width }
     if gid >= tt.num_glyphs || gid.to_u64() >= tt.h_metric.len() {
@@ -861,6 +874,7 @@ pub fn FontDef.tt_get_gid_width(fd: FontDef, gid: u16) -> i16 {
 }
 
 /// Reads the glyph bounding box for `unicode` scaled to 1000-unit em space (`HPDF_TTFontDef_GetCharBBox`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.tt_get_char_bbox(mut fd: FontDef, unicode: u16) -> Rect {
     let gid = fd.tt_get_glyph_id(unicode)
     if gid == 0 {
@@ -905,6 +919,7 @@ pub fn FontDef.tt_get_char_bbox(mut fd: FontDef, unicode: u16) -> Rect {
 }
 
 /// Sets the 6-character subset prefix tag (`ABCDEF+FontName`, `HPDF_TTFontDef_SetTagName`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.tt_set_tag_name(mut fd: FontDef, tag: str) {
     let tb: [u8] = tag
     if tb.len() != TTF_FONT_TAG_LEN {
@@ -1059,6 +1074,7 @@ priv fn ttf_calc_checksum_adj(all_sum: u32) -> u32 {
 }
 
 /// Writes the subsetted TrueType font file into `out_stream` (`HPDF_TTFontDef_SaveFontData`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.tt_save_font_data(mut fd: FontDef, mut out_stream: MemStream) fails { Error } {
     let taken_tt = std.mem.replace(mut fd.tt, .None)
     let tt = match move taken_tt {

@@ -1,9 +1,15 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // TrueType single-byte font object, metrics, and PDF serialization ported from
 // `src/hpdf_font_tt.c`.
 
 /// Creates a single-byte TrueType `Font` instance (`HPDF_TTFont_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.new_tt(
     self_ref: ObjRef,
     move fontdef: FontDef,
@@ -68,6 +74,7 @@ priv fn tt_char_width_pure(f: Font, code: u8) -> i16 {
 }
 
 /// Marks single-byte `code` used in both `f` and `fontdef`, caching its width.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.tt_mark_code_used(mut f: Font, mut fontdef: FontDef, code: u8) {
     let idx = code.to_u64()
     if idx < f.used.len() && f.used[idx] == 0 {
@@ -78,6 +85,7 @@ pub fn Font.tt_mark_code_used(mut f: Font, mut fontdef: FontDef, code: u8) {
 }
 
 /// Computes `TextWidth` for a single-byte TrueType font (`TextWidth` in `hpdf_font_tt.c`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn tt_font_text_width(f: Font, text: [u8]) -> TextWidth fails { Error } {
     if f.widths.len() < 256 {
         fail .FontInvalidWidthsTable
@@ -103,6 +111,7 @@ pub fn tt_font_text_width(f: Font, text: [u8]) -> TextWidth fails { Error } {
 }
 
 /// Measures text fitting inside `width` (`MeasureText` in `hpdf_font_tt.c`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn tt_font_measure_text(
     f: Font,
     text: [u8],
@@ -143,6 +152,7 @@ pub fn tt_font_measure_text(
 
 /// Materializes the TrueType `/Font` dictionary, `/Widths`, `/Encoding`, and `/FontDescriptor`
 /// (with embedded `FontFile2` if `embedding == true`) into `xref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Font.tt_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xref) fails { Error } {
     // Sync BaseFont if tag name was assigned after Font creation
     let base_font = if fontdef.tt is .Some(tt) {

@@ -1,3 +1,8 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Page content stream operators ported from `src/hpdf_page_operator.c`.
@@ -5,6 +10,7 @@ namespace bpdf
 priv const KAPPA: f32 = 0.552
 
 /// Item in a PDF `TJ` text positioning array.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub enum TextArrayItem {
     Text(str),
     Kern(f32),
@@ -95,6 +101,7 @@ priv fn top_gs_idx(p: Page) -> u64 {
 // --- General graphics state ---
 
 /// `w`: Sets line width (`line_width >= 0.0`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_line_width(mut p: Page, line_width: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if line_width < 0.0 {
@@ -106,6 +113,7 @@ pub fn Page.set_line_width(mut p: Page, line_width: f32) fails { Error } {
 }
 
 /// `J`: Sets line cap style.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_line_cap(mut p: Page, line_cap: LineCap) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     let code: i32 = match line_cap {
@@ -119,6 +127,7 @@ pub fn Page.set_line_cap(mut p: Page, line_cap: LineCap) fails { Error } {
 }
 
 /// `j`: Sets line join style.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_line_join(mut p: Page, line_join: LineJoin) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     let code: i32 = match line_join {
@@ -132,6 +141,7 @@ pub fn Page.set_line_join(mut p: Page, line_join: LineJoin) fails { Error } {
 }
 
 /// `M`: Sets miter limit (`miter_limit >= 1.0`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_miter_limit(mut p: Page, miter_limit: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if miter_limit < 1.0 {
@@ -143,6 +153,7 @@ pub fn Page.set_miter_limit(mut p: Page, miter_limit: f32) fails { Error } {
 }
 
 /// `d`: Sets dash pattern (up to 8 dash segments, `[] 0 d` resets to solid).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_dash(mut p: Page, dash_ptn: [f32], phase: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     let num_param = dash_ptn.len()
@@ -181,6 +192,7 @@ pub fn Page.set_dash(mut p: Page, dash_ptn: [f32], phase: f32) fails { Error } {
 }
 
 /// `i`: Sets flatness tolerance (`0.0..=100.0`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_flat(mut p: Page, flatness: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if flatness < 0.0 || flatness > 100.0 {
@@ -192,12 +204,14 @@ pub fn Page.set_flat(mut p: Page, flatness: f32) fails { Error } {
 }
 
 /// `ri`: Sets color rendering intent (e.g. `"RelativeColorimetric"`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_rendering_intent(mut p: Page, intent: str) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_op_name(mut p.active_stream, intent, "ri")
 }
 
 /// `gs`: Applies an `/ExtGState` resource and marks it read-only.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_ext_gstate(mut p: Page, mut eg: ExtGState) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION)?
     if !eg.validate() {
@@ -209,6 +223,7 @@ pub fn Page.set_ext_gstate(mut p: Page, mut eg: ExtGState) fails { Error } {
 }
 
 /// `sh`: Paints a shading pattern referenced by `shading_ref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_shading_ref(mut p: Page, shading_ref: ObjRef) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION)?
     let local_name = p.get_shading_name(shading_ref)?
@@ -216,6 +231,7 @@ pub fn Page.set_shading_ref(mut p: Page, shading_ref: ObjRef) fails { Error } {
 }
 
 /// `sh`: Paints a validated `Shading` pattern (`HPDF_Page_SetShading`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_shading(mut p: Page, shading: Shading) fails { Error } {
     if !shading.validate() {
         fail .InvalidObject
@@ -226,6 +242,7 @@ pub fn Page.set_shading(mut p: Page, shading: Shading) fails { Error } {
 // --- Special graphics state operators ---
 
 /// `q`: Saves the current graphics state on the stack.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.gsave(mut p: Page) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION)?
     p.gstate.save()?
@@ -233,6 +250,7 @@ pub fn Page.gsave(mut p: Page) fails { Error } {
 }
 
 /// `Q`: Restores the previously saved graphics state.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.grestore(mut p: Page) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION)?
     p.gstate.restore()?
@@ -240,6 +258,7 @@ pub fn Page.grestore(mut p: Page) fails { Error } {
 }
 
 /// `cm`: Concatenates `[a b 0; c d 0; x y 1]` to the current transformation matrix.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.concat(mut p: Page, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION)?
     write_op_6f(mut p.active_stream, a, b, c, d, x, y, "cm")
@@ -258,6 +277,7 @@ pub fn Page.concat(mut p: Page, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32) 
 // --- Path construction operators ---
 
 /// `m`: Begins a new subpath at `(x, y)`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.move_to(mut p: Page, x: f32, y: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_PATH_OBJECT)?
     write_op_2f(mut p.active_stream, x, y, "m")
@@ -267,6 +287,7 @@ pub fn Page.move_to(mut p: Page, x: f32, y: f32) fails { Error } {
 }
 
 /// `l`: Appends a straight line segment from current point to `(x, y)`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.line_to(mut p: Page, x: f32, y: f32) fails { Error } {
     p.check_state(GMODE_PATH_OBJECT)?
     write_op_2f(mut p.active_stream, x, y, "l")
@@ -274,6 +295,7 @@ pub fn Page.line_to(mut p: Page, x: f32, y: f32) fails { Error } {
 }
 
 /// `c`: Appends a cubic Bezier curve using control points `(x1, y1)`, `(x2, y2)` to `(x3, y3)`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.curve_to(
     mut p: Page,
     x1: f32,
@@ -289,6 +311,7 @@ pub fn Page.curve_to(
 }
 
 /// `v`: Appends a cubic Bezier curve with initial point replicated as first control point.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.curve_to2(mut p: Page, x2: f32, y2: f32, x3: f32, y3: f32) fails { Error } {
     p.check_state(GMODE_PATH_OBJECT)?
     write_op_4f(mut p.active_stream, x2, y2, x3, y3, "v")
@@ -296,6 +319,7 @@ pub fn Page.curve_to2(mut p: Page, x2: f32, y2: f32, x3: f32, y3: f32) fails { E
 }
 
 /// `y`: Appends a cubic Bezier curve with final point replicated as second control point.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.curve_to3(mut p: Page, x1: f32, y1: f32, x3: f32, y3: f32) fails { Error } {
     p.check_state(GMODE_PATH_OBJECT)?
     write_op_4f(mut p.active_stream, x1, y1, x3, y3, "y")
@@ -303,6 +327,7 @@ pub fn Page.curve_to3(mut p: Page, x1: f32, y1: f32, x3: f32, y3: f32) fails { E
 }
 
 /// `h`: Closes the current subpath back to its start point.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.close_path(mut p: Page) fails { Error } {
     p.check_state(GMODE_PATH_OBJECT)?
     write_op_0(mut p.active_stream, "h")
@@ -310,6 +335,7 @@ pub fn Page.close_path(mut p: Page) fails { Error } {
 }
 
 /// `re`: Appends a rectangle subpath at `(x, y)` of size `(width, height)`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.rectangle(mut p: Page, x: f32, y: f32, width: f32, height: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_PATH_OBJECT)?
     write_op_4f(mut p.active_stream, x, y, width, height, "re")
@@ -328,46 +354,55 @@ priv fn finish_path_paint(mut p: Page, op: str) fails { Error } {
 }
 
 /// `S`: Strokes the current path.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.stroke(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "S")?
 }
 
 /// `s`: Closes and strokes the current path.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.close_path_stroke(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "s")?
 }
 
 /// `f`: Fills the current path using the nonzero winding rule.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.fill(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "f")?
 }
 
 /// `f*`: Fills the current path using the even-odd rule.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.eofill(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "f*")?
 }
 
 /// `B`: Fills and strokes the current path (nonzero winding rule).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.fill_stroke(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "B")?
 }
 
 /// `B*`: Fills and strokes the current path (even-odd rule).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.eofill_stroke(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "B*")?
 }
 
 /// `b`: Closes, fills, and strokes the current path (nonzero winding rule).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.close_path_fill_stroke(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "b")?
 }
 
 /// `b*`: Closes, fills, and strokes the current path (even-odd rule).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.close_path_eofill_stroke(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "b*")?
 }
 
 /// `n`: Ends the current path without filling or stroking (often after `clip`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.end_path(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "n")?
 }
@@ -375,6 +410,7 @@ pub fn Page.end_path(mut p: Page) fails { Error } {
 // --- Clipping path operators ---
 
 /// `W`: Intersects the current clipping path using the nonzero winding rule.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.clip(mut p: Page) fails { Error } {
     p.check_state(GMODE_PATH_OBJECT)?
     write_op_0(mut p.active_stream, "W")
@@ -382,6 +418,7 @@ pub fn Page.clip(mut p: Page) fails { Error } {
 }
 
 /// `W*`: Intersects the current clipping path using the even-odd rule.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.eoclip(mut p: Page) fails { Error } {
     p.check_state(GMODE_PATH_OBJECT)?
     write_op_0(mut p.active_stream, "W*")
@@ -391,11 +428,13 @@ pub fn Page.eoclip(mut p: Page) fails { Error } {
 // --- Combined geometric curves & arcs ---
 
 /// Appends a circle centered at `(x, y)` with radius `ray` using 4 cubic Beziers.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.circle(mut p: Page, x: f32, y: f32, ray: f32) fails { Error } {
     p.ellipse(x, y, ray, ray)?
 }
 
 /// Appends an ellipse centered at `(x, y)` with radii `(xray, yray)`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.ellipse(mut p: Page, x: f32, y: f32, xray: f32, yray: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_PATH_OBJECT)?
     let kx = xray * KAPPA
@@ -471,6 +510,7 @@ priv fn internal_arc(
 }
 
 /// Appends a circular arc centered at `(x, y)` of radius `ray` from `ang1` to `ang2` degrees.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.arc(mut p: Page, x: f32, y: f32, ray: f32, ang1: f32, ang2: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_PATH_OBJECT)?
     if (ang2 - ang1).abs() >= 360.0 {
@@ -507,6 +547,7 @@ priv fn valid_unit_color(v: f32) -> bool {
 }
 
 /// `g`: Sets DeviceGray fill color (`0.0..=1.0`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_gray_fill(mut p: Page, gray: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if !valid_unit_color(gray) {
@@ -519,6 +560,7 @@ pub fn Page.set_gray_fill(mut p: Page, gray: f32) fails { Error } {
 }
 
 /// `G`: Sets DeviceGray stroke color (`0.0..=1.0`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_gray_stroke(mut p: Page, gray: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if !valid_unit_color(gray) {
@@ -531,6 +573,7 @@ pub fn Page.set_gray_stroke(mut p: Page, gray: f32) fails { Error } {
 }
 
 /// `rg`: Sets DeviceRGB fill color (`r, g, b` in `0.0..=1.0`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_rgb_fill(mut p: Page, r: f32, g: f32, b: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if !valid_unit_color(r) || !valid_unit_color(g) || !valid_unit_color(b) {
@@ -543,6 +586,7 @@ pub fn Page.set_rgb_fill(mut p: Page, r: f32, g: f32, b: f32) fails { Error } {
 }
 
 /// `RG`: Sets DeviceRGB stroke color (`r, g, b` in `0.0..=1.0`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_rgb_stroke(mut p: Page, r: f32, g: f32, b: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if !valid_unit_color(r) || !valid_unit_color(g) || !valid_unit_color(b) {
@@ -555,6 +599,7 @@ pub fn Page.set_rgb_stroke(mut p: Page, r: f32, g: f32, b: f32) fails { Error } 
 }
 
 /// `k`: Sets DeviceCMYK fill color (`c, m, y, k` in `0.0..=1.0`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_cmyk_fill(mut p: Page, c: f32, m: f32, y: f32, k: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if !valid_unit_color(c) || !valid_unit_color(m) || !valid_unit_color(y) || !valid_unit_color(k) {
@@ -567,6 +612,7 @@ pub fn Page.set_cmyk_fill(mut p: Page, c: f32, m: f32, y: f32, k: f32) fails { E
 }
 
 /// `K`: Sets DeviceCMYK stroke color (`c, m, y, k` in `0.0..=1.0`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_cmyk_stroke(mut p: Page, c: f32, m: f32, y: f32, k: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if !valid_unit_color(c) || !valid_unit_color(m) || !valid_unit_color(y) || !valid_unit_color(k) {
@@ -595,6 +641,7 @@ priv fn color_space_name(cs: ColorSpace) -> str {
 }
 
 /// `cs`: Sets non-stroking color space by name.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_color_space_fill(mut p: Page, cs: ColorSpace) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_op_name(mut p.active_stream, color_space_name(cs), "cs")
@@ -603,6 +650,7 @@ pub fn Page.set_color_space_fill(mut p: Page, cs: ColorSpace) fails { Error } {
 }
 
 /// `CS`: Sets stroking color space by name.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_color_space_stroke(mut p: Page, cs: ColorSpace) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_op_name(mut p.active_stream, color_space_name(cs), "CS")
@@ -627,24 +675,28 @@ priv fn write_sc_components(mut s: MemStream, comps: [f32], pattern_name: Option
 }
 
 /// `sc`: Sets non-stroking color components for the current color space.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_color_fill_sc(mut p: Page, comps: [f32]) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_sc_components(mut p.active_stream, comps, .None, "sc")?
 }
 
 /// `SC`: Sets stroking color components for the current color space.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_color_stroke_sc(mut p: Page, comps: [f32]) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_sc_components(mut p.active_stream, comps, .None, "SC")?
 }
 
 /// `scn`: Sets non-stroking color components (and optional pattern name).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_color_fill_scn(mut p: Page, comps: [f32], pattern_name: Option<str>) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_sc_components(mut p.active_stream, comps, pattern_name, "scn")?
 }
 
 /// `SCN`: Sets stroking color components (and optional pattern name).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_color_stroke_scn(mut p: Page, comps: [f32], pattern_name: Option<str>) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_sc_components(mut p.active_stream, comps, pattern_name, "SCN")?
@@ -653,6 +705,7 @@ pub fn Page.set_color_stroke_scn(mut p: Page, comps: [f32], pattern_name: Option
 // --- XObjects ---
 
 /// `Do`: Executes a validated `XObject` (`HPDF_Page_ExecuteXObject`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.execute_xobject(mut p: Page, obj: XObject) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION)?
     if !obj.validate() {
@@ -663,6 +716,7 @@ pub fn Page.execute_xobject(mut p: Page, obj: XObject) fails { Error } {
 }
 
 /// `Do`: Executes a validated `Image` XObject (`HPDF_Page_ExecuteXObject` with an `Image`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.execute_image(mut p: Page, image: Image) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION)?
     if !image.validate() {
@@ -672,6 +726,7 @@ pub fn Page.execute_image(mut p: Page, image: Image) fails { Error } {
 }
 
 /// Draws a validated `Image` at `(x, y)` scaled to `(width, height)` (`HPDF_Page_DrawImage`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.draw_image(
     mut p: Page,
     image: Image,
@@ -691,6 +746,7 @@ pub fn Page.draw_image(
 }
 
 /// `Do`: Executes an XObject referenced by `xobj_ref` (F2 low-level helper).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.execute_xobject_ref(mut p: Page, xobj_ref: ObjRef) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION)?
     let local_name = p.get_xobject_name(xobj_ref)?
@@ -698,6 +754,7 @@ pub fn Page.execute_xobject_ref(mut p: Page, xobj_ref: ObjRef) fails { Error } {
 }
 
 /// Draws an image/form XObject at `(x, y)` scaled to `(width, height)` (F2 low-level helper).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.draw_image_ref(
     mut p: Page,
     image_ref: ObjRef,
@@ -715,6 +772,7 @@ pub fn Page.draw_image_ref(
 // --- Text object & text state operators ---
 
 /// `BT`: Begins a PDF text object (`GMODE_TEXT_OBJECT`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.begin_text(mut p: Page) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION)?
     write_op_0(mut p.active_stream, "BT")
@@ -724,6 +782,7 @@ pub fn Page.begin_text(mut p: Page) fails { Error } {
 }
 
 /// `ET`: Ends the active PDF text object (`GMODE_PAGE_DESCRIPTION`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.end_text(mut p: Page) fails { Error } {
     p.check_state(GMODE_TEXT_OBJECT)?
     write_op_0(mut p.active_stream, "ET")
@@ -732,6 +791,7 @@ pub fn Page.end_text(mut p: Page) fails { Error } {
 }
 
 /// `Tc`: Sets character spacing (`MIN_CHARSPACE..=MAX_CHARSPACE`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_char_space(mut p: Page, value: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if value < MIN_CHARSPACE || value > MAX_CHARSPACE {
@@ -743,6 +803,7 @@ pub fn Page.set_char_space(mut p: Page, value: f32) fails { Error } {
 }
 
 /// `Tw`: Sets word spacing (`MIN_WORDSPACE..=MAX_WORDSPACE`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_word_space(mut p: Page, value: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if value < MIN_WORDSPACE || value > MAX_WORDSPACE {
@@ -754,6 +815,7 @@ pub fn Page.set_word_space(mut p: Page, value: f32) fails { Error } {
 }
 
 /// `Tz`: Sets horizontal text scaling percentage (`MIN_HORIZONTALSCALING..=MAX_HORIZONTALSCALING`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_horizontal_scalling(mut p: Page, value: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if value < MIN_HORIZONTALSCALING || value > MAX_HORIZONTALSCALING {
@@ -764,11 +826,13 @@ pub fn Page.set_horizontal_scalling(mut p: Page, value: f32) fails { Error } {
     p.gstate.states[gi].h_scalling = value
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_horizontal_scaling(mut p: Page, value: f32) fails { Error } {
     p.set_horizontal_scalling(value)?
 }
 
 /// `TL`: Sets text leading.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_text_leading(mut p: Page, value: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_op_1f(mut p.active_stream, value, "TL")
@@ -777,6 +841,7 @@ pub fn Page.set_text_leading(mut p: Page, value: f32) fails { Error } {
 }
 
 /// `Tf`: Sets the active `Font` and `size` in points (`HPDF_Page_SetFontAndSize`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_font_and_size(mut p: Page, font: Font, size: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if !font.validate() {
@@ -800,6 +865,7 @@ pub fn Page.set_font_and_size(mut p: Page, font: Font, size: f32) fails { Error 
 }
 
 /// `Tf`: Low-level font & size operator taking a font `ObjRef` and `WritingMode` (F2 compatibility).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_font_and_size_ref(
     mut p: Page,
     font_ref: ObjRef,
@@ -832,6 +898,7 @@ pub fn Page.set_font_and_size_ref(
 }
 
 /// `Tr`: Sets text rendering mode.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_text_rendering_mode(mut p: Page, mode: TextRenderingMode) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     let code: i32 = match mode {
@@ -850,6 +917,7 @@ pub fn Page.set_text_rendering_mode(mut p: Page, mode: TextRenderingMode) fails 
 }
 
 /// `Ts`: Sets text rise.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_text_rise(mut p: Page, value: f32) fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_op_1f(mut p.active_stream, value, "Ts")
@@ -857,6 +925,7 @@ pub fn Page.set_text_rise(mut p: Page, value: f32) fails { Error } {
     p.gstate.states[gi].text_rise = value
 }
 
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_text_raise(mut p: Page, value: f32) fails { Error } {
     p.set_text_rise(value)?
 }
@@ -871,6 +940,7 @@ priv fn advance_text_line(mut p: Page, x: f32, y: f32) {
 }
 
 /// `Td`: Moves to the start of the next line offset by `(x, y)`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.move_text_pos(mut p: Page, x: f32, y: f32) fails { Error } {
     p.check_state(GMODE_TEXT_OBJECT)?
     write_op_2f(mut p.active_stream, x, y, "Td")
@@ -878,6 +948,7 @@ pub fn Page.move_text_pos(mut p: Page, x: f32, y: f32) fails { Error } {
 }
 
 /// `TD`: Moves to the start of the next line `(x, y)` and sets leading to `-y`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.move_text_pos2(mut p: Page, x: f32, y: f32) fails { Error } {
     p.check_state(GMODE_TEXT_OBJECT)?
     write_op_2f(mut p.active_stream, x, y, "TD")
@@ -887,6 +958,7 @@ pub fn Page.move_text_pos2(mut p: Page, x: f32, y: f32) fails { Error } {
 }
 
 /// `Tm`: Sets the text matrix and text line matrix directly.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_text_matrix(
     mut p: Page,
     a: f32,
@@ -906,6 +978,7 @@ pub fn Page.set_text_matrix(
 }
 
 /// `T*`: Moves to the start of the next line using current text leading.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.move_to_next_line(mut p: Page) fails { Error } {
     p.check_state(GMODE_TEXT_OBJECT)?
     write_op_0(mut p.active_stream, "T*")
@@ -928,6 +1001,7 @@ priv fn advance_text_pos_by_width(mut p: Page, tw: f32) {
 }
 
 /// `Tj`: Low-level text showing operator with explicit advance width (0.0 if unknown in F2).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.show_text_with_advance(mut p: Page, text: str, advance_width: f32) fails { Error } {
     p.check_state(GMODE_TEXT_OBJECT)?
     if text.is_empty() {
@@ -942,11 +1016,13 @@ pub fn Page.show_text_with_advance(mut p: Page, text: str, advance_width: f32) f
 }
 
 /// `Tj`: Low-level text showing operator (without F3 font metric advance).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.show_text_raw(mut p: Page, text: str) fails { Error } {
     p.show_text_with_advance(text, 0.0)?
 }
 
 /// `TJ`: Low-level text array showing operator (`[(text) kern ...] TJ`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.show_text_array_raw(mut p: Page, items: [TextArrayItem]) fails { Error } {
     p.check_state(GMODE_TEXT_OBJECT)?
     if p.gstate.current().font_ref.is_none() {
@@ -966,6 +1042,7 @@ pub fn Page.show_text_array_raw(mut p: Page, items: [TextArrayItem]) fails { Err
 }
 
 /// `'`: Moves to the next line and shows `text` (without F3 font metric advance).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.show_text_next_line_raw(mut p: Page, text: str) fails { Error } {
     p.check_state(GMODE_TEXT_OBJECT)?
     if p.gstate.current().font_ref.is_none() {
@@ -984,6 +1061,7 @@ pub fn Page.show_text_next_line_raw(mut p: Page, text: str) fails { Error } {
 }
 
 /// `"`: Sets word/char spacing, moves to next line, and shows `text` (without F3 font metric advance).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.show_text_next_line_ex_raw(
     mut p: Page,
     word_space: f32,
@@ -1021,6 +1099,7 @@ pub fn Page.show_text_next_line_ex_raw(
 }
 
 /// Converts absolute user-space text position to relative `Td` coordinates under `text_matrix`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn text_pos_abs_to_rel(tm: TransMatrix, x_abs: f32, y_abs: f32) -> (f32, f32) {
     if tm.a == 0.0 {
         let xr = (y_abs - tm.y - (x_abs - tm.x) * tm.d / tm.c) / tm.b
@@ -1034,6 +1113,7 @@ pub fn text_pos_abs_to_rel(tm: TransMatrix, x_abs: f32, y_abs: f32) -> (f32, f32
 }
 
 /// Low-level `TextOut` moving to `(xpos, ypos)` and emitting `Tj` (F2 compatibility).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.text_out_raw(mut p: Page, xpos: f32, ypos: f32, text: str) fails { Error } {
     p.check_state(GMODE_TEXT_OBJECT)?
     let rel = text_pos_abs_to_rel(p.text_matrix, xpos, ypos)
@@ -1084,6 +1164,7 @@ priv fn page_text_width_for_entry(p: Page, fidx: u64, text: [u8]) -> f32 fails {
 
 /// `Tj`: Shows `text` bytes at the current text position using the active `Font`
 /// and advances `text_pos` by the computed width (`HPDF_Page_ShowText`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.show_text_bytes(mut p: Page, text: [u8]) fails { Error } {
     p.check_state(GMODE_TEXT_OBJECT)?
     if text.is_empty() {
@@ -1100,6 +1181,7 @@ pub fn Page.show_text_bytes(mut p: Page, text: [u8]) fails { Error } {
 }
 
 /// `Tj`: Shows UTF-8/ASCII `text` using the active `Font` (`HPDF_Page_ShowText`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.show_text(mut p: Page, text: str) fails { Error } {
     let bytes: [u8] = text
     p.show_text_bytes(bytes)?
@@ -1107,6 +1189,7 @@ pub fn Page.show_text(mut p: Page, text: str) fails { Error } {
 
 /// `TJ`: Emits a text positioning array encoding each `.Text` item with the active `Font`
 /// and recording rendered glyphs for TrueType subsetting.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.show_text_array(mut p: Page, items: [TextArrayItem]) fails { Error } {
     p.check_state(GMODE_TEXT_OBJECT)?
     let fidx = active_font_idx(p)?
@@ -1139,6 +1222,7 @@ priv fn internal_show_text_next_line(mut p: Page, fidx: u64, text: [u8]) fails {
 }
 
 /// `'`: Moves to next line using `text_leading` and shows `text` (`HPDF_Page_ShowTextNextLine`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.show_text_next_line_bytes(mut p: Page, text: [u8]) fails { Error } {
     p.check_state(GMODE_TEXT_OBJECT)?
     let fidx = active_font_idx(p)?
@@ -1150,12 +1234,14 @@ pub fn Page.show_text_next_line_bytes(mut p: Page, text: [u8]) fails { Error } {
 }
 
 /// `'`: Moves to next line and shows `text` (`HPDF_Page_ShowTextNextLine`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.show_text_next_line(mut p: Page, text: str) fails { Error } {
     let bytes: [u8] = text
     p.show_text_next_line_bytes(bytes)?
 }
 
 /// `"`: Sets word/char spacing, moves to next line, and shows `text` (`HPDF_Page_ShowTextNextLineEx`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.show_text_next_line_ex_bytes(
     mut p: Page,
     word_space: f32,
@@ -1193,6 +1279,7 @@ pub fn Page.show_text_next_line_ex_bytes(
 }
 
 /// `"`: Sets word/char spacing, moves to next line, and shows `text` (`HPDF_Page_ShowTextNextLineEx`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.show_text_next_line_ex(
     mut p: Page,
     word_space: f32,
@@ -1204,6 +1291,7 @@ pub fn Page.show_text_next_line_ex(
 }
 
 /// Moves to `(xpos, ypos)` and displays `text` (`HPDF_Page_TextOut`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.text_out_bytes(mut p: Page, xpos: f32, ypos: f32, text: [u8]) fails { Error } {
     p.check_state(GMODE_TEXT_OBJECT)?
     let rel = text_pos_abs_to_rel(p.text_matrix, xpos, ypos)
@@ -1223,6 +1311,7 @@ pub fn Page.text_out_bytes(mut p: Page, xpos: f32, ypos: f32, text: [u8]) fails 
 }
 
 /// Moves to `(xpos, ypos)` and displays `text` (`HPDF_Page_TextOut`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.text_out(mut p: Page, xpos: f32, ypos: f32, text: str) fails { Error } {
     let bytes: [u8] = text
     p.text_out_bytes(xpos, ypos, bytes)?
@@ -1269,6 +1358,7 @@ priv fn count_non_trail_chars_entry(e: PageFontEntry, slice: [u8]) -> u64 {
 /// Renders `text` bytes inside `(left, top, right, bottom)` with word-wrapping and `align`
 /// (`HPDF_Page_TextRect`). Returns total bytes consumed; fails with `.PageInsufficientSpace`
 /// if the rectangle cannot fit the full text.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.text_rect_bytes(
     mut p: Page,
     left: f32,
@@ -1408,6 +1498,7 @@ pub fn Page.text_rect_bytes(
 }
 
 /// String wrapper around `Page.text_rect_bytes` (`HPDF_Page_TextRect`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.text_rect(
     mut p: Page,
     left: f32,
@@ -1424,6 +1515,7 @@ pub fn Page.text_rect(
 // --- Slide show transition & multi-stream management ---
 
 /// Configures page `/Trans` and `/Dur` presentation transition metadata.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.set_slide_show(
     mut p: Page,
     style: TransitionStyle,
@@ -1523,6 +1615,7 @@ pub fn Page.set_slide_show(
 
 /// Seals the current content stream and starts a fresh stream bound to `new_ref`.
 /// Returns the previous sealed stream's `ObjRef` (useful for sharing via `insert_shared_content_stream`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.new_content_stream(mut p: Page, new_ref: ObjRef) -> ObjRef fails { Error } {
     p.check_state(GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     let prev_ref = p.active_stream_ref
@@ -1538,6 +1631,7 @@ pub fn Page.new_content_stream(mut p: Page, new_ref: ObjRef) -> ObjRef fails { E
 }
 
 /// Appends a shared `shared_ref` content stream into `/Contents` and continues on `next_ref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Page.insert_shared_content_stream(
     mut p: Page,
     shared_ref: ObjRef,

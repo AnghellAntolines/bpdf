@@ -1,0 +1,761 @@
+namespace bpdf
+
+// Complete friendly annotation coverage: creation on page sessions and
+// configuration through `AnnotationId` handles on `Pdf`.
+
+/// Handle to an annotation registered in the document.
+@derive(Copy, Eq, Show)
+pub struct AnnotationId { priv idx: u64 }
+
+/// Annotation flag set merged into `/F`.
+@derive(Copy, Eq, Show)
+pub struct AnnotationFlags {
+    pub invisible: bool,
+    pub hidden: bool,
+    pub print: bool,
+    pub no_zoom: bool,
+    pub no_rotate: bool,
+    pub no_view: bool,
+    pub read_only: bool,
+}
+
+/// Default flags: printable.
+pub fn AnnotationFlags.default() -> AnnotationFlags {
+    AnnotationFlags {
+        invisible: false, hidden: false, print: true, no_zoom: false,
+        no_rotate: false, no_view: false, read_only: false,
+    }
+}
+
+/// All annotation flags enabled.
+pub fn AnnotationFlags.all() -> AnnotationFlags {
+    AnnotationFlags {
+        invisible: true, hidden: true, print: true, no_zoom: true,
+        no_rotate: true, no_view: true, read_only: true,
+    }
+}
+
+/// Annotation border subtype.
+@derive(Copy, Eq, Show)
+pub enum AnnotationBorder { Solid, Dashed, Beveled, Inset, Underlined }
+
+/// Link highlight mode.
+@derive(Copy, Eq, Show)
+pub enum LinkHighlight { None, InvertBox, InvertBorder, DownAppearance }
+
+/// Text note icon.
+@derive(Copy, Eq, Show)
+pub enum NoteIcon { Comment, Key, Note, Help, NewParagraph, Paragraph, Insert }
+
+/// Markup annotation intent.
+@derive(Copy, Eq, Show)
+pub enum MarkupIntent {
+    FreeTextCallout, FreeTextTypewriter, LinearArrow, LineDimension,
+    PolygonCloud, PolyLineDimension, PolygonDimension,
+}
+
+/// Line annotation ending style.
+@derive(Copy, Eq, Show)
+pub enum LineEnd {
+    None, Square, Circle, Diamond, OpenArrow, ClosedArrow, Butt,
+    ROpenArrow, RClosedArrow, Slash,
+}
+
+/// Line annotation caption position.
+@derive(Copy, Eq, Show)
+pub enum LineCaptionPosition { Inline, Top }
+
+/// Stamp annotation name.
+@derive(Copy, Eq, Show)
+pub enum StampKind {
+    Approved, Experimental, NotApproved, AsIs, Expired, NotForPublicRelease,
+    Confidential, Final, Sold, Departmental, ForComment, TopSecret, Draft,
+    ForPublicRelease,
+}
+
+/// Text markup kind.
+@derive(Copy, Eq, Show)
+pub enum MarkupKind { Highlight, Underline, Squiggly, StrikeOut }
+
+priv fn map_border(b: AnnotationBorder) -> BSSubtype {
+    match b {
+        .Solid => .Solid, .Dashed => .Dashed, .Beveled => .Beveled,
+        .Inset => .Inset, .Underlined => .Underlined,
+    }
+}
+
+priv fn map_link_highlight(h: LinkHighlight) -> AnnotHighlightMode {
+    match h {
+        .None => .NoHighlight, .InvertBox => .InvertBox,
+        .InvertBorder => .InvertBorder, .DownAppearance => .DownAppearance,
+    }
+}
+
+priv fn map_note_icon(i: NoteIcon) -> AnnotIcon {
+    match i {
+        .Comment => .Comment, .Key => .Key, .Note => .Note, .Help => .Help,
+        .NewParagraph => .NewParagraph, .Paragraph => .Paragraph, .Insert => .Insert,
+    }
+}
+
+priv fn map_markup_intent(i: MarkupIntent) -> AnnotIntent {
+    match i {
+        .FreeTextCallout => .FreeTextCallout,
+        .FreeTextTypewriter => .FreeTextTypewriter,
+        .LinearArrow => .LinearArrow, .LineDimension => .LineDimension,
+        .PolygonCloud => .PolygonCloud,
+        .PolyLineDimension => .PolyLineDimension,
+        .PolygonDimension => .PolygonDimension,
+    }
+}
+
+priv fn map_line_end(e: LineEnd) -> LineAnnotEndingStyle {
+    match e {
+        .None => .None, .Square => .Square, .Circle => .Circle,
+        .Diamond => .Diamond, .OpenArrow => .OpenArrow,
+        .ClosedArrow => .ClosedArrow, .Butt => .Butt,
+        .ROpenArrow => .ROpenArrow, .RClosedArrow => .RClosedArrow,
+        .Slash => .Slash,
+    }
+}
+
+priv fn map_line_caption(p: LineCaptionPosition) -> LineAnnotCapPosition {
+    match p {
+        .Inline => .Inline, .Top => .Top,
+    }
+}
+
+priv fn map_stamp(s: StampKind) -> StampAnnotName {
+    match s {
+        .Approved => .Approved, .Experimental => .Experimental,
+        .NotApproved => .NotApproved, .AsIs => .AsIs, .Expired => .Expired,
+        .NotForPublicRelease => .NotForPublicRelease,
+        .Confidential => .Confidential, .Final => .Final, .Sold => .Sold,
+        .Departmental => .Departmental, .ForComment => .ForComment,
+        .TopSecret => .TopSecret, .Draft => .Draft,
+        .ForPublicRelease => .ForPublicRelease,
+    }
+}
+
+priv fn map_markup_type(k: MarkupKind) -> AnnotType {
+    match k {
+        .Highlight => .Highlight, .Underline => .Underline,
+        .Squiggly => .Squiggly, .StrikeOut => .StrikeOut,
+    }
+}
+
+priv fn annotation_flags_mask(f: AnnotationFlags) -> u32 {
+    let mask: u32 = 0
+    if f.invisible { mask |= annot_flgs_bit(.Invisible) }
+    if f.hidden { mask |= annot_flgs_bit(.Hidden) }
+    if f.print { mask |= annot_flgs_bit(.Print) }
+    if f.no_zoom { mask |= annot_flgs_bit(.NoZoom) }
+    if f.no_rotate { mask |= annot_flgs_bit(.NoRotate) }
+    if f.no_view { mask |= annot_flgs_bit(.NoView) }
+    if f.read_only { mask |= annot_flgs_bit(.ReadOnly) }
+    mask
+}
+
+priv fn check_annotation(doc: Document, id: AnnotationId) fails { PdfError } {
+    if id.idx >= doc.annotations.len() || !doc.annotations[id.idx].validate() {
+        fail .InvalidArgument { detail: "anotación inválida" }
+    }
+}
+
+// --- Creation on the current page ---
+
+/// Creates a sticky-note Text annotation and returns its handle.
+pub fn PdfPage.add_text_note(
+    mut p: PdfPage, rect: Rect, text: str
+) -> AnnotationId fails { PdfError } {
+    validate_rect(rect)?
+    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    let idx = unwrap_core(
+        try p.state.doc.page_create_text_annot(p.page_idx, rect, text, .Some(enc)),
+        "anotación de texto",
+    )?
+    AnnotationId { idx: idx }
+}
+
+/// Creates a Text annotation from raw encoded bytes.
+pub fn PdfPage.add_text_note_bytes(
+    mut p: PdfPage, rect: Rect, text: [u8]
+) -> AnnotationId fails { PdfError } {
+    validate_rect(rect)?
+    let idx = unwrap_core(
+        try p.state.doc.page_create_text_annot_bytes(p.page_idx, rect, text, .None),
+        "anotación de texto (bytes)",
+    )?
+    AnnotationId { idx: idx }
+}
+
+/// Creates a FreeText annotation.
+pub fn PdfPage.add_free_text(
+    mut p: PdfPage, rect: Rect, text: str
+) -> AnnotationId fails { PdfError } {
+    validate_rect(rect)?
+    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    let idx = unwrap_core(
+        try p.state.doc.page_create_free_text_annot(p.page_idx, rect, text, .Some(enc)),
+        "anotación FreeText",
+    )?
+    AnnotationId { idx: idx }
+}
+
+/// Creates a Line annotation.
+pub fn PdfPage.add_line_note(
+    mut p: PdfPage, text: str
+) -> AnnotationId fails { PdfError } {
+    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    let idx = unwrap_core(
+        try p.state.doc.page_create_line_annot(p.page_idx, text, .Some(enc)),
+        "anotación Line",
+    )?
+    AnnotationId { idx: idx }
+}
+
+/// Creates a Widget annotation.
+pub fn PdfPage.add_widget(
+    mut p: PdfPage, rect: Rect
+) -> AnnotationId fails { PdfError } {
+    validate_rect(rect)?
+    let idx = unwrap_core(
+        try p.state.doc.page_create_widget_annot(p.page_idx, rect),
+        "anotación Widget",
+    )?
+    AnnotationId { idx: idx }
+}
+
+/// Creates a print-only white Widget annotation.
+pub fn PdfPage.add_widget_print_only(
+    mut p: PdfPage, rect: Rect
+) -> AnnotationId fails { PdfError } {
+    validate_rect(rect)?
+    let idx = unwrap_core(
+        try p.state.doc.page_create_widget_annot_white_only_while_print(p.page_idx, rect),
+        "anotación Widget de impresión",
+    )?
+    AnnotationId { idx: idx }
+}
+
+/// Creates a Link annotation to an optional destination and returns its handle.
+pub fn PdfPage.add_link(
+    mut p: PdfPage, rect: Rect, destination: Option<DestinationId>
+) -> AnnotationId fails { PdfError } {
+    validate_rect(rect)?
+    let dst_idx: Option<u64> = match destination {
+        .Some(d) => {
+            if d.idx >= p.state.doc.destinations.len() {
+                fail .InvalidArgument { detail: "destino inválido" }
+            }
+            .Some(d.idx)
+        }
+        .None => .None,
+    }
+    let idx = unwrap_core(
+        try p.state.doc.page_create_link_annot(p.page_idx, rect, dst_idx),
+        "anotación de enlace",
+    )?
+    AnnotationId { idx: idx }
+}
+
+/// Creates a URI Link annotation and returns its handle.
+pub fn PdfPage.add_uri_link(
+    mut p: PdfPage, rect: Rect, url: str
+) -> AnnotationId fails { PdfError } {
+    validate_rect(rect)?
+    let idx = unwrap_core(
+        try p.state.doc.page_create_uri_link_annot(p.page_idx, rect, url),
+        "anotación URI",
+    )?
+    AnnotationId { idx: idx }
+}
+
+/// Creates a text markup annotation (highlight/underline/squiggly/strikeout).
+pub fn PdfPage.add_text_markup(
+    mut p: PdfPage, rect: Rect, text: str, kind: MarkupKind
+) -> AnnotationId fails { PdfError } {
+    validate_rect(rect)?
+    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    let idx = unwrap_core(
+        try p.state.doc.page_create_text_markup_annot(
+            p.page_idx, rect, text, .Some(enc), map_markup_type(kind)
+        ),
+        "anotación de marcado de texto",
+    )?
+    AnnotationId { idx: idx }
+}
+
+/// Creates a Highlight annotation.
+pub fn PdfPage.add_highlight(
+    mut p: PdfPage, rect: Rect, text: str
+) -> AnnotationId fails { PdfError } {
+    p.add_text_markup(rect, text, .Highlight)?
+}
+
+/// Creates an Underline annotation.
+pub fn PdfPage.add_underline(
+    mut p: PdfPage, rect: Rect, text: str
+) -> AnnotationId fails { PdfError } {
+    p.add_text_markup(rect, text, .Underline)?
+}
+
+/// Creates a Squiggly annotation.
+pub fn PdfPage.add_squiggly(
+    mut p: PdfPage, rect: Rect, text: str
+) -> AnnotationId fails { PdfError } {
+    p.add_text_markup(rect, text, .Squiggly)?
+}
+
+/// Creates a StrikeOut annotation.
+pub fn PdfPage.add_strikeout(
+    mut p: PdfPage, rect: Rect, text: str
+) -> AnnotationId fails { PdfError } {
+    p.add_text_markup(rect, text, .StrikeOut)?
+}
+
+/// Creates a Popup annotation referencing `parent`.
+pub fn PdfPage.add_popup(
+    mut p: PdfPage, rect: Rect, parent: AnnotationId
+) -> AnnotationId fails { PdfError } {
+    validate_rect(rect)?
+    let idx = unwrap_core(
+        try p.state.doc.page_create_popup_annot(p.page_idx, rect, parent.idx),
+        "anotación Popup",
+    )?
+    AnnotationId { idx: idx }
+}
+
+/// Creates a Stamp annotation.
+pub fn PdfPage.add_stamp(
+    mut p: PdfPage, rect: Rect, stamp: StampKind, text: str
+) -> AnnotationId fails { PdfError } {
+    validate_rect(rect)?
+    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    let idx = unwrap_core(
+        try p.state.doc.page_create_stamp_annot(
+            p.page_idx, rect, map_stamp(stamp), text, .Some(enc)
+        ),
+        "anotación Stamp",
+    )?
+    AnnotationId { idx: idx }
+}
+
+/// Creates a Projection annotation.
+pub fn PdfPage.add_projection(
+    mut p: PdfPage, rect: Rect, text: str
+) -> AnnotationId fails { PdfError } {
+    validate_rect(rect)?
+    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    let idx = unwrap_core(
+        try p.state.doc.page_create_projection_annot(p.page_idx, rect, text, .Some(enc)),
+        "anotación Projection",
+    )?
+    AnnotationId { idx: idx }
+}
+
+/// Creates a Square annotation.
+pub fn PdfPage.add_square(
+    mut p: PdfPage, rect: Rect, text: str
+) -> AnnotationId fails { PdfError } {
+    validate_rect(rect)?
+    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    let idx = unwrap_core(
+        try p.state.doc.page_create_square_annot(p.page_idx, rect, text, .Some(enc)),
+        "anotación Square",
+    )?
+    AnnotationId { idx: idx }
+}
+
+/// Creates a Circle annotation.
+pub fn PdfPage.add_circle(
+    mut p: PdfPage, rect: Rect, text: str
+) -> AnnotationId fails { PdfError } {
+    validate_rect(rect)?
+    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    let idx = unwrap_core(
+        try p.state.doc.page_create_circle_annot(p.page_idx, rect, text, .Some(enc)),
+        "anotación Circle",
+    )?
+    AnnotationId { idx: idx }
+}
+
+// --- Configuration on Pdf ---
+
+/// Validates an annotation handle.
+pub fn Pdf.annotation_is_valid(pdf: Pdf, id: AnnotationId) -> bool {
+    id.idx < pdf.state.doc.annotations.len() && pdf.state.doc.annotations[id.idx].validate()
+}
+
+/// Sets `/F` annotation flags.
+pub fn Pdf.annotation_set_flags(
+    mut pdf: Pdf, id: AnnotationId, flags: AnnotationFlags
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].set_flags(annotation_flags_mask(flags)),
+        "flags de anotación",
+    )?
+}
+
+/// Sets `/BS` generic border style.
+pub fn Pdf.annotation_set_border(
+    mut pdf: Pdf,
+    id: AnnotationId,
+    style: AnnotationBorder,
+    width: f32,
+    dash_on: u16,
+    dash_off: u16,
+    dash_phase: u16
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].set_border_style(
+            map_border(style), width, dash_on, dash_off, dash_phase
+        ),
+        "borde de anotación",
+    )?
+}
+
+/// Sets `/Border` on a Link annotation.
+pub fn Pdf.annotation_link_set_border(
+    mut pdf: Pdf,
+    id: AnnotationId,
+    width: f32,
+    dash_on: u16,
+    dash_off: u16
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].link_set_border_style(width, dash_on, dash_off),
+        "borde de enlace",
+    )?
+}
+
+/// Sets `/H` highlight mode on a Link annotation.
+pub fn Pdf.annotation_link_set_highlight(
+    mut pdf: Pdf, id: AnnotationId, mode: LinkHighlight
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].link_set_highlight_mode(map_link_highlight(mode)),
+        "modo de resaltado de enlace",
+    )?
+}
+
+/// Sets icon on a Text annotation.
+pub fn Pdf.annotation_text_set_icon(
+    mut pdf: Pdf, id: AnnotationId, icon: NoteIcon
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].text_set_icon(map_note_icon(icon)),
+        "icono de nota",
+    )?
+}
+
+/// Sets opened state on a Text annotation.
+pub fn Pdf.annotation_text_set_opened(
+    mut pdf: Pdf, id: AnnotationId, opened: bool
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].text_set_opened(opened),
+        "estado de nota",
+    )?
+}
+
+/// Sets opened state on a Popup annotation.
+pub fn Pdf.annotation_popup_set_opened(
+    mut pdf: Pdf, id: AnnotationId, opened: bool
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].popup_set_opened(opened),
+        "estado de popup",
+    )?
+}
+
+/// Sets `/C` color on an annotation (`None` = transparent/no color).
+pub fn Pdf.annotation_set_color(
+    mut pdf: Pdf, id: AnnotationId, color: Option<Color>
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    match color {
+        .None => unwrap_core(
+            try pdf.state.doc.annotations[id.idx].set_no_color(),
+            "anotación sin color",
+        )?,
+        .Some(c) => match c {
+            .Gray(v) => unwrap_core(
+                try pdf.state.doc.annotations[id.idx].set_gray_color(v),
+                "color gris de anotación",
+            )?,
+            .Rgb { r, g, b } => unwrap_core(
+                try pdf.state.doc.annotations[id.idx].set_rgb_color(RgbColor.new(r, g, b)),
+                "color RGB de anotación",
+            )?,
+            .Cmyk { c, m, y, k } => unwrap_core(
+                try pdf.state.doc.annotations[id.idx].set_cmyk_color(
+                    CmykColor.new(c, m, y, k)
+                ),
+                "color CMYK de anotación",
+            )?,
+        },
+    }
+}
+
+/// Sets markup `/T` title.
+pub fn Pdf.annotation_markup_set_title(
+    mut pdf: Pdf, id: AnnotationId, title: str
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].markup_set_title(title),
+        "título de anotación",
+    )?
+}
+
+/// Sets markup `/Subj` subject.
+pub fn Pdf.annotation_markup_set_subject(
+    mut pdf: Pdf, id: AnnotationId, subject: str
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].markup_set_subject(subject),
+        "asunto de anotación",
+    )?
+}
+
+/// Sets markup `/CreationDate`.
+pub fn Pdf.annotation_markup_set_creation_date(
+    mut pdf: Pdf, id: AnnotationId, value: PdfDate
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].markup_set_creation_date(pdf_date_to_core(value)),
+        "fecha de anotación",
+    )?
+}
+
+/// Sets markup `/CA` transparency (`0.0..=1.0`).
+pub fn Pdf.annotation_markup_set_transparency(
+    mut pdf: Pdf, id: AnnotationId, value: f32
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].markup_set_transparency(value),
+        "transparencia de anotación",
+    )?
+}
+
+/// Sets markup `/IT` intent.
+pub fn Pdf.annotation_markup_set_intent(
+    mut pdf: Pdf, id: AnnotationId, intent: MarkupIntent
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].markup_set_intent(map_markup_intent(intent)),
+        "intención de anotación",
+    )?
+}
+
+/// Sets markup `/RD` rect diff.
+pub fn Pdf.annotation_markup_set_rect_diff(
+    mut pdf: Pdf, id: AnnotationId, rect: Rect
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].markup_set_rect_diff(rect),
+        "rect diff de anotación",
+    )?
+}
+
+/// Sets markup `/BE` cloud effect intensity.
+pub fn Pdf.annotation_markup_set_cloud_effect(
+    mut pdf: Pdf, id: AnnotationId, intensity: i32
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].markup_set_cloud_effect(intensity),
+        "efecto nube",
+    )?
+}
+
+/// Sets markup `/IC` interior color (`None` = transparent).
+pub fn Pdf.annotation_markup_set_interior_color(
+    mut pdf: Pdf, id: AnnotationId, color: Option<Color>
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    match color {
+        .None => unwrap_core(
+            try pdf.state.doc.annotations[id.idx].markup_set_interior_transparent(),
+            "interior transparente",
+        )?,
+        .Some(c) => match c {
+            .Gray(v) => unwrap_core(
+                try pdf.state.doc.annotations[id.idx].markup_set_interior_gray_color(v),
+                "interior gris",
+            )?,
+            .Rgb { r, g, b } => unwrap_core(
+                try pdf.state.doc.annotations[id.idx].markup_set_interior_rgb_color(
+                    RgbColor.new(r, g, b)
+                ),
+                "interior RGB",
+            )?,
+            .Cmyk { c, m, y, k } => unwrap_core(
+                try pdf.state.doc.annotations[id.idx].markup_set_interior_cmyk_color(
+                    CmykColor.new(c, m, y, k)
+                ),
+                "interior CMYK",
+            )?,
+        },
+    }
+}
+
+/// Sets `/QuadPoints` on a text markup annotation.
+pub fn Pdf.annotation_set_quad_points(
+    mut pdf: Pdf, id: AnnotationId,
+    left_bottom: Point, right_bottom: Point, left_top: Point, right_top: Point
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].text_markup_set_quad_points(
+            left_bottom, right_bottom, left_top, right_top
+        ),
+        "QuadPoints",
+    )?
+}
+
+/// Sets `/LE` line endings on a FreeText annotation.
+pub fn Pdf.annotation_free_text_set_line_endings(
+    mut pdf: Pdf, id: AnnotationId, start: LineEnd, end: LineEnd
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].free_text_set_line_ending_style(
+            map_line_end(start), map_line_end(end)
+        ),
+        "estilos de línea FreeText",
+    )?
+}
+
+/// Sets `/DS` default style on a FreeText annotation.
+pub fn Pdf.annotation_free_text_set_default_style(
+    mut pdf: Pdf, id: AnnotationId, style: str
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].free_text_set_default_style(style),
+        "estilo FreeText",
+    )?
+}
+
+/// Sets a 3-point callout line on a FreeText annotation.
+pub fn Pdf.annotation_free_text_set_callout_3(
+    mut pdf: Pdf, id: AnnotationId, start: Point, knee: Point, end: Point
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].free_text_set_3point_callout_line(start, knee, end),
+        "callout FreeText",
+    )?
+}
+
+/// Sets a 2-point callout line on a FreeText annotation.
+pub fn Pdf.annotation_free_text_set_callout_2(
+    mut pdf: Pdf, id: AnnotationId, start: Point, end: Point
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].free_text_set_2point_callout_line(start, end),
+        "callout FreeText",
+    )?
+}
+
+/// Sets position/endings on a Line annotation.
+pub fn Pdf.annotation_line_set_position(
+    mut pdf: Pdf, id: AnnotationId,
+    start: Point, start_style: LineEnd, end: Point, end_style: LineEnd
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].line_set_position(
+            start, map_line_end(start_style), end, map_line_end(end_style)
+        ),
+        "posición de línea",
+    )?
+}
+
+/// Sets leader lengths on a Line annotation.
+pub fn Pdf.annotation_line_set_leader(
+    mut pdf: Pdf, id: AnnotationId,
+    leader_len: i32, leader_ext_len: i32, leader_offset_len: i32
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].line_set_leader(
+            leader_len, leader_ext_len, leader_offset_len
+        ),
+        "leader de línea",
+    )?
+}
+
+/// Sets caption options on a Line annotation.
+pub fn Pdf.annotation_line_set_caption(
+    mut pdf: Pdf, id: AnnotationId,
+    show_caption: bool, position: LineCaptionPosition,
+    horz_offset: i32, vert_offset: i32
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annotations[id.idx].line_set_caption(
+            show_caption, map_line_caption(position), horz_offset, vert_offset
+        ),
+        "caption de línea",
+    )?
+}
+
+/// Binds a JavaScript action to a link annotation.
+pub fn Pdf.annotation_link_set_javascript(
+    mut pdf: Pdf, id: AnnotationId, js: JavaScriptId
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.link_annot_set_javascript(id.idx, js.idx),
+        "JavaScript de enlace",
+    )?
+}
+
+/// Binds a popup annotation to a markup annotation.
+pub fn Pdf.annotation_markup_set_popup(
+    mut pdf: Pdf, id: AnnotationId, popup: AnnotationId
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.markup_annot_set_popup(id.idx, popup.idx),
+        "popup de marcado",
+    )?
+}
+
+/// Binds a 3D view to an annotation.
+pub fn Pdf.annotation_set_3d_view(
+    mut pdf: Pdf, id: AnnotationId, annot_3d: AnnotationId, view: View3dId
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.annot_set_3d_view(id.idx, annot_3d.idx, view.idx),
+        "vista 3D de anotación",
+    )?
+}
+
+/// Binds ExData to a projection annotation.
+pub fn Pdf.annotation_projection_set_exdata(
+    mut pdf: Pdf, id: AnnotationId, exdata: ExDataId
+) fails { PdfError } {
+    check_annotation(pdf.state.doc, id)?
+    unwrap_core(
+        try pdf.state.doc.projection_annot_set_ex_data(id.idx, exdata.idx),
+        "ExData de proyección",
+    )?
+}

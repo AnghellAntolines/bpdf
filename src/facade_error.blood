@@ -1,0 +1,124 @@
+namespace bpdf
+
+// Friendly facade error type. Wraps low-level core `Error` values with readable
+// context while keeping the original code available for diagnostics.
+
+/// Error returned by the friendly `bpdf` facade.
+///
+/// ```
+/// match try Pdf.new() {
+///     .Ok(pdf) => pdf.close(),
+///     .Err(e) => std.sys.Stdio.eprintln(PdfError.message(e)),
+/// }
+/// ```
+@derive(Show)
+pub enum PdfError {
+    /// File system failure (missing file, permissions, etc.).
+    Io { path: str, context: str, detail: str },
+    /// A font could not be found, loaded, or validated.
+    FontNotFound { name: str, detail: str },
+    /// An image payload could not be decoded.
+    ImageDecodeFailed { source: str, detail: str },
+    /// Coordinates, rectangle, size, or color are out of the valid PDF range.
+    PathOutOfRange { detail: str },
+    /// Text did not fit inside the requested layout rectangle.
+    LayoutOverflow { detail: str },
+    /// Invalid argument supplied to a facade function.
+    InvalidArgument { detail: str },
+    /// Any other low-level core error, preserved verbatim with context.
+    Core { error: Error, context: str },
+}
+
+/// Builds a readable Spanish message for a `PdfError`.
+///
+/// ```
+/// let msg = PdfError.message(.InvalidArgument { detail: "ancho negativo" })
+/// assert msg.contains("ancho negativo")
+/// ```
+pub fn PdfError.message(e: PdfError) -> str {
+    match e {
+        .Io { path, context, detail } => {
+            "Error de E/S (${context}) en '${path}': ${detail}"
+        }
+        .FontNotFound { name, detail } => {
+            "No se pudo usar la fuente '${name}': ${detail}"
+        }
+        .ImageDecodeFailed { source, detail } => {
+            "No se pudo decodificar la imagen '${source}': ${detail}"
+        }
+        .PathOutOfRange { detail } => {
+            "Parámetro geométrico fuera de rango: ${detail}"
+        }
+        .LayoutOverflow { detail } => {
+            "El texto no cabe en el área indicada: ${detail}"
+        }
+        .InvalidArgument { detail } => {
+            "Argumento inválido: ${detail}"
+        }
+        .Core { error, context } => {
+            "Error del núcleo (${context}): ${error}"
+        }
+    }
+}
+
+/// Classifies a low-level core `Error` into the matching `PdfError` variant.
+///
+/// ```
+/// let e = PdfError.from_error(.FileOpenError, "logo.png")
+/// assert e is .Io { .. }
+/// ```
+pub fn PdfError.from_error(error: Error, context: str) -> PdfError {
+    let detail = std.text.show(error)
+    let ctx = context.clone()
+    match error {
+        .FileOpenError | .FileIoError => .Io {
+            path: ctx,
+            context: "archivo",
+            detail: detail,
+        },
+        .InvalidFontName | .InvalidFont | .PageFontNotFound | .PageInvalidFont
+        | .UnsupportedFontType | .InvalidFontdefData | .InvalidFontdefType
+        | .InvalidAfmHeader | .InvalidTtcFile | .InvalidTtcIndex
+        | .TtfCannotEmbeddingFont | .TtfInvalidCmap | .TtfInvalidFormat
+        | .TtfMissingTable | .FontInvalidWidthsTable => .FontNotFound {
+            name: ctx,
+            detail: detail,
+        },
+        .InvalidPngImage | .InvalidJpegData | .UnsupportedJpegFormat | .LibpngError
+        | .InvalidImage | .InvalidBitPerComponent | .CannotGetPallet => .ImageDecodeFailed {
+            source: ctx,
+            detail: detail,
+        },
+        .PageOutOfRange | .PageInvalidSize | .PageInvalidBoundary | .NameOutOfRange
+        | .RealOutOfRange | .StringOutOfRange | .PageInvalidIndex
+        | .PageInvalidRotateValue => .PathOutOfRange {
+            detail: "${context}: ${detail}",
+        },
+        .PageInsufficientSpace => .LayoutOverflow {
+            detail: "${context}: ${detail}",
+        },
+        _ => .Core {
+            error: error,
+            context: ctx,
+        },
+    }
+}
+
+/// Converts a core `Result<T, Error>` into `T` or a contextual `PdfError`.
+///
+/// Useful as an internal adapter; end users generally only handle `PdfError`.
+pub fn unwrap_core<T>(move result: Result<T, Error>, context: str) -> T fails { PdfError } {
+    match move result {
+        .Ok(value) => value,
+        .Err(error) => fail PdfError.from_error(error, context),
+    }
+}
+
+/// Converts a file-system `IoError` into a `PdfError.Io`.
+pub fn io_error(path: str, context: str, detail: str) -> PdfError {
+    .Io {
+        path: path.clone(),
+        context: context.clone(),
+        detail: detail.clone(),
+    }
+}

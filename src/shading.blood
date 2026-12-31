@@ -1,3 +1,8 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Shading pattern objects ported from `src/hpdf_shading.c`.
@@ -31,6 +36,7 @@ priv fn encode_shading_coord(val: f32, lo: f32, hi: f32) -> u32 {
 }
 
 /// PDF shading stream object (`HPDF_Shading`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct Shading {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -43,6 +49,7 @@ pub struct Shading {
 }
 
 /// Creates a new Type-4 Free-Form Gouraud-Shaded Triangle Mesh shading (`HPDF_Shading_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Shading.new(
     self_ref: ObjRef,
     doc_id: u64,
@@ -92,6 +99,7 @@ pub fn Shading.new(
 }
 
 /// Validates that `s` is an active Type-4 shading object.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Shading.validate(s: Shading) -> bool {
     if !s.valid || s.self_ref.id == 0 {
         return false
@@ -100,6 +108,7 @@ pub fn Shading.validate(s: Shading) -> bool {
 }
 
 /// Appends a single RGB vertex to a Free-Form Triangle Mesh shading (`HPDF_Shading_AddVertexRGB`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Shading.add_vertex_rgb(
     mut s: Shading,
     edge_flag: ShadingEdgeFlag,
@@ -131,6 +140,7 @@ pub fn Shading.add_vertex_rgb(
 }
 
 /// Writes `s` stream dictionary into `xref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Shading.write_to_xref(s: Shading, mut xref: Xref) fails { Error } {
     xref.set_obj(s.self_ref, .Dict(s.dict.clone()))?
 }

@@ -1,9 +1,15 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Document outline (bookmarks) tree ported from `src/hpdf_outline.c`
 // and `include/hpdf_outline.h`.
 
 /// Single PDF outline root or item (`/Type /Outlines`, `HPDF_Outline`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct Outline {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -18,12 +24,14 @@ pub struct Outline {
 }
 
 /// Hierarchical outline tree stored inside `Document`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct OutlineTree {
     pub root_idx: Option<u64>,
     pub items: Vec<Outline>,
 }
 
 /// Creates an empty `OutlineTree`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn OutlineTree.new() -> OutlineTree {
     OutlineTree {
         root_idx: .None,
@@ -32,11 +40,13 @@ pub fn OutlineTree.new() -> OutlineTree {
 }
 
 /// Validates that `o` is an active outline node (`HPDF_Outline_Validate`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Outline.validate(o: Outline) -> bool {
     o.valid && o.self_ref.id > 0
 }
 
 /// Returns whether child items of `o` are displayed open (`HPDF_Outline_GetOpened`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Outline.get_opened(o: Outline) -> bool {
     if !o.validate() {
         return false
@@ -45,6 +55,7 @@ pub fn Outline.get_opened(o: Outline) -> bool {
 }
 
 /// Returns the first child index in `OutlineTree.items`, if any (`HPDF_Outline_GetFirst`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Outline.get_first(o: Outline) -> Option<u64> {
     if !o.validate() {
         return .None
@@ -53,6 +64,7 @@ pub fn Outline.get_first(o: Outline) -> Option<u64> {
 }
 
 /// Returns the last child index in `OutlineTree.items`, if any (`HPDF_Outline_GetLast`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Outline.get_last(o: Outline) -> Option<u64> {
     if !o.validate() {
         return .None
@@ -61,6 +73,7 @@ pub fn Outline.get_last(o: Outline) -> Option<u64> {
 }
 
 /// Returns the previous sibling index in `OutlineTree.items`, if any (`HPDF_Outline_GetPrev`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Outline.get_prev(o: Outline) -> Option<u64> {
     if !o.validate() {
         return .None
@@ -69,6 +82,7 @@ pub fn Outline.get_prev(o: Outline) -> Option<u64> {
 }
 
 /// Returns the next sibling index in `OutlineTree.items`, if any (`HPDF_Outline_GetNext`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Outline.get_next(o: Outline) -> Option<u64> {
     if !o.validate() {
         return .None
@@ -77,6 +91,7 @@ pub fn Outline.get_next(o: Outline) -> Option<u64> {
 }
 
 /// Returns the parent index in `OutlineTree.items`, if any (`HPDF_Outline_GetParent`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Outline.get_parent(o: Outline) -> Option<u64> {
     if !o.validate() {
         return .None
@@ -85,6 +100,7 @@ pub fn Outline.get_parent(o: Outline) -> Option<u64> {
 }
 
 /// Returns the indirect reference of `/First`, if present.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Outline.get_first_ref(o: Outline) -> Option<ObjRef> {
     if o.dict.get_view("First") is .Some(v) {
         if v is .Ref(r) {
@@ -95,6 +111,7 @@ pub fn Outline.get_first_ref(o: Outline) -> Option<ObjRef> {
 }
 
 /// Returns the indirect reference of `/Last`, if present.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Outline.get_last_ref(o: Outline) -> Option<ObjRef> {
     if o.dict.get_view("Last") is .Some(v) {
         if v is .Ref(r) {
@@ -105,6 +122,7 @@ pub fn Outline.get_last_ref(o: Outline) -> Option<ObjRef> {
 }
 
 /// Returns the indirect reference of `/Prev`, if present.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Outline.get_prev_ref(o: Outline) -> Option<ObjRef> {
     if o.dict.get_view("Prev") is .Some(v) {
         if v is .Ref(r) {
@@ -115,6 +133,7 @@ pub fn Outline.get_prev_ref(o: Outline) -> Option<ObjRef> {
 }
 
 /// Returns the indirect reference of `/Next`, if present.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Outline.get_next_ref(o: Outline) -> Option<ObjRef> {
     if o.dict.get_view("Next") is .Some(v) {
         if v is .Ref(r) {
@@ -125,6 +144,7 @@ pub fn Outline.get_next_ref(o: Outline) -> Option<ObjRef> {
 }
 
 /// Returns the indirect reference of `/Parent`, if present.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Outline.get_parent_ref(o: Outline) -> Option<ObjRef> {
     if o.dict.get_view("Parent") is .Some(v) {
         if v is .Ref(r) {
@@ -135,6 +155,7 @@ pub fn Outline.get_parent_ref(o: Outline) -> Option<ObjRef> {
 }
 
 /// Sets whether `o` displays its children expanded (`HPDF_Outline_SetOpened`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Outline.set_opened(mut o: Outline, opened: bool) fails { Error } {
     if !o.validate() {
         fail .InvalidOutline
@@ -143,6 +164,7 @@ pub fn Outline.set_opened(mut o: Outline, opened: bool) fails { Error } {
 }
 
 /// Sets or clears `/Dest` on `o` (`HPDF_Outline_SetDestination`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn Outline.set_destination(mut o: Outline, dst: Option<Destination>) fails { Error } {
     if !o.validate() {
         fail .InvalidOutline
@@ -161,6 +183,7 @@ pub fn Outline.set_destination(mut o: Outline, dst: Option<Destination>) fails {
 }
 
 /// Creates or returns the root `/Outlines` node in `t` (`HPDF_OutlineRoot_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn OutlineTree.ensure_root(
     mut t: OutlineTree,
     self_ref: ObjRef,
@@ -190,6 +213,7 @@ pub fn OutlineTree.ensure_root(
 }
 
 /// Creates a new outline item under `parent_idx` using raw title bytes and optional `Encoder`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn OutlineTree.create_outline_bytes(
     mut t: OutlineTree,
     self_ref: ObjRef,
@@ -246,6 +270,7 @@ pub fn OutlineTree.create_outline_bytes(
 }
 
 /// Creates a new outline item under `parent_idx` (`HPDF_Outline_New`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn OutlineTree.create_outline(
     mut t: OutlineTree,
     self_ref: ObjRef,
@@ -318,6 +343,7 @@ priv fn count_visible_children(t: OutlineTree, idx: u64) -> i32 {
 }
 
 /// Computes signed `/Count` on every outline node prior to xref serialization (`BeforeWrite`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn OutlineTree.before_write(mut t: OutlineTree) fails { Error } {
     for i in 0..t.items.len() {
         let count = count_visible_children(t, i)
@@ -331,6 +357,7 @@ pub fn OutlineTree.before_write(mut t: OutlineTree) fails { Error } {
 }
 
 /// Updates `/Count` values and writes all outline nodes into `xref`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn OutlineTree.prepare_and_write_to_xref(mut t: OutlineTree, mut xref: Xref) fails { Error } {
     t.before_write()?
     for i in 0..t.items.len() {

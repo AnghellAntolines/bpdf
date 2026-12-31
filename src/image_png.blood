@@ -1,3 +1,8 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // Native pure-Blood PNG decoder and PDF image builder porting the observable
@@ -24,6 +29,7 @@ priv struct PngChunks {
 }
 
 /// Result of loading a PNG image into `Xref` (main image plus optional `SMask`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct PngLoadResult {
     pub image: Image,
     pub smask: Option<Image>,
@@ -435,6 +441,7 @@ priv fn extract_rgb_trns_smask(pixels: [u8], trns: [u8], orig_16: bool) -> Vec<u
 /// - Supports `delayed_loading` for non-alpha/non-tRNS PNGs (`LoadPngImageFromFile2`).
 /// - Separates alpha channels (`color_type` 4/6) and `tRNS` into a `DeviceGray` `/SMask`.
 /// - Strips 16-bit samples down to 8-bit (`BitsPerComponent 8`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn load_png_image_from_mem_with_xref(
     mut xref: Xref,
     doc_id: u64,
@@ -575,6 +582,7 @@ priv fn get_hidden_file_name(image: Image) -> str fails { Error } {
 
 /// Materializes a delayed-loading PNG (`LoadPngImageFromFile2`) from raw PNG bytes
 /// after verifying the hidden `_FILE_NAME` entry still exists (`PngBeforeWrite`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn png_before_write_bytes(mut image: Image, png_bytes: [u8]) fails { Error } {
     if !image.delayed_loading {
         return
@@ -591,6 +599,7 @@ pub fn png_before_write_bytes(mut image: Image, png_bytes: [u8]) fails { Error }
 
 /// Materializes a delayed-loading PNG (`LoadPngImageFromFile2`) by reading `_FILE_NAME`
 /// directly from disk/MemFs (`HPDF_FileReader_New` in `PngBeforeWrite`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn png_before_write_from_fs(mut image: Image) needs { std.sys.Fs } fails { Error } {
     if !image.delayed_loading {
         return
@@ -602,6 +611,7 @@ pub fn png_before_write_from_fs(mut image: Image) needs { std.sys.Fs } fails { E
 
 /// Materializes a delayed-loading PNG from its raw PNG cache when writing via `get_contents`
 /// / `save_to_stream` (which do not hold the `std.sys.Fs` capability).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn png_before_write_from_cache(mut image: Image) fails { Error } {
     if !image.delayed_loading || image.delayed_materialized {
         return
@@ -611,6 +621,7 @@ pub fn png_before_write_from_cache(mut image: Image) fails { Error } {
 }
 
 /// Releases the decoded pixel buffer after serialization (`PngAfterWrite`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn png_after_write(mut image: Image) {
     if !image.delayed_loading {
         return

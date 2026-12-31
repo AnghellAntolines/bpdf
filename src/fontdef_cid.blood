@@ -1,8 +1,14 @@
+// DEPRECATED (legacy libharu port): esta API interna se conserva como base de
+// implementación de la fachada `src/facade*.blood` y para los tests heredados.
+// El código nuevo debe usar la fachada amigable (`Pdf`, `PdfPage`, `TextStyle`, ...).
+// No eliminar todavía: queda pendiente de retiro/ocultamiento en una fase posterior.
+
 namespace bpdf
 
 // CID font definition base ported from `src/hpdf_fontdef_cid.c`.
 
 /// Creates a new CID `FontDef` (`HPDF_CIDFontDef_New`), initially `.Uninitialized`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.new_cid(name: str) -> FontDef {
     FontDef {
         sig_bytes: FONTDEF_SIG_BYTES,
@@ -34,6 +40,7 @@ pub fn FontDef.new_cid(name: str) -> FontDef {
 }
 
 /// Appends CID width entries (`HPDF_CIDFontDef_AddWidth`, stops at `cid == 0xFFFF`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.cid_add_widths(mut fd: FontDef, widths: [CidWidth]) fails { Error } {
     let taken = std.mem.replace(mut fd.cid, .None)
     match move taken {
@@ -51,6 +58,7 @@ pub fn FontDef.cid_add_widths(mut fd: FontDef, widths: [CidWidth]) fails { Error
 }
 
 /// Binary-searches a sorted `[CidWidth]` table (ending in sentinel `0xFFFF`) for `cid`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn bsearch_cid_width(arr: [CidWidth], cid: u16, dw: i16) -> i16 {
     let n = arr.len()
     if n > 0 && arr[n - 1].cid == 0xFFFF {
@@ -76,6 +84,7 @@ pub fn bsearch_cid_width(arr: [CidWidth], cid: u16, dw: i16) -> i16 {
 }
 
 /// Dispatches builtin CJK CID width lookup directly on `.rodata` tables (zero heap alloc).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn cid_builtin_get_width(builtin: CidBuiltinWidths, cid: u16, dw: i16) -> i16 {
     match builtin {
         .MsGothic | .MsPGothic | .MsPMincho => jp_cid_get_width(builtin, cid, dw),
@@ -87,6 +96,7 @@ pub fn cid_builtin_get_width(builtin: CidBuiltinWidths, cid: u16, dw: i16) -> i1
 }
 
 /// Writes PDF `/W` array entries from a `[CidWidth]` slice (stopping at sentinel `0xFFFF` if any).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn cid_write_w_from_slice(widths: [CidWidth], mut w_arr: PdfArray) fails { Error } {
     let has_sub = false
     let sub_arr = PdfArray.new()
@@ -113,6 +123,7 @@ pub fn cid_write_w_from_slice(widths: [CidWidth], mut w_arr: PdfArray) fails { E
 }
 
 /// Appends PDF `/W` array entries for a builtin CJK CID width table.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn cid_builtin_write_w(builtin: CidBuiltinWidths, mut w_arr: PdfArray) fails { Error } {
     match builtin {
         .MsGothic | .MsPGothic | .MsPMincho => jp_cid_write_w(builtin, mut w_arr)?,
@@ -124,6 +135,7 @@ pub fn cid_builtin_write_w(builtin: CidBuiltinWidths, mut w_arr: PdfArray) fails
 }
 
 /// Looks up the advance width of `cid`, returning `DW` (`1000` by default) if absent.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.cid_get_width(fd: FontDef, cid: u16) -> i16 {
     if fd.cid is .Some(c) {
         if c.builtin != .Custom {
@@ -141,12 +153,14 @@ pub fn FontDef.cid_get_width(fd: FontDef, cid: u16) -> i16 {
 
 /// Style flags for CID font synthetic bold/italic styling.
 @derive(Copy, Eq, Show)
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub struct CidFontStyle {
     pub bold: bool,
     pub italic: bool,
 }
 
 /// Applies synthetic bold/italic flags to a CID font definition (`HPDF_CIDFontDef_ChangeStyle`).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.cid_change_style(mut fd: FontDef, style: CidFontStyle) fails { Error } {
     if !fd.validate() || fd.cid.is_none() {
         fail .InvalidFontdefData
@@ -162,6 +176,7 @@ pub fn FontDef.cid_change_style(mut fd: FontDef, style: CidFontStyle) fails { Er
 }
 
 /// Initializes a builtin CJK CID `FontDef` referencing its static `.rodata` width table.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.init_cid_builtin(
     mut fd: FontDef,
     builtin: CidBuiltinWidths,
@@ -197,6 +212,7 @@ pub fn FontDef.init_cid_builtin(
 }
 
 /// Initializes a CID `FontDef` with metrics, width table, and optional Bold/Italic style.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.init_cid_with_widths(
     mut fd: FontDef,
     widths: [CidWidth],
@@ -224,6 +240,7 @@ pub fn FontDef.init_cid_with_widths(
 }
 
 /// Runs deferred initialization on an `.Uninitialized` CID `FontDef` (`init_fn` equivalent).
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn FontDef.ensure_initialized(mut fd: FontDef) fails { Error } {
     if fd.def_type != .Uninitialized {
         return
@@ -244,6 +261,7 @@ pub fn FontDef.ensure_initialized(mut fd: FontDef) fails { Error } {
 }
 
 /// Registers a list of uninitialized CJK CID font names in `doc`.
+/// Deprecated: API legada del port de libharu; use la fachada `Pdf`/`PdfPage` en su lugar.
 pub fn register_cid_font_names(mut doc: Document, names: [str]) fails { Error } {
     if !doc.has_doc() {
         fail .InvalidDocument

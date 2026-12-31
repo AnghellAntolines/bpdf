@@ -1,0 +1,886 @@
+namespace bpdf
+
+// High-level styling, units, metadata, and option types for the friendly facade.
+
+// --- Colors ---
+
+/// Device color accepted by the friendly drawing and text API.
+///
+/// ```
+/// let red = Color.rgb(1.0, 0.0, 0.0)
+/// let black = Color.black()
+/// ```
+@derive(Copy, Show)
+pub enum Color {
+    Rgb { r: f32, g: f32, b: f32 },
+    Cmyk { c: f32, m: f32, y: f32, k: f32 },
+    Gray(f32),
+}
+
+/// Creates a DeviceRGB color from components in `0.0..=1.0`.
+pub fn Color.rgb(r: f32, g: f32, b: f32) -> Color {
+    .Rgb { r: r, g: g, b: b }
+}
+
+/// Creates a DeviceCMYK color from components in `0.0..=1.0`.
+pub fn Color.cmyk(c: f32, m: f32, y: f32, k: f32) -> Color {
+    .Cmyk { c: c, m: m, y: y, k: k }
+}
+
+/// Creates a DeviceGray color in `0.0..=1.0` (`0` black, `1` white).
+pub fn Color.gray(value: f32) -> Color {
+    .Gray(value)
+}
+
+/// Pure black (`Color.gray(0.0)`).
+pub fn Color.black() -> Color {
+    .Gray(0.0)
+}
+
+/// Pure white (`Color.gray(1.0)`).
+pub fn Color.white() -> Color {
+    .Gray(1.0)
+}
+
+// --- Text alignment and rendering mode ---
+
+/// Horizontal text alignment inside a rectangle.
+@derive(Copy, Eq, Show)
+pub enum TextAlign {
+    Left,
+    Right,
+    Center,
+    Justify,
+}
+
+/// PDF text rendering mode (`Tr`) exposed without core enums.
+@derive(Copy, Eq, Show)
+pub enum RenderMode {
+    Fill,
+    Stroke,
+    FillThenStroke,
+    Invisible,
+    FillClipping,
+    StrokeClipping,
+    FillStrokeClipping,
+    Clipping,
+}
+
+// --- Fonts ---
+
+/// Language family for CJK CID fonts.
+@derive(Copy, Eq, Show)
+pub enum CjkLanguage {
+    Jp,
+    Kr,
+    Cns,
+    Cnt,
+}
+
+/// Font selection for the friendly facade.
+///
+/// ```
+/// let helv = FontSpec.helvetica()
+/// let ttf = FontSpec.from_file("fuente.ttf", true)
+/// let jp = FontSpec.jp()
+/// ```
+pub enum FontSpec {
+    Helvetica,
+    HelveticaBold,
+    HelveticaOblique,
+    HelveticaBoldOblique,
+    TimesRoman,
+    TimesBold,
+    TimesItalic,
+    TimesBoldItalic,
+    Courier,
+    CourierBold,
+    CourierOblique,
+    CourierBoldOblique,
+    Symbol,
+    ZapfDingbats,
+    CjkJp,
+    CjkJpGothic,
+    CjkKr,
+    CjkCns,
+    CjkCnt,
+    CjkCustom { lang: CjkLanguage, font_name: str, encoding: str },
+    TtfFile { path: str, embedding: bool },
+    TtfFile2 { path: str, index: u32, embedding: bool },
+    TtfMemory { data: Vec<u8>, embedding: bool },
+    Type1File { afm: str, pfb: Option<str> },
+    Named { name: str, encoding: Option<str> },
+}
+
+/// Standard Helvetica (Base14).
+pub fn FontSpec.helvetica() -> FontSpec { .Helvetica }
+
+/// Bold Helvetica (Base14).
+pub fn FontSpec.helvetica_bold() -> FontSpec { .HelveticaBold }
+
+/// Oblique Helvetica (Base14).
+pub fn FontSpec.helvetica_oblique() -> FontSpec { .HelveticaOblique }
+
+/// Bold oblique Helvetica (Base14).
+pub fn FontSpec.helvetica_bold_oblique() -> FontSpec { .HelveticaBoldOblique }
+
+/// Standard Times Roman (Base14).
+pub fn FontSpec.times_roman() -> FontSpec { .TimesRoman }
+
+/// Bold Times (Base14).
+pub fn FontSpec.times_bold() -> FontSpec { .TimesBold }
+
+/// Italic Times (Base14).
+pub fn FontSpec.times_italic() -> FontSpec { .TimesItalic }
+
+/// Bold italic Times (Base14).
+pub fn FontSpec.times_bold_italic() -> FontSpec { .TimesBoldItalic }
+
+/// Standard Courier (Base14).
+pub fn FontSpec.courier() -> FontSpec { .Courier }
+
+/// Bold Courier (Base14).
+pub fn FontSpec.courier_bold() -> FontSpec { .CourierBold }
+
+/// Oblique Courier (Base14).
+pub fn FontSpec.courier_oblique() -> FontSpec { .CourierOblique }
+
+/// Bold oblique Courier (Base14).
+pub fn FontSpec.courier_bold_oblique() -> FontSpec { .CourierBoldOblique }
+
+/// Symbol font (Base14).
+pub fn FontSpec.symbol() -> FontSpec { .Symbol }
+
+/// ZapfDingbats font (Base14).
+pub fn FontSpec.zapf_dingbats() -> FontSpec { .ZapfDingbats }
+
+/// Japanese CID font (`MS-Gothic` + `90ms-RKSJ-H`, lazy registration).
+pub fn FontSpec.jp() -> FontSpec { .CjkJp }
+
+/// Japanese Gothic CID font (`MS-Gothic` + `90ms-RKSJ-H`).
+pub fn FontSpec.jp_gothic() -> FontSpec { .CjkJpGothic }
+
+/// Korean CID font (`Batang` + `KSCms-UHC-H`, lazy registration).
+pub fn FontSpec.kr() -> FontSpec { .CjkKr }
+
+/// Simplified Chinese CID font (`SimSun` + `GBK-EUC-H`, lazy registration).
+pub fn FontSpec.cns() -> FontSpec { .CjkCns }
+
+/// Traditional Chinese CID font (`MingLiU` + `ETen-B5-H`, lazy registration).
+pub fn FontSpec.cnt() -> FontSpec { .CjkCnt }
+
+/// Advanced CJK selection with explicit font name and CMap encoding.
+pub fn FontSpec.cjk(lang: CjkLanguage, font_name: str, encoding: str) -> FontSpec {
+    .CjkCustom { lang: lang, font_name: font_name.clone(), encoding: encoding.clone() }
+}
+
+/// Loads a TrueType/OpenType font from disk; `embedding` enables subsetting.
+pub fn FontSpec.from_file(path: str, embedding: bool) -> FontSpec {
+    .TtfFile { path: path.clone(), embedding: embedding }
+}
+
+/// Embeeded-by-default TrueType font from disk.
+pub fn FontSpec.ttf(path: str) -> FontSpec {
+    .TtfFile { path: path.clone(), embedding: true }
+}
+
+/// Loads a face from a TrueType collection (`.ttc`) at `index`.
+pub fn FontSpec.from_file2(path: str, index: u32, embedding: bool) -> FontSpec {
+    .TtfFile2 { path: path.clone(), index: index, embedding: embedding }
+}
+
+/// Loads a TrueType font from an in-memory buffer.
+pub fn FontSpec.from_memory(bytes: [u8], embedding: bool) -> FontSpec {
+    .TtfMemory { data: bytes.to_vec(), embedding: embedding }
+}
+
+/// Loads a Type1 font from an `.afm` file and optional `.pfb` file.
+pub fn FontSpec.type1(afm: str, pfb: Option<str>) -> FontSpec {
+    let data: Option<str> = match pfb {
+        .Some(p) => .Some(p.clone()),
+        .None => .None,
+    }
+    .Type1File { afm: afm.clone(), pfb: data }
+}
+
+/// Uses any font/encoding name already known by the document (`get_font`).
+pub fn FontSpec.named(name: str, encoding: Option<str>) -> FontSpec {
+    let enc: Option<str> = match encoding {
+        .Some(e) => .Some(e.clone()),
+        .None => .None,
+    }
+    .Named { name: name.clone(), encoding: enc }
+}
+
+@overflow(wrap)
+priv fn bytes_checksum(data: [u8]) -> u64 {
+    let h: u64 = 14695981039346656037
+    for i in 0..data.len() {
+        h = (h ^ data[i].to_u64()) * 1099511628211
+    }
+    h
+}
+
+/// Stable cache key for a `FontSpec`.
+pub fn FontSpec.key(spec: FontSpec) -> str {
+    match spec {
+        .Helvetica => "std:Helvetica:WinAnsi",
+        .HelveticaBold => "std:Helvetica-Bold:WinAnsi",
+        .HelveticaOblique => "std:Helvetica-Oblique:WinAnsi",
+        .HelveticaBoldOblique => "std:Helvetica-BoldOblique:WinAnsi",
+        .TimesRoman => "std:Times-Roman:WinAnsi",
+        .TimesBold => "std:Times-Bold:WinAnsi",
+        .TimesItalic => "std:Times-Italic:WinAnsi",
+        .TimesBoldItalic => "std:Times-BoldItalic:WinAnsi",
+        .Courier => "std:Courier:WinAnsi",
+        .CourierBold => "std:Courier-Bold:WinAnsi",
+        .CourierOblique => "std:Courier-Oblique:WinAnsi",
+        .CourierBoldOblique => "std:Courier-BoldOblique:WinAnsi",
+        .Symbol => "std:Symbol:FontSpecific",
+        .ZapfDingbats => "std:ZapfDingbats:FontSpecific",
+        .CjkJp => "cjk:jp:MS-Gothic:90ms-RKSJ-H",
+        .CjkJpGothic => "cjk:jp:MS-Gothic:90ms-RKSJ-H",
+        .CjkKr => "cjk:kr:Batang:KSCms-UHC-H",
+        .CjkCns => "cjk:cns:SimSun:GBK-EUC-H",
+        .CjkCnt => "cjk:cnt:MingLiU:ETen-B5-H",
+        .CjkCustom { lang, font_name, encoding } => {
+            "cjk:${lang}:${font_name}:${encoding}"
+        }
+        .TtfFile { path, embedding } => "ttf:${path}:${embedding}",
+        .TtfFile2 { path, index, embedding } => "ttc:${path}:${index}:${embedding}",
+        .TtfMemory { data, embedding } => {
+            let len = data.len()
+            let sum = bytes_checksum(data.view_of())
+            "ttfmem:${len}:${sum}:${embedding}"
+        }
+        .Type1File { afm, pfb } => {
+            let aux = match pfb {
+                .Some(p) => p.clone(),
+                .None => "",
+            }
+            "type1:${afm}:${aux}"
+        }
+        .Named { name, encoding } => {
+            let enc = match encoding {
+                .Some(e) => e.clone(),
+                .None => "",
+            }
+            "named:${name}:${enc}"
+        }
+    }
+}
+
+/// Cached resolved font registered inside a `Pdf`/`PdfPage` state.
+pub struct FontCacheEntry {
+    pub key: str,
+    pub font: Font,
+}
+
+/// Per-document font cache and lazy CJK/UTF-8 registration flags.
+pub struct FontRegistry {
+    pub entries: Vec<FontCacheEntry>,
+    pub utf_ready: bool,
+    pub jp_ready: bool,
+    pub kr_ready: bool,
+    pub cns_ready: bool,
+    pub cnt_ready: bool,
+}
+
+/// Creates an empty font registry.
+pub fn FontRegistry.new() -> FontRegistry {
+    FontRegistry {
+        entries: Vec.new(),
+        utf_ready: false,
+        jp_ready: false,
+        kr_ready: false,
+        cns_ready: false,
+        cnt_ready: false,
+    }
+}
+
+priv fn ensure_utf_registered(mut doc: Document, mut reg: FontRegistry) fails { PdfError } {
+    if !reg.utf_ready {
+        unwrap_core(try doc.use_utf_encodings(), "registrar codificación UTF-8")?
+        reg.utf_ready = true
+    }
+}
+
+priv fn ensure_language_registered(
+    mut doc: Document,
+    mut reg: FontRegistry,
+    lang: CjkLanguage
+) fails { PdfError } {
+    match lang {
+        .Jp => {
+            if !reg.jp_ready {
+                unwrap_core(try doc.use_jp_fonts(), "registrar fuentes JP")?
+                unwrap_core(try doc.use_jp_encodings(), "registrar encodings JP")?
+                reg.jp_ready = true
+            }
+        }
+        .Kr => {
+            if !reg.kr_ready {
+                unwrap_core(try doc.use_kr_fonts(), "registrar fuentes KR")?
+                unwrap_core(try doc.use_kr_encodings(), "registrar encodings KR")?
+                reg.kr_ready = true
+            }
+        }
+        .Cns => {
+            if !reg.cns_ready {
+                unwrap_core(try doc.use_cns_fonts(), "registrar fuentes CNS")?
+                unwrap_core(try doc.use_cns_encodings(), "registrar encodings CNS")?
+                reg.cns_ready = true
+            }
+        }
+        .Cnt => {
+            if !reg.cnt_ready {
+                unwrap_core(try doc.use_cnt_fonts(), "registrar fuentes CNT")?
+                unwrap_core(try doc.use_cnt_encodings(), "registrar encodings CNT")?
+                reg.cnt_ready = true
+            }
+        }
+    }
+}
+
+priv fn resolve_font_value(
+    mut doc: Document,
+    mut reg: FontRegistry,
+    spec: FontSpec
+) -> Font needs { std.sys.Fs } fails { PdfError } {
+    match spec {
+        .Helvetica => {
+            unwrap_core(try doc.get_font(FONT_HELVETICA, .Some(ENCODING_WIN_ANSI)), "fuente Helvetica")?
+        }
+        .HelveticaBold => {
+            unwrap_core(try doc.get_font(FONT_HELVETICA_BOLD, .Some(ENCODING_WIN_ANSI)), "fuente Helvetica-Bold")?
+        }
+        .HelveticaOblique => {
+            unwrap_core(try doc.get_font(FONT_HELVETICA_OBLIQUE, .Some(ENCODING_WIN_ANSI)), "fuente Helvetica-Oblique")?
+        }
+        .HelveticaBoldOblique => {
+            unwrap_core(try doc.get_font(FONT_HELVETICA_BOLD_OBLIQUE, .Some(ENCODING_WIN_ANSI)), "fuente Helvetica-BoldOblique")?
+        }
+        .TimesRoman => {
+            unwrap_core(try doc.get_font(FONT_TIMES_ROMAN, .Some(ENCODING_WIN_ANSI)), "fuente Times-Roman")?
+        }
+        .TimesBold => {
+            unwrap_core(try doc.get_font(FONT_TIMES_BOLD, .Some(ENCODING_WIN_ANSI)), "fuente Times-Bold")?
+        }
+        .TimesItalic => {
+            unwrap_core(try doc.get_font(FONT_TIMES_ITALIC, .Some(ENCODING_WIN_ANSI)), "fuente Times-Italic")?
+        }
+        .TimesBoldItalic => {
+            unwrap_core(try doc.get_font(FONT_TIMES_BOLD_ITALIC, .Some(ENCODING_WIN_ANSI)), "fuente Times-BoldItalic")?
+        }
+        .Courier => {
+            unwrap_core(try doc.get_font(FONT_COURIER, .Some(ENCODING_WIN_ANSI)), "fuente Courier")?
+        }
+        .CourierBold => {
+            unwrap_core(try doc.get_font(FONT_COURIER_BOLD, .Some(ENCODING_WIN_ANSI)), "fuente Courier-Bold")?
+        }
+        .CourierOblique => {
+            unwrap_core(try doc.get_font(FONT_COURIER_OBLIQUE, .Some(ENCODING_WIN_ANSI)), "fuente Courier-Oblique")?
+        }
+        .CourierBoldOblique => {
+            unwrap_core(try doc.get_font(FONT_COURIER_BOLD_OBLIQUE, .Some(ENCODING_WIN_ANSI)), "fuente Courier-BoldOblique")?
+        }
+        .Symbol => unwrap_core(try doc.get_font(FONT_SYMBOL, .None), "fuente Symbol")?,
+        .ZapfDingbats => {
+            unwrap_core(try doc.get_font(FONT_ZAPF_DINGBATS, .None), "fuente ZapfDingbats")?
+        }
+        .CjkJp | .CjkJpGothic => {
+            ensure_language_registered(mut doc, mut reg, .Jp)?
+            unwrap_core(
+                try doc.get_font(FONT_MS_GOTHIC, .Some(ENCODING_90MS_RKSJ_H)),
+                "fuente japonesa MS-Gothic",
+            )?
+        }
+        .CjkKr => {
+            ensure_language_registered(mut doc, mut reg, .Kr)?
+            unwrap_core(
+                try doc.get_font(FONT_BATANG, .Some(ENCODING_KSCMS_UHC_H)),
+                "fuente coreana Batang",
+            )?
+        }
+        .CjkCns => {
+            ensure_language_registered(mut doc, mut reg, .Cns)?
+            unwrap_core(
+                try doc.get_font(FONT_SIMSUN, .Some(ENCODING_GBK_EUC_H)),
+                "fuente china SimSun",
+            )?
+        }
+        .CjkCnt => {
+            ensure_language_registered(mut doc, mut reg, .Cnt)?
+            unwrap_core(
+                try doc.get_font(FONT_MINGLIU, .Some(ENCODING_ETEN_B5_H)),
+                "fuente china MingLiU",
+            )?
+        }
+        .CjkCustom { lang, font_name, encoding } => {
+            ensure_language_registered(mut doc, mut reg, lang)?
+            let owned_name = font_name.clone()
+            let owned_enc = encoding.clone()
+            unwrap_core(try doc.get_font(owned_name, .Some(owned_enc)), "fuente CJK")?
+        }
+        .TtfFile { path, embedding } => {
+            ensure_utf_registered(mut doc, mut reg)?
+            let name = unwrap_core(try doc.load_ttfont_from_file(path, embedding), path)?
+            unwrap_core(try doc.get_font(name, .Some(ENCODING_UTF8)), "instanciar TTF")?
+        }
+        .TtfFile2 { path, index, embedding } => {
+            ensure_utf_registered(mut doc, mut reg)?
+            let name = unwrap_core(try doc.load_ttfont_from_file2(path, index, embedding), path)?
+            unwrap_core(try doc.get_font(name, .Some(ENCODING_UTF8)), "instanciar TTC")?
+        }
+        .TtfMemory { data, embedding } => {
+            ensure_utf_registered(mut doc, mut reg)?
+            let name = unwrap_core(try doc.load_ttfont_from_memory(data.view_of(), embedding), "TTF en memoria")?
+            unwrap_core(try doc.get_font(name, .Some(ENCODING_UTF8)), "instanciar TTF en memoria")?
+        }
+        .Type1File { afm, pfb } => {
+            let name = unwrap_core(try doc.load_type1_font_from_file(afm, pfb), afm)?
+            unwrap_core(try doc.get_font(name, .Some(ENCODING_WIN_ANSI)), "instanciar Type1")?
+        }
+        .Named { name, encoding } => {
+            unwrap_core(try doc.get_font(name, encoding), "fuente nombrada")?
+        }
+    }
+}
+
+/// Resolves `spec` to a cached `Font` index, loading/registering it on first use.
+pub fn FontRegistry.resolve(
+    mut reg: FontRegistry,
+    mut doc: Document,
+    spec: FontSpec
+) -> u64 needs { std.sys.Fs } fails { PdfError } {
+    let key = spec.key()
+    for i in 0..reg.entries.len() {
+        if reg.entries[i].key == key {
+            return i
+        }
+    }
+    let font = resolve_font_value(mut doc, mut reg, spec)?
+    reg.entries.push(FontCacheEntry { key: key, font: move font })
+    reg.entries.len() - 1
+}
+
+// --- Text style ---
+
+/// Text configuration used by `PdfPage.text`, `paragraph`, `title`, tables, etc.
+///
+/// ```
+/// let style = TextStyle.default().size(11.0).color(Color.rgb(0.1, 0.1, 0.1))
+/// ```
+pub struct TextStyle {
+    pub font: FontSpec,
+    pub size: f32,
+    pub color: Color,
+    pub align: TextAlign,
+    pub leading: f32,
+    pub char_space: f32,
+    pub word_space: f32,
+    pub wordwrap: bool,
+    pub render_mode: RenderMode,
+}
+
+/// Default text style: Helvetica 12 pt, black, left aligned, auto leading.
+pub fn TextStyle.default() -> TextStyle {
+    TextStyle {
+        font: FontSpec.helvetica(),
+        size: 12.0,
+        color: Color.black(),
+        align: .Left,
+        leading: 0.0,
+        char_space: 0.0,
+        word_space: 0.0,
+        wordwrap: true,
+        render_mode: .Fill,
+    }
+}
+
+/// Creates a style with the default font and the given point size.
+pub fn TextStyle.new(size: f32) -> TextStyle {
+    let s = TextStyle.default()
+    s.size = size
+    s
+}
+
+/// Returns a copy of `style` with another font.
+pub fn TextStyle.font(move style: TextStyle, move font: FontSpec) -> TextStyle {
+    let out = style
+    out.font = font
+    out
+}
+
+/// Returns a copy of `style` with another point size.
+pub fn TextStyle.size(move style: TextStyle, size: f32) -> TextStyle {
+    let out = style
+    out.size = size
+    out
+}
+
+/// Returns a copy of `style` with another color.
+pub fn TextStyle.color(move style: TextStyle, color: Color) -> TextStyle {
+    let out = style
+    out.color = color
+    out
+}
+
+/// Returns a copy of `style` with another alignment.
+pub fn TextStyle.align(move style: TextStyle, align: TextAlign) -> TextStyle {
+    let out = style
+    out.align = align
+    out
+}
+
+/// Returns a copy of `style` with explicit line leading (0 means auto).
+pub fn TextStyle.leading(move style: TextStyle, leading: f32) -> TextStyle {
+    let out = style
+    out.leading = leading
+    out
+}
+
+/// Returns a copy of `style` with extra character spacing.
+pub fn TextStyle.char_space(move style: TextStyle, value: f32) -> TextStyle {
+    let out = style
+    out.char_space = value
+    out
+}
+
+/// Returns a copy of `style` with extra word spacing.
+pub fn TextStyle.word_space(move style: TextStyle, value: f32) -> TextStyle {
+    let out = style
+    out.word_space = value
+    out
+}
+
+/// Enables or disables word wrapping in paragraphs.
+pub fn TextStyle.wordwrap(move style: TextStyle, enabled: bool) -> TextStyle {
+    let out = style
+    out.wordwrap = enabled
+    out
+}
+
+/// Returns a copy of `style` with another text rendering mode.
+pub fn TextStyle.render_mode(move style: TextStyle, mode: RenderMode) -> TextStyle {
+    let out = style
+    out.render_mode = mode
+    out
+}
+
+// --- Document metadata ---
+
+/// Simple date/time for `Metadata`.
+@derive(Copy, Eq, Show)
+pub struct PdfDate {
+    pub year: i32,
+    pub month: i32,
+    pub day: i32,
+    pub hour: i32,
+    pub minute: i32,
+    pub second: i32,
+    pub tz_ind: u8,
+    pub off_hour: i32,
+    pub off_minutes: i32,
+}
+
+/// Creates a PDF date (defaults to UTC marker `Z`).
+pub fn PdfDate.new(year: i32, month: i32, day: i32) -> PdfDate {
+    PdfDate {
+        year: year,
+        month: month,
+        day: day,
+        hour: 0,
+        minute: 0,
+        second: 0,
+        tz_ind: 0x5A,
+        off_hour: 0,
+        off_minutes: 0,
+    }
+}
+
+/// Creates a PDF date with hour/minute/second fields (UTC).
+pub fn PdfDate.at(year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32) -> PdfDate {
+    PdfDate {
+        year: year,
+        month: month,
+        day: day,
+        hour: hour,
+        minute: minute,
+        second: second,
+        tz_ind: 0x5A,
+        off_hour: 0,
+        off_minutes: 0,
+    }
+}
+
+/// Document `/Info` metadata. Empty strings are skipped when applying.
+///
+/// ```
+/// let meta = Metadata { title: "Reporte", author: "Equipo", ..Metadata.default() }
+/// ```
+pub struct Metadata {
+    pub title: str,
+    pub author: str,
+    pub subject: str,
+    pub keywords: str,
+    pub creator: str,
+    pub producer: str,
+    pub creation_date: Option<PdfDate>,
+    pub mod_date: Option<PdfDate>,
+}
+
+/// Empty metadata defaults.
+pub fn Metadata.default() -> Metadata {
+    Metadata {
+        title: "",
+        author: "",
+        subject: "",
+        keywords: "",
+        creator: "",
+        producer: "",
+        creation_date: .None,
+        mod_date: .None,
+    }
+}
+
+/// Creates metadata with title and author filled in.
+pub fn Metadata.new(title: str, author: str) -> Metadata {
+    let m = Metadata.default()
+    m.title = title.clone()
+    m.author = author.clone()
+    m
+}
+
+// --- Page size and margins ---
+
+/// Paper size for the friendly API. Coordinates are in PDF points.
+///
+/// ```
+/// let a4 = PaperSize.A4
+/// let custom = PaperSize.Custom { width: 400.0, height: 600.0 }
+/// ```
+@derive(Copy, Show)
+pub enum PaperSize {
+    A3,
+    A4,
+    A5,
+    Letter,
+    Legal,
+    B4,
+    B5,
+    Executive,
+    Us4x6,
+    Us4x8,
+    Us5x7,
+    Comm10,
+    Custom { width: f32, height: f32 },
+}
+
+/// Convenience constants matching the common `PaperSize` variants.
+pub const A4: PaperSize = .A4
+pub const A3: PaperSize = .A3
+pub const A5: PaperSize = .A5
+pub const LETTER: PaperSize = .Letter
+pub const LEGAL: PaperSize = .Legal
+
+/// Page orientation for `PaperSize.dimensions`.
+@derive(Copy, Eq, Show)
+pub enum PageOrientation {
+    Portrait,
+    Landscape,
+}
+
+/// Returns `(width, height)` in points for a `PaperSize` and orientation.
+pub fn PaperSize.dimensions(size: PaperSize, orientation: PageOrientation) -> (f32, f32) {
+    let base: (f32, f32) = match size {
+        .Letter => (612.0, 792.0),
+        .Legal => (612.0, 1008.0),
+        .A3 => (841.89, 1190.551),
+        .A4 => (595.276, 841.89),
+        .A5 => (419.528, 595.276),
+        .B4 => (708.661, 1000.63),
+        .B5 => (498.898, 708.661),
+        .Executive => (522.0, 756.0),
+        .Us4x6 => (288.0, 432.0),
+        .Us4x8 => (288.0, 576.0),
+        .Us5x7 => (360.0, 504.0),
+        .Comm10 => (297.0, 684.0),
+        .Custom { width, height } => (width, height),
+    }
+    match orientation {
+        .Portrait => base,
+        .Landscape => (base.1, base.0),
+    }
+}
+
+/// Page margins in points.
+@derive(Copy, Show)
+pub struct Margins {
+    pub left: f32,
+    pub bottom: f32,
+    pub right: f32,
+    pub top: f32,
+}
+
+/// Creates margins from each side.
+pub fn Margins.new(left: f32, bottom: f32, right: f32, top: f32) -> Margins {
+    Margins { left: left, bottom: bottom, right: right, top: top }
+}
+
+/// Uniform margins on all four sides.
+pub fn Margins.all(value: f32) -> Margins {
+    Margins { left: value, bottom: value, right: value, top: value }
+}
+
+/// Default 36 pt (0.5 inch) margins.
+pub fn Margins.default() -> Margins {
+    Margins.all(36.0)
+}
+
+// --- Images ---
+
+/// How an image is fitted inside its destination rectangle.
+@derive(Copy, Eq, Show)
+pub enum ImageFit {
+    Contain,
+    Cover,
+    Stretch,
+    Center,
+}
+
+/// Image payload format accepted from memory.
+@derive(Copy, Eq, Show)
+pub enum ImageFormat {
+    Auto,
+    Png,
+    Jpeg,
+}
+
+/// Raw image color space facade.
+@derive(Copy, Eq, Show)
+pub enum RawColorSpace {
+    Gray,
+    Rgb,
+    Cmyk,
+}
+
+// --- Encryption ---
+
+/// Permission flags for `EncryptionSpec`.
+@derive(Copy, Eq, Show)
+pub struct Permissions {
+    pub print: bool,
+    pub copy: bool,
+    pub edit: bool,
+    pub edit_all: bool,
+}
+
+/// Allows every permission.
+pub fn Permissions.all() -> Permissions {
+    Permissions { print: true, copy: true, edit: true, edit_all: true }
+}
+
+/// Denies print/copy/edit while keeping the document readable.
+pub fn Permissions.none() -> Permissions {
+    Permissions { print: false, copy: false, edit: false, edit_all: false }
+}
+
+/// Default permissions: print and copy enabled.
+pub fn Permissions.default() -> Permissions {
+    Permissions { print: true, copy: true, edit: false, edit_all: false }
+}
+
+/// RC4 revision used by encryption.
+@derive(Copy, Eq, Show)
+pub enum EncryptionMode {
+    Rc4_40,
+    Rc4_128,
+}
+
+/// High-level encryption configuration for `Pdf.encrypt`.
+///
+/// ```
+/// let spec = EncryptionSpec {
+///     owner: "owner",
+///     user: "lector",
+///     ..EncryptionSpec.default()
+/// }
+/// ```
+pub struct EncryptionSpec {
+    pub owner: str,
+    pub user: str,
+    pub permissions: Permissions,
+    pub mode: EncryptionMode,
+}
+
+/// Default encryption spec: empty passwords, print+copy, 128-bit RC4.
+pub fn EncryptionSpec.default() -> EncryptionSpec {
+    EncryptionSpec {
+        owner: "",
+        user: "",
+        permissions: Permissions.default(),
+        mode: .Rc4_128,
+    }
+}
+
+// --- Compression ---
+
+/// High-level compression selection for `Pdf.compression`.
+@derive(Copy, Eq, Show)
+pub enum Compression {
+    None,
+    Text,
+    Metadata,
+    All,
+}
+
+/// Converts a facade compression option into core `COMP_*` bits.
+pub fn Compression.bits(mode: Compression) -> u32 {
+    match mode {
+        .None => COMP_NONE,
+        .Text => COMP_TEXT,
+        .Metadata => COMP_METADATA,
+        .All => COMP_ALL,
+    }
+}
+
+// --- Advanced document specs ---
+
+/// Bookmark/outline entry for `Pdf.outline`.
+pub struct OutlineSpec {
+    pub title: str,
+    pub page: PageId,
+    pub opened: bool,
+    pub parent: Option<u64>,
+}
+
+/// Default outline entry targeting `page` with an open state enabled.
+pub fn OutlineSpec.new(title: str, page: PageId) -> OutlineSpec {
+    OutlineSpec { title: title.clone(), page: page, opened: true, parent: .None }
+}
+
+/// Link target for `Pdf.link_spec` and `PdfPage.link_spec`.
+pub struct LinkSpec {
+    pub rect: Rect,
+    pub uri: Option<str>,
+    pub target: Option<PageId>,
+    pub text: Option<str>,
+}
+
+/// PDF/A conformance level.
+@derive(Copy, Eq, Show)
+pub enum PdfAConformance {
+    None,
+    A1a,
+    A1b,
+    A2a,
+    A2b,
+    A2u,
+    A3a,
+    A3b,
+    A3u,
+    A4,
+    A4e,
+    A4f,
+}
