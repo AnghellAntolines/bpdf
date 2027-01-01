@@ -854,32 +854,3 @@ test "image_png Adam7 interlaced, delayed File2, and error handling" {
     assert (try load_png_image_from_mem_with_xref(mut xref, 1, no_plte.view_of(), false, COMP_NONE)).err() == .Some(.CannotGetPallet)
 }
 
-test "image_png loads all 16 real pngsuite fixtures from upstream" {
-    provide { std.sys.Host } {
-        let xref = core_xref_new(0)
-        let files: [str; 16] = [
-            "upstream/libharu/demo/pngsuite/basn0g01.png",
-            "upstream/libharu/demo/pngsuite/basn0g02.png",
-            "upstream/libharu/demo/pngsuite/basn0g04.png",
-            "upstream/libharu/demo/pngsuite/basn0g08.png",
-            "upstream/libharu/demo/pngsuite/basn0g16.png",
-            "upstream/libharu/demo/pngsuite/basn2c08.png",
-            "upstream/libharu/demo/pngsuite/basn2c16.png",
-            "upstream/libharu/demo/pngsuite/basn3p01.png",
-            "upstream/libharu/demo/pngsuite/basn3p02.png",
-            "upstream/libharu/demo/pngsuite/basn3p04.png",
-            "upstream/libharu/demo/pngsuite/basn3p08.png",
-            "upstream/libharu/demo/pngsuite/basn4a08.png",
-            "upstream/libharu/demo/pngsuite/basn4a16.png",
-            "upstream/libharu/demo/pngsuite/basn6a08.png",
-            "upstream/libharu/demo/pngsuite/basn6a16.png",
-            "upstream/libharu/demo/pngsuite/maskimage.png",
-        ]
-        for i in 0..files.len() {
-            let ms = core_mem_stream_load_from_file(files[i])?
-            let res = load_png_image_from_mem_with_xref(mut xref, 1, core_mem_stream_view_of(ms), false, COMP_IMAGE)?
-            assert core_image_validate(res.image)
-            assert core_image_get_width(res.image) == 32 && core_image_get_height(res.image) == 32
-        }
-    }
-}

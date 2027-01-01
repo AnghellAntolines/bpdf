@@ -56,7 +56,13 @@ python3 bench/run_compare.py /tmp/opencode/bpdf-bench 100 3 7
 - **Blood** `v0.0.30` o compatible y **Clang 16+**.
 - **Sin dependencias externas:** `bpdf` usa únicamente `std` (`deps: []`) y no requiere compilar `libharu` ni bibliotecas C para usarse en tu aplicación.
 
-Añade `bpdf` en el `package.blood` de tu proyecto:
+Añade `bpdf` a tu proyecto directamente desde la CLI de Blood:
+
+```bash
+blood pkg add https://github.com/AnghellAntolines/bpdf.git --name bpdf --branch main --caps=Fs
+```
+
+O decláralo manualmente en el `package.blood` de tu proyecto:
 
 ```blood
 Dep {

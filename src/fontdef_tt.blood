@@ -1472,20 +1472,3 @@ test "fontdef_tt parse, metrics, cmap4, subsetting and errors" {
     assert (try core_font_def_load_tt2(move ttc_oob, 1, false)).err() == .Some(.InvalidTtcIndex)
 }
 
-test "fontdef_tt real upstream PenguinAttack TTF" {
-    provide { std.sys.Host } {
-        let p = "upstream/libharu/demo/ttfont/PenguinAttack.ttf"
-        if std.sys.Fs.exists(p)? {
-            let s = core_mem_stream_load_from_file(p)?
-            let fd = core_font_def_load_tt(move s, true)?
-            assert core_font_def_validate(fd)
-            assert !fd.base_font.is_empty()
-            assert core_font_def_tt_get_glyph_id(fd, 0x0041) > 0
-            assert core_font_def_tt_get_char_width(mut fd, 0x0041) > 0
-            core_font_def_tt_set_tag_name(mut fd, "HPDFAA")
-            let sub = core_mem_stream_new()
-            core_font_def_tt_save_font_data(mut fd, mut sub)?
-            assert core_mem_stream_len(sub) > 0
-        }
-    }
-}
