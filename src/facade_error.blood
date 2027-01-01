@@ -62,6 +62,7 @@ pub fn PdfError.message(e: PdfError) -> str {
 }
 
 /// Classifies a low-level internal `Error` into the matching `PdfError` variant.
+@cold
 priv fn pdf_error_from_core(error: Error, context: str) -> PdfError {
     let detail = std.text.show(error)
     let ctx = context.clone()
@@ -101,6 +102,7 @@ priv fn pdf_error_from_core(error: Error, context: str) -> PdfError {
 }
 
 /// Converts an internal `Result<T, Error>` into `T` or a contextual `PdfError`.
+@inline
 priv fn unwrap_core<T>(move result: Result<T, Error>, context: str) -> T fails { PdfError } {
     match move result {
         .Ok(value) => value,

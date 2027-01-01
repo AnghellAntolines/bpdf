@@ -290,20 +290,22 @@ priv struct Arc4Ctx {
 }
 
 /// Initializes an ARC4 key schedule from `key` (`ARC4Init`).
+@overflow(wrap)
 priv fn Arc4Ctx.init(key: [u8]) -> Arc4Ctx {
     let state: [u8; 256] = [0; 256]
     for i in 0..ARC4_BUF_SIZE {
         state[i] = i.to_u8()
     }
     if !key.is_empty() {
-        let j: u64 = 0
+        let j: u8 = 0
         let klen = key.len()
         for i in 0..ARC4_BUF_SIZE {
             let k_byte = key[i % klen]
-            j = (j + state[i].to_u64() + k_byte.to_u64()) & 0xFF
-            let tmp = state[i]
-            state[i] = state[j]
-            state[j] = tmp
+            let si = state[i]
+            j += si + k_byte
+            let ji = j.to_u64()
+            state[i] = state[ji]
+            state[ji] = si
         }
     }
     Arc4Ctx {
@@ -313,57 +315,85 @@ priv fn Arc4Ctx.init(key: [u8]) -> Arc4Ctx {
     }
 }
 
+/// Encrypts/decrypts `data` in place via ARC4.
+@overflow(wrap)
+priv fn Arc4Ctx.crypt_in_place(mut ctx: Arc4Ctx, mut data: [u8]) {
+    let i1 = ctx.idx1
+    let i2 = ctx.idx2
+    for i in 0..data.len() {
+        i1 += 1u8
+        let p1 = i1.to_u64()
+        let s1 = ctx.state[p1]
+        i2 += s1
+        let p2 = i2.to_u64()
+        let s2 = ctx.state[p2]
+        ctx.state[p1] = s2
+        ctx.state[p2] = s1
+        let t = (s1 + s2).to_u64()
+        data[i] = data[i] ^ ctx.state[t]
+    }
+    ctx.idx1 = i1
+    ctx.idx2 = i2
+}
+
 /// Encrypts/decrypts `src` bytes via ARC4 and appends directly into `out`.
+@overflow(wrap)
 priv fn Arc4Ctx.crypt_into_bytes(mut ctx: Arc4Ctx, mut out: std.bytes.Bytes, src: [u8]) {
     let n = src.len()
     if n == 0 {
         return
     }
-    let chunk_buf: [u8; 256] = [0; 256]
+    out.reserve(n)
+    let chunk_buf: [u8; 2048] = [0; 2048]
+    let i1 = ctx.idx1
+    let i2 = ctx.idx2
     let i: u64 = 0
     while i < n {
-        let chunk = if n - i < 256 { n - i } else { 256 }
+        let chunk = if n - i < 2048 { n - i } else { 2048 }
         for j in 0..chunk {
-            ctx.idx1 = ((ctx.idx1.to_u64() + 1) & 0xFF).to_u8()
-            let i1 = ctx.idx1.to_u64()
-            ctx.idx2 = ((ctx.idx2.to_u64() + ctx.state[i1].to_u64()) & 0xFF).to_u8()
-            let i2 = ctx.idx2.to_u64()
-
-            let tmp = ctx.state[i1]
-            ctx.state[i1] = ctx.state[i2]
-            ctx.state[i2] = tmp
-
-            let t = (ctx.state[i1].to_u64() + ctx.state[i2].to_u64()) & 0xFF
-            let k = ctx.state[t]
-            chunk_buf[j] = src[i + j] ^ k
+            i1 += 1u8
+            let p1 = i1.to_u64()
+            let s1 = ctx.state[p1]
+            i2 += s1
+            let p2 = i2.to_u64()
+            let s2 = ctx.state[p2]
+            ctx.state[p1] = s2
+            ctx.state[p2] = s1
+            let t = (s1 + s2).to_u64()
+            chunk_buf[j] = src[i + j] ^ ctx.state[t]
         }
         out.push_bytes(chunk_buf[0..chunk])
         i += chunk
     }
+    ctx.idx1 = i1
+    ctx.idx2 = i2
 }
 
 /// Encrypts `src` bytes via ARC4 and appends uppercase hex directly into `out`.
+@overflow(wrap)
 priv fn Arc4Ctx.write_encrypted_hex_into(mut ctx: Arc4Ctx, mut out: std.bytes.Bytes, src: [u8]) {
     let n = src.len()
     if n == 0 {
         return
     }
-    let hex_buf: [u8; 256] = [0; 256]
+    out.reserve(n * 2)
+    let hex_buf: [u8; 512] = [0; 512]
+    let i1 = ctx.idx1
+    let i2 = ctx.idx2
     let i: u64 = 0
     while i < n {
-        let chunk = if n - i < 128 { n - i } else { 128 }
+        let chunk = if n - i < 256 { n - i } else { 256 }
         let out_pos: u64 = 0
         for j in 0..chunk {
-            ctx.idx1 = ((ctx.idx1.to_u64() + 1) & 0xFF).to_u8()
-            let i1 = ctx.idx1.to_u64()
-            ctx.idx2 = ((ctx.idx2.to_u64() + ctx.state[i1].to_u64()) & 0xFF).to_u8()
-            let i2 = ctx.idx2.to_u64()
-
-            let tmp = ctx.state[i1]
-            ctx.state[i1] = ctx.state[i2]
-            ctx.state[i2] = tmp
-
-            let t = (ctx.state[i1].to_u64() + ctx.state[i2].to_u64()) & 0xFF
+            i1 += 1u8
+            let p1 = i1.to_u64()
+            let s1 = ctx.state[p1]
+            i2 += s1
+            let p2 = i2.to_u64()
+            let s2 = ctx.state[p2]
+            ctx.state[p1] = s2
+            ctx.state[p2] = s1
+            let t = (s1 + s2).to_u64()
             let b = src[i + j] ^ ctx.state[t]
             hex_buf[out_pos] = HEX_UPPER_TABLE[(b >> 4).to_u64()]
             hex_buf[out_pos + 1] = HEX_UPPER_TABLE[(b & 0x0F).to_u64()]
@@ -372,25 +402,30 @@ priv fn Arc4Ctx.write_encrypted_hex_into(mut ctx: Arc4Ctx, mut out: std.bytes.By
         out.push_bytes(hex_buf[0..out_pos])
         i += chunk
     }
+    ctx.idx1 = i1
+    ctx.idx2 = i2
 }
 
 /// Encrypts/decrypts `src` bytes via ARC4 and returns the transformed buffer (`ARC4CryptBuf`).
+@overflow(wrap)
 priv fn Arc4Ctx.crypt_buf(mut ctx: Arc4Ctx, src: [u8]) -> Vec<u8> {
     let out: Vec<u8> = Vec.with_capacity(src.len())
+    let i1 = ctx.idx1
+    let i2 = ctx.idx2
     for i in 0..src.len() {
-        ctx.idx1 = ((ctx.idx1.to_u64() + 1) & 0xFF).to_u8()
-        let i1 = ctx.idx1.to_u64()
-        ctx.idx2 = ((ctx.idx2.to_u64() + ctx.state[i1].to_u64()) & 0xFF).to_u8()
-        let i2 = ctx.idx2.to_u64()
-
-        let tmp = ctx.state[i1]
-        ctx.state[i1] = ctx.state[i2]
-        ctx.state[i2] = tmp
-
-        let t = (ctx.state[i1].to_u64() + ctx.state[i2].to_u64()) & 0xFF
-        let k = ctx.state[t]
-        out.push(src[i] ^ k)
+        i1 += 1u8
+        let p1 = i1.to_u64()
+        let s1 = ctx.state[p1]
+        i2 += s1
+        let p2 = i2.to_u64()
+        let s2 = ctx.state[p2]
+        ctx.state[p1] = s2
+        ctx.state[p2] = s1
+        let t = (s1 + s2).to_u64()
+        out.push(src[i] ^ ctx.state[t])
     }
+    ctx.idx1 = i1
+    ctx.idx2 = i2
     out
 }
 
@@ -434,6 +469,7 @@ priv struct Encrypt {
     pub encryption_key: [u8; 21],
     pub md5_encryption_key: [u8; 16],
     pub arc4ctx: Arc4Ctx,
+    pub arc4_dirty: bool,
 }
 
 /// Creates a default Revision-2 40-bit `Encrypt` state (`HPDF_Encrypt_Init`).
@@ -451,6 +487,7 @@ priv fn Encrypt.new() -> Encrypt {
         encryption_key: [0; 21],
         md5_encryption_key: [0; 16],
         arc4ctx: Arc4Ctx.init([]),
+        arc4_dirty: false,
     }
 }
 
@@ -468,6 +505,7 @@ priv fn Encrypt.duplicate(e: Encrypt) -> Encrypt {
         encryption_key: e.encryption_key,
         md5_encryption_key: e.md5_encryption_key,
         arc4ctx: e.arc4ctx.clone(),
+        arc4_dirty: e.arc4_dirty,
     }
 }
 
@@ -486,12 +524,9 @@ priv fn Encrypt.create_owner_key(mut attr: Encrypt) {
         }
     }
 
+    let tmppwd = attr.user_passwd
     let rc4 = Arc4Ctx.init(digest[0..klen])
-    let tmppwd_vec = rc4.crypt_buf(attr.user_passwd)
-    let tmppwd: [u8; 32] = [0; 32]
-    for i in 0..ENCRYPT_PASSWD_LEN {
-        tmppwd[i] = tmppwd_vec[i]
-    }
+    rc4.crypt_in_place(mut tmppwd)
 
     if attr.mode == .R3 {
         for iter in 1..=19u8 {
@@ -500,10 +535,7 @@ priv fn Encrypt.create_owner_key(mut attr: Encrypt) {
                 new_key[j] = digest[j] ^ iter
             }
             let r_iter = Arc4Ctx.init(new_key[0..klen])
-            let next_vec = r_iter.crypt_buf(tmppwd)
-            for k in 0..ENCRYPT_PASSWD_LEN {
-                tmppwd[k] = next_vec[k]
-            }
+            r_iter.crypt_in_place(mut tmppwd)
         }
     }
 
@@ -547,41 +579,33 @@ priv fn Encrypt.create_encryption_key(mut attr: Encrypt) {
 /// Computes the `/U` user key using Algorithm 3.4 / 3.5 (`HPDF_Encrypt_CreateUserKey`).
 priv fn Encrypt.create_user_key(mut attr: Encrypt) {
     let klen = attr.key_len.to_u64()
-    let rc4 = Arc4Ctx.init(attr.encryption_key[0..klen])
-    let u_r2 = rc4.crypt_buf(PADDING_STRING)
-    for i in 0..ENCRYPT_PASSWD_LEN {
-        attr.user_key[i] = u_r2[i]
+    if attr.mode == .R2 {
+        attr.user_key = PADDING_STRING
+        let rc4 = Arc4Ctx.init(attr.encryption_key[0..klen])
+        rc4.crypt_in_place(mut attr.user_key)
+        return
     }
 
-    if attr.mode == .R3 {
-        let md5 = Md5Ctx.new()
-        md5.update(PADDING_STRING)
-        md5.update(attr.encrypt_id)
-        let digest = md5.finish()
+    let md5 = Md5Ctx.new()
+    md5.update(PADDING_STRING)
+    md5.update(attr.encrypt_id)
+    let d2 = md5.finish()
 
-        let rc4_s4 = Arc4Ctx.init(attr.encryption_key[0..klen])
-        let d2_vec = rc4_s4.crypt_buf(digest)
-        let d2: [u8; 16] = [0; 16]
-        for i in 0..ENCRYPT_MD5_KEY_LEN {
-            d2[i] = d2_vec[i]
-        }
+    let rc4_s4 = Arc4Ctx.init(attr.encryption_key[0..klen])
+    rc4_s4.crypt_in_place(mut d2)
 
-        for iter in 1..=19u8 {
-            let new_key: [u8; 16] = [0; 16]
-            for j in 0..klen {
-                new_key[j] = attr.encryption_key[j] ^ iter
-            }
-            let r_iter = Arc4Ctx.init(new_key[0..klen])
-            let next_d = r_iter.crypt_buf(d2)
-            for k in 0..ENCRYPT_MD5_KEY_LEN {
-                d2[k] = next_d[k]
-            }
+    for iter in 1..=19u8 {
+        let new_key: [u8; 16] = [0; 16]
+        for j in 0..klen {
+            new_key[j] = attr.encryption_key[j] ^ iter
         }
+        let r_iter = Arc4Ctx.init(new_key[0..klen])
+        r_iter.crypt_in_place(mut d2)
+    }
 
-        attr.user_key = [0; 32]
-        for i in 0..ENCRYPT_MD5_KEY_LEN {
-            attr.user_key[i] = d2[i]
-        }
+    attr.user_key = [0; 32]
+    for i in 0..ENCRYPT_MD5_KEY_LEN {
+        attr.user_key[i] = d2[i]
     }
 }
 
@@ -600,17 +624,23 @@ priv fn Encrypt.init_key(mut attr: Encrypt, object_id: u32, gen_no: u16) {
 
     let eff_len = if klen + 5 > ENCRYPT_KEY_MAX { ENCRYPT_KEY_MAX } else { klen + 5 }
     attr.arc4ctx = Arc4Ctx.init(attr.md5_encryption_key[0..eff_len])
+    attr.arc4_dirty = false
 }
 
 /// Resets the ARC4 keystream to the start of the current object's key (`HPDF_Encrypt_Reset`).
 priv fn Encrypt.reset(mut attr: Encrypt) {
+    if !attr.arc4_dirty {
+        return
+    }
     let klen = attr.key_len.to_u64()
     let eff_len = if klen + 5 > ENCRYPT_KEY_MAX { ENCRYPT_KEY_MAX } else { klen + 5 }
     attr.arc4ctx = Arc4Ctx.init(attr.md5_encryption_key[0..eff_len])
+    attr.arc4_dirty = false
 }
 
 /// Encrypts/decrypts `src` using the active ARC4 stream state (`HPDF_Encrypt_CryptBuf`).
 priv fn Encrypt.crypt_buf(mut attr: Encrypt, src: [u8]) -> Vec<u8> {
+    attr.arc4_dirty = true
     attr.arc4ctx.crypt_buf(src)
 }
 
@@ -761,6 +791,7 @@ priv fn encrypt_crypt_opt(mut enc: Option<Encrypt>, data: [u8]) -> Option<Vec<u8
     let taken = std.mem.replace(mut enc, .None)
     match move taken {
         .Some(e) => {
+            e.arc4_dirty = true
             let out = e.crypt_buf(data)
             enc = .Some(move e)
             .Some(out)
@@ -778,6 +809,7 @@ priv fn encrypt_reset_and_crypt_into(
     match move taken {
         .Some(e) => {
             e.reset()
+            e.arc4_dirty = true
             e.arc4ctx.crypt_into_bytes(mut out, data)
             enc = .Some(move e)
             true
@@ -795,6 +827,7 @@ priv fn encrypt_reset_and_write_hex_into(
     match move taken {
         .Some(e) => {
             e.reset()
+            e.arc4_dirty = true
             e.arc4ctx.write_encrypted_hex_into(mut out, data)
             enc = .Some(move e)
             true
@@ -811,6 +844,7 @@ priv fn encrypt_write_hex_opt(
     let taken = std.mem.replace(mut enc, .None)
     match move taken {
         .Some(e) => {
+            e.arc4_dirty = true
             e.arc4ctx.write_encrypted_hex_into(mut out, data)
             enc = .Some(move e)
             true

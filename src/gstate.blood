@@ -93,6 +93,7 @@ priv fn GStateStack.new() -> GStateStack {
 }
 
 /// Returns a zero-copy view of the active top `GState`.
+@inline
 priv fn GStateStack.current(s: GStateStack) -> view GState {
     s.states[s.states.len() - 1]
 }
@@ -103,6 +104,7 @@ priv fn GStateStack.depth(s: GStateStack) -> u32 {
 }
 
 /// True if at least one saved state (`q`) can be restored (`Q`).
+@inline
 priv fn GStateStack.can_restore(s: GStateStack) -> bool {
     s.states.len() > 1
 }
@@ -131,11 +133,13 @@ priv fn GStateStack.restore(mut s: GStateStack) fails { Error } {
 }
 
 
+@inline
 priv fn core_g_state_stack_can_restore(s: GStateStack) -> bool {
     GStateStack.can_restore(s)
 }
 
 
+@inline
 priv fn core_g_state_stack_current(s: GStateStack) -> view GState {
     GStateStack.current(s)
 }

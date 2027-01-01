@@ -151,14 +151,9 @@ pub fn Pdf.begin_page_oriented(
     let margins = state.default_margins
     let (w, h) = size.dimensions(orientation)
     state.footer_applied = false
-    let idx = unwrap_core(try core_document_add_page(mut state.doc), "crear página")?
-    unwrap_core(
-        try core_page_set_width(mut state.doc.pages_tree.pages[idx], w),
-        "ancho de página",
-    )?
-    unwrap_core(
-        try core_page_set_height(mut state.doc.pages_tree.pages[idx], h),
-        "alto de página",
+    let idx = unwrap_core(
+        try core_document_add_page_sized(mut state.doc, w, h),
+        "crear página",
     )?
     PdfPage {
         state: move state,
@@ -294,29 +289,13 @@ pub fn Pdf.attach_bytes(mut pdf: Pdf, name: str, data: [u8]) fails { PdfError } 
 
 /// Creates a bookmark from an `OutlineSpec` and returns its outline index.
 pub fn Pdf.outline(mut pdf: Pdf, spec: OutlineSpec) -> u64 fails { PdfError } {
-    if spec.page.idx >= pdf.state.doc.pages_tree.pages.len()
-        || !core_page_validate(pdf.state.doc.pages_tree.pages[spec.page.idx])
-    {
-        fail .InvalidArgument { detail: "página de marcador inválida" }
-    }
-    let dst = unwrap_core(
-        try core_document_page_create_destination(mut pdf.state.doc, spec.page.idx),
-        "destino de marcador",
-    )?
-    let enc = ensure_utf_encoder_for_outline(mut pdf.state.doc, mut pdf.state.fonts)?
-    let oi = unwrap_core(
-        try core_document_create_outline(mut pdf.state.doc, spec.parent, spec.title, .Some(enc)),
+    ensure_utf_encoder_registered(mut pdf.state.doc, mut pdf.state.fonts)?
+    unwrap_core(
+        try core_document_create_outline_for_page_utf8(mut pdf.state.doc,
+            spec.parent, spec.page.idx, spec.title, spec.opened
+        ),
         "crear marcador",
     )?
-    unwrap_core(
-        try core_document_outline_set_destination(mut pdf.state.doc, oi, .Some(dst)),
-        "asignar destino a marcador",
-    )?
-    unwrap_core(
-        try core_document_outline_set_opened(mut pdf.state.doc, oi, spec.opened),
-        "estado de marcador",
-    )?
-    oi
 }
 
 /// Adds a URI link annotation on `page` over `rect`.

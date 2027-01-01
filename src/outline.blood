@@ -142,6 +142,21 @@ priv fn Outline.set_opened(mut o: Outline, opened: bool) fails { Error } {
     o.opened = opened
 }
 
+/// Sets or clears `/Dest` on `o` using a pre-validated destination reference.
+priv fn Outline.set_destination_ref(mut o: Outline, dst_ref: Option<ObjRef>) fails { Error } {
+    if !o.validate() {
+        fail .InvalidOutline
+    }
+    match dst_ref {
+        .None => {
+            let _ = core_pdf_dict_remove(mut o.dict, "Dest")
+        }
+        .Some(r) => {
+            core_pdf_dict_add_ref(mut o.dict, "Dest", r.id, r.gen)?
+        }
+    }
+}
+
 /// Sets or clears `/Dest` on `o` (`HPDF_Outline_SetDestination`).
 priv fn Outline.set_destination(mut o: Outline, dst: Option<Destination>) fails { Error } {
     if !o.validate() {
@@ -169,7 +184,7 @@ priv fn OutlineTree.ensure_root(
     if t.root_idx is .Some(idx) {
         return idx
     }
-    let dict = core_pdf_dict_new()
+    let dict = core_pdf_dict_with_capacity(6)
     core_pdf_dict_add_name(mut dict, "Type", "Outlines")?
     let root = Outline {
         self_ref: self_ref,
@@ -201,14 +216,27 @@ priv fn OutlineTree.create_outline_bytes(
     if parent_idx >= t.items.len() || !t.items[parent_idx].validate() {
         fail .InvalidOutline
     }
-    if t.items[parent_idx].doc_id != 0 && doc_id != 0 && t.items[parent_idx].doc_id != doc_id {
-        fail .InvalidOutline
-    }
-    let dict = core_pdf_dict_new()
     let title_obj = match encoder {
         .Some(enc) => core_pdf_obj_string_from_bytes_with_encoder(title, enc)?,
         .None => core_pdf_obj_string_from_bytes(title)?,
     }
+    link_new_outline(mut t, self_ref, doc_id, parent_idx, move title_obj)?
+}
+
+priv fn link_new_outline(
+    mut t: OutlineTree,
+    self_ref: ObjRef,
+    doc_id: u64,
+    parent_idx: u64,
+    move title_obj: PdfObj
+) -> u64 fails { Error } {
+    if parent_idx >= t.items.len() || !t.items[parent_idx].validate() {
+        fail .InvalidOutline
+    }
+    if t.items[parent_idx].doc_id != 0 && doc_id != 0 && t.items[parent_idx].doc_id != doc_id {
+        fail .InvalidOutline
+    }
+    let dict = core_pdf_dict_with_capacity(6)
     core_pdf_dict_add(mut dict, "Title", move title_obj)?
     core_pdf_dict_add_name(mut dict, "Type", "Outlines")?
 
@@ -245,6 +273,17 @@ priv fn OutlineTree.create_outline_bytes(
     child_idx
 }
 
+priv fn OutlineTree.create_outline_utf8(
+    mut t: OutlineTree,
+    self_ref: ObjRef,
+    doc_id: u64,
+    parent_idx: u64,
+    title: str
+) -> u64 fails { Error } {
+    let title_obj = core_pdf_obj_string_utf16be(title)?
+    link_new_outline(mut t, self_ref, doc_id, parent_idx, move title_obj)?
+}
+
 /// Creates a new outline item under `parent_idx` (`HPDF_Outline_New`).
 priv fn OutlineTree.create_outline(
     mut t: OutlineTree,
@@ -257,48 +296,11 @@ priv fn OutlineTree.create_outline(
     if parent_idx >= t.items.len() || !t.items[parent_idx].validate() {
         fail .InvalidOutline
     }
-    if t.items[parent_idx].doc_id != 0 && doc_id != 0 && t.items[parent_idx].doc_id != doc_id {
-        fail .InvalidOutline
-    }
-    let dict = core_pdf_dict_new()
     let title_obj = match encoder {
         .Some(enc) => core_pdf_obj_string_with_encoder(title, enc)?,
         .None => core_pdf_obj_string_from_str(title)?,
     }
-    core_pdf_dict_add(mut dict, "Title", move title_obj)?
-    core_pdf_dict_add_name(mut dict, "Type", "Outlines")?
-
-    let parent_ref = t.items[parent_idx].self_ref
-    core_pdf_dict_add_ref(mut dict, "Parent", parent_ref.id, parent_ref.gen)?
-
-    let child_idx = t.items.len()
-    let prev_idx = t.items[parent_idx].last
-    if t.items[parent_idx].first.is_none() {
-        t.items[parent_idx].first = .Some(child_idx)
-        core_pdf_dict_add_ref(mut t.items[parent_idx].dict, "First", self_ref.id, self_ref.gen)?
-    }
-    if prev_idx is .Some(last_i) {
-        let last_ref = t.items[last_i].self_ref
-        t.items[last_i].next = .Some(child_idx)
-        core_pdf_dict_add_ref(mut t.items[last_i].dict, "Next", self_ref.id, self_ref.gen)?
-        core_pdf_dict_add_ref(mut dict, "Prev", last_ref.id, last_ref.gen)?
-    }
-    t.items[parent_idx].last = .Some(child_idx)
-    core_pdf_dict_add_ref(mut t.items[parent_idx].dict, "Last", self_ref.id, self_ref.gen)?
-
-    t.items.push(Outline {
-        self_ref: self_ref,
-        doc_id: doc_id,
-        dict: move dict,
-        first: .None,
-        last: .None,
-        prev: prev_idx,
-        next: .None,
-        parent: .Some(parent_idx),
-        opened: true,
-        valid: true,
-    })
-    child_idx
+    link_new_outline(mut t, self_ref, doc_id, parent_idx, move title_obj)?
 }
 
 priv fn count_visible_children(t: OutlineTree, idx: u64) -> i32 {
@@ -320,6 +322,9 @@ priv fn count_visible_children(t: OutlineTree, idx: u64) -> i32 {
 /// Computes signed `/Count` on every outline node prior to xref serialization (`BeforeWrite`).
 priv fn OutlineTree.before_write(mut t: OutlineTree) fails { Error } {
     for i in 0..t.items.len() {
+        if t.items[i].first.is_none() {
+            continue
+        }
         let count = count_visible_children(t, i)
         if count == 0 {
             let _ = core_pdf_dict_remove(mut t.items[i].dict, "Count")
@@ -369,6 +374,11 @@ priv fn core_outline_get_prev(o: Outline) -> Option<u64> {
 }
 
 
+priv fn core_outline_set_destination_ref(mut o: Outline, dst_ref: Option<ObjRef>) fails { Error } {
+    Outline.set_destination_ref(mut o, dst_ref)?
+}
+
+
 priv fn core_outline_set_destination(mut o: Outline, dst: Option<Destination>) fails { Error } {
     Outline.set_destination(mut o, dst)?
 }
@@ -386,6 +396,16 @@ priv fn core_outline_validate(o: Outline) -> bool {
 
 priv fn core_outline_tree_new() -> OutlineTree {
     OutlineTree.new()
+}
+
+
+priv fn core_outline_tree_before_write(mut t: OutlineTree) fails { Error } {
+    OutlineTree.before_write(mut t)?
+}
+
+
+priv fn core_outline_tree_create_outline_utf8(mut t: OutlineTree, self_ref: ObjRef, doc_id: u64, parent_idx: u64, title: str) -> u64 fails { Error } {
+    OutlineTree.create_outline_utf8(mut t, self_ref, doc_id, parent_idx, title)?
 }
 
 

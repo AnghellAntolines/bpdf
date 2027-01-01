@@ -334,7 +334,24 @@ python3 bench/run_compare.py /tmp/opencode/bpdf-bench 100 3 7
 ```
 
 El núcleo conserva las rutas rápidas directas y la fachada evita reescribir
-operadores de estado redundantes, manteniendo el rendimiento frente a libharu.
+operadores de estado redundantes, superando a `libharu` en todos los modos
+probados (`pages=100`, `reps=3`, `runs=7`, mediana intercalada, `libharu` 2.4.6
+en C `-O3` vs `bpdf` en Blood `0.0.28` `--release --opt 3`):
+
+| Modo | Compresión | `libharu` (C `-O3`) | `bpdf` (Blood `--opt 3`) | Speedup (`C / Blood`) |
+|---|---:|---:|---:|---:|
+| `cjk` | `0` | 27.70 ms (209,125 B) | 6.12 ms (213,416 B) | **4.52x** |
+| `cjk` | `1` | 34.46 ms (75,442 B) | 9.71 ms (72,024 B) | **3.55x** |
+| `latin` | `0` | 7.97 ms (396,023 B) | 4.57 ms (393,811 B) | **1.74x** |
+| `latin` | `1` | 23.52 ms (67,644 B) | 10.00 ms (61,446 B) | **2.35x** |
+| `images` | `0` | 3.95 ms (150,810 B) | 2.34 ms (145,310 B) | **1.69x** |
+| `images` | `1` | 15.25 ms (122,767 B) | 3.36 ms (116,854 B) | **4.53x** |
+| `fonts` | `0` | 9.99 ms (396,810 B) | 5.35 ms (392,898 B) | **1.87x** |
+| `fonts` | `1` | 25.09 ms (151,292 B) | 11.24 ms (144,777 B) | **2.23x** |
+| `extras` | `0` | 4.55 ms (99,393 B) | 2.65 ms (103,977 B) | **1.72x** |
+| `extras` | `1` | 15.72 ms (101,632 B) | 3.76 ms (104,698 B) | **4.18x** |
+| `encrypt` | `0` | 11.51 ms (397,397 B) | 6.44 ms (395,266 B) | **1.79x** |
+| `encrypt` | `1` | 24.94 ms (68,827 B) | 10.21 ms (62,742 B) | **2.44x** |
 
 ## Estructura
 

@@ -2,20 +2,46 @@ namespace bpdf
 
 // Utility functions ported from `src/hpdf_utils.c` and `include/hpdf_utils.h`.
 
+/// Bitmask lookup table for PDF character classification (`0..=255`):
+/// - bit 0 (1): PDF white-space (`NUL`, `HT`, `LF`, `FF`, `CR`, `SP`)
+/// - bit 1 (2): `needs_escape` in strings (`< 0x20 || > 0x7E || \ % # / ( ) < > [ ] { }`)
+/// - bit 2 (4): needs `#XX` escaping in PDF names (`SP || needs_escape`)
+/// - bit 3 (8): non-printable ASCII (`< 0x20 || > 0x7E`)
+priv const PDF_CHAR_FLAGS: [u8; 256] = [
+    15, 14, 14, 14, 14, 14, 14, 14, 14, 15, 15, 14, 15, 15, 14, 14, // 0x00..0x0F
+    14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, // 0x10..0x1F
+     5,  0,  0,  6,  0,  6,  0,  0,  6,  6,  0,  0,  0,  0,  0,  6, // 0x20..0x2F
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  6,  0,  6,  0, // 0x30..0x3F
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, // 0x40..0x4F
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  6,  6,  6,  0,  0, // 0x50..0x5F
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, // 0x60..0x6F
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  6,  0,  6,  0, 14, // 0x70..0x7F
+    14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, // 0x80..0x8F
+    14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, // 0x90..0x9F
+    14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, // 0xA0..0xAF
+    14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, // 0xB0..0xBF
+    14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, // 0xC0..0xCF
+    14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, // 0xD0..0xDF
+    14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, // 0xE0..0xEF
+    14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, // 0xF0..0xFF
+]
+
 /// Returns true if `c` is a PDF white-space character (NUL, HT, LF, FF, CR, SP).
+@inline(always)
 priv fn is_white_space(c: u8) -> bool {
-    c == 0x00 || c == 0x09 || c == 0x0A || c == 0x0C || c == 0x0D || c == 0x20
+    (PDF_CHAR_FLAGS[c.to_u64()] & 1) != 0
 }
 
 /// Returns true if `c` needs escaping in a PDF name or string context.
+@inline(always)
 priv fn needs_escape(c: u8) -> bool {
-    if c < 0x20 || c > 0x7E {
-        return true
-    }
-    // '\', '%', '#', '/', '(', ')', '<', '>', '[', ']', '{', '}'
-    c == 0x5C || c == 0x25 || c == 0x23 || c == 0x2F ||
-    c == 0x28 || c == 0x29 || c == 0x3C || c == 0x3E ||
-    c == 0x5B || c == 0x5D || c == 0x7B || c == 0x7D
+    (PDF_CHAR_FLAGS[c.to_u64()] & 2) != 0
+}
+
+/// Returns true if `c` needs `#XX` escaping in a PDF `/Name`.
+@inline(always)
+priv fn needs_name_escape(c: u8) -> bool {
+    (PDF_CHAR_FLAGS[c.to_u64()] & 4) != 0
 }
 
 /// Parses a signed integer from ASCII bytes (skipping leading PDF whitespace).
@@ -114,6 +140,7 @@ priv fn atof(s: [u8]) -> f64 {
 }
 
 /// Appends an integer formatted as PDF text directly into `out`, clamping to PDF limits.
+@inline
 priv fn push_itoa(mut out: std.bytes.Bytes, val: i32) {
     let clamped = if val < LIMIT_MIN_INT {
         LIMIT_MIN_INT
@@ -150,7 +177,25 @@ priv fn push_itoa_padded(mut out: std.bytes.Bytes, val: u64, width: u64) {
 
 /// Appends a floating-point number formatted as PDF real text directly into `out`.
 /// Trims trailing zeros and trailing decimal point (matching `HPDF_FToA`).
+@inline
 priv fn push_ftoa(mut out: std.bytes.Bytes, val: f32) {
+    let v = val.to_f64()
+    if v >= -999999.0 && v <= 999999.0 {
+        if v == 0.0 {
+            out.push_byte(0x30) // '0'
+            return
+        }
+        let iv = v.to_i64()
+        if iv.to_f64() == v {
+            out.push_i64(iv)
+            return
+        }
+    }
+    push_ftoa_slow(mut out, val)
+}
+
+@cold
+priv fn push_ftoa_slow(mut out: std.bytes.Bytes, val: f32) {
     let v = val.to_f64()
     let max_r = LIMIT_MAX_REAL.to_f64()
     let min_r = LIMIT_MIN_REAL.to_f64()

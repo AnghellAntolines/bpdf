@@ -58,7 +58,7 @@ priv struct PagesNode {
 
 /// Creates a `/Pages` node bound to `self_ref`.
 priv fn PagesNode.new(self_ref: ObjRef, parent_idx: Option<u64>, parent_ref: Option<ObjRef>) -> PagesNode fails { Error } {
-    let dict = core_pdf_dict_new()
+    let dict = core_pdf_dict_with_capacity(4)
     core_pdf_dict_add_name(mut dict, "Type", "Pages")?
     if parent_ref is .Some(pref) {
         core_pdf_dict_add_ref(mut dict, "Parent", pref.id, pref.gen)?
@@ -86,9 +86,20 @@ priv fn PagesNode.validate(node: PagesNode) -> bool {
 priv struct PageFontEntry {
     pub self_ref: ObjRef,
     pub local_name: str,
+    pub local_pdf_name: str,
+    pub font_name: str,
+    pub encoding_name: str,
     pub font_type: FontType,
     pub writing_mode: WritingMode,
     pub font_bbox: Rect,
+    pub ascent: i16,
+    pub descent: i16,
+    pub x_height: u16,
+    pub cap_height: u16,
+    pub missing_width: i16,
+    pub base14_id: Base14Id,
+    pub is_base14: bool,
+    pub basic_builtin: BasicEncId,
     pub valid: bool,
     pub widths: Vec<i16>,
     pub used_bytes: [u64; 4],
@@ -98,8 +109,7 @@ priv struct PageFontEntry {
     pub cmap_builtin: CjkBuiltinCmap,
     pub byte_rule: CMapByteRule,
     pub is_utf8: bool,
-    pub custom_font: Option<Font>,
-    pub api_font: Option<Font>,
+    pub custom_font: Option<Box<Font>>,
     pub used_unicodes: Vec<u16>,
     pub used_unicode_bits: Vec<u64>,
 }
@@ -116,6 +126,8 @@ priv struct Page {
     pub ext_gstates_res: PdfDict,
     pub shadings_res: PdfDict,
     pub page_fonts: Vec<PageFontEntry>,
+    pub last_font_ref: Option<ObjRef>,
+    pub last_font_idx: u64,
     pub gstate: GStateStack,
     pub gmode: u32,
     pub str_pos: Point,
@@ -148,15 +160,21 @@ priv fn build_default_resources() -> PdfDict fails { Error } {
     res
 }
 
-/// Creates a new blank A4 `/Page` bound to `self_ref` with initial content stream `contents_ref`.
-priv fn Page.new(self_ref: ObjRef, contents_ref: ObjRef) -> Page fails { Error } {
-    let dict = core_pdf_dict_new()
+priv fn Page.new_sized(
+    self_ref: ObjRef,
+    contents_ref: ObjRef,
+    width: f32,
+    height: f32
+) -> Page fails { Error } {
+    if width < MIN_PAGE_WIDTH || width > MAX_PAGE_WIDTH || height < MIN_PAGE_HEIGHT || height > MAX_PAGE_HEIGHT {
+        fail .PageInvalidSize
+    }
+    let dict = core_pdf_dict_with_capacity(6)
     core_pdf_dict_add_name(mut dict, "Type", "Page")?
-    let media_box = core_pdf_array_from_box(Rect.new(0.0, 0.0, DEF_PAGE_WIDTH, DEF_PAGE_HEIGHT))?
+    let media_box = core_pdf_array_from_box(Rect.new(0.0, 0.0, width, height))?
     core_pdf_dict_add(mut dict, "MediaBox", .Array(move media_box))?
     core_pdf_dict_add_ref(mut dict, "Contents", contents_ref.id, contents_ref.gen)?
 
-    let resources = build_default_resources()?
     let contents_refs: Vec<ObjRef> = Vec.with_capacity(2)
     contents_refs.push(contents_ref)
 
@@ -165,12 +183,14 @@ priv fn Page.new(self_ref: ObjRef, contents_ref: ObjRef) -> Page fails { Error }
         parent_idx: .None,
         parent_ref: .None,
         dict: move dict,
-        resources: move resources,
+        resources: core_pdf_dict_new(),
         fonts_res: core_pdf_dict_new(),
         xobjects_res: core_pdf_dict_new(),
         ext_gstates_res: core_pdf_dict_new(),
         shadings_res: core_pdf_dict_new(),
         page_fonts: Vec.new(),
+        last_font_ref: .None,
+        last_font_idx: 0,
         gstate: core_g_state_stack_new(),
         gmode: GMODE_PAGE_DESCRIPTION,
         str_pos: Point.new(0.0, 0.0),
@@ -189,12 +209,19 @@ priv fn Page.new(self_ref: ObjRef, contents_ref: ObjRef) -> Page fails { Error }
     }
 }
 
+/// Creates a new blank A4 `/Page` bound to `self_ref` with initial content stream `contents_ref`.
+priv fn Page.new(self_ref: ObjRef, contents_ref: ObjRef) -> Page fails { Error } {
+    Page.new_sized(self_ref, contents_ref, DEF_PAGE_WIDTH, DEF_PAGE_HEIGHT)?
+}
+
 /// Validates that `page` is an active `/Page` object.
+@inline
 priv fn Page.validate(p: Page) -> bool {
     p.valid && !p.removed
 }
 
 /// Verifies `p` is valid and that `(p.gmode & mode_mask) != 0`.
+@inline
 priv fn Page.check_state(p: Page, mode_mask: u32) fails { Error } {
     if !p.validate() {
         fail .InvalidPage
@@ -352,15 +379,64 @@ priv fn Page.set_zoom(mut p: Page, zoom: f32) fails { Error } {
 
 // --- Resource registration helpers ---
 
+priv const LOCAL_FONT_NAMES: [str; 16] = [
+    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8",
+    "F9", "F10", "F11", "F12", "F13", "F14", "F15", "F16",
+]
+priv const LOCAL_FONT_PDF_NAMES: [str; 16] = [
+    "/F1", "/F2", "/F3", "/F4", "/F5", "/F6", "/F7", "/F8",
+    "/F9", "/F10", "/F11", "/F12", "/F13", "/F14", "/F15", "/F16",
+]
+priv const LOCAL_XOBJ_NAMES: [str; 16] = [
+    "X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8",
+    "X9", "X10", "X11", "X12", "X13", "X14", "X15", "X16",
+]
+priv const LOCAL_EG_NAMES: [str; 16] = [
+    "E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8",
+    "E9", "E10", "E11", "E12", "E13", "E14", "E15", "E16",
+]
+priv const LOCAL_SHADING_NAMES: [str; 16] = [
+    "Sh0", "Sh1", "Sh2", "Sh3", "Sh4", "Sh5", "Sh6", "Sh7",
+    "Sh8", "Sh9", "Sh10", "Sh11", "Sh12", "Sh13", "Sh14", "Sh15",
+]
+
+priv fn lookup_static_resource_name(prefix: str, idx: u64, one_based: bool) -> Option<str> {
+    let slot = if one_based {
+        if idx == 0 { return .None }
+        idx - 1
+    } else {
+        idx
+    }
+    if slot >= 16 {
+        return .None
+    }
+    if prefix == "F" {
+        .Some(LOCAL_FONT_NAMES[slot])
+    } else if prefix == "X" {
+        .Some(LOCAL_XOBJ_NAMES[slot])
+    } else if prefix == "E" {
+        .Some(LOCAL_EG_NAMES[slot])
+    } else if prefix == "Sh" {
+        .Some(LOCAL_SHADING_NAMES[slot])
+    } else {
+        .None
+    }
+}
+
 priv fn register_resource_ref(mut dict: PdfDict, prefix: str, target_ref: ObjRef, one_based: bool) -> str fails { Error } {
     if core_pdf_dict_find_key_by_ref(dict, target_ref) is .Some(existing) {
         return existing
     }
     let idx = if one_based { core_pdf_dict_len(dict) + 1 } else { core_pdf_dict_len(dict) }
-    let name_buf = std.bytes.Bytes.with_capacity(16)
-    name_buf.push_str(prefix)
-    name_buf.push_u64(idx)
-    let name = name_buf.to_str() catch { Malformed { .. } => fail .NameInvalidValue }
+    let name = match lookup_static_resource_name(prefix, idx, one_based) {
+        .Some(s) => s,
+        .None => {
+            let name_buf = std.bytes.Bytes.with_capacity(16)
+            name_buf.push_str(prefix)
+            name_buf.push_u64(idx)
+            name_buf.to_str() catch { Malformed { .. } => fail .NameInvalidValue }
+        }
+    }
     core_pdf_dict_add_ref(mut dict, name, target_ref.id, target_ref.gen)?
     name
 }
@@ -385,7 +461,14 @@ priv fn Page.get_shading_name(mut p: Page, shading_ref: ObjRef) -> str fails { E
     register_resource_ref(mut p.shadings_res, "Sh", shading_ref, false)?
 }
 
-priv fn PageFontEntry.from_font(font: Font, local_name: str) -> PageFontEntry {
+priv fn local_pdf_name_for_font(slot_idx: u64, local_name: str) -> str {
+    if slot_idx < 16 && local_name == LOCAL_FONT_NAMES[slot_idx] {
+        return LOCAL_FONT_PDF_NAMES[slot_idx]
+    }
+    "/${local_name}"
+}
+
+priv fn PageFontEntry.from_font(font: Font, local_name: str, slot_idx: u64) -> PageFontEntry {
     let cid_builtin: CidBuiltinWidths = .Custom
     let cid_dw: i16 = 1000
     let cid_dw2_diff: i32 = (font.fontdef.font_bbox.bottom - font.fontdef.font_bbox.top).to_i32()
@@ -411,22 +494,41 @@ priv fn PageFontEntry.from_font(font: Font, local_name: str) -> PageFontEntry {
         .Type1 | .TrueType => font.widths.clone(),
         _ => Vec.new(),
     }
-    let custom_font: Option<Font> = if is_fast {
+    let custom_font: Option<Box<Font>> = if is_fast {
         .None
     } else {
-        .Some(core_font_clone_lightweight(font))
+        .Some(Box.new(core_font_clone_lightweight(font)))
     }
-    let api_font: Option<Font> = if is_fast {
-        .Some(core_font_clone_lightweight(font))
-    } else {
-        .None
+    let base14_id: Base14Id = match font.fontdef.type1 {
+        .Some(t1) => t1.base14_id,
+        .None => .None,
     }
+    let is_base14: bool = match font.fontdef.type1 {
+        .Some(t1) => t1.is_base14font,
+        .None => false,
+    }
+    let basic_builtin: BasicEncId = match font.encoder.basic {
+        .Some(be) => be.builtin_id,
+        .None => .Custom,
+    }
+    let font_name = font.fontdef.base_font.clone()
     PageFontEntry {
         self_ref: font.self_ref,
         local_name: local_name.clone(),
+        local_pdf_name: local_pdf_name_for_font(slot_idx, local_name),
+        font_name: font_name,
+        encoding_name: font.encoder.name.clone(),
         font_type: font.font_type,
         writing_mode: font.writing_mode,
         font_bbox: font.fontdef.font_bbox,
+        ascent: font.fontdef.ascent,
+        descent: font.fontdef.descent,
+        x_height: font.fontdef.x_height,
+        cap_height: font.fontdef.cap_height,
+        missing_width: font.fontdef.missing_width,
+        base14_id: base14_id,
+        is_base14: is_base14,
+        basic_builtin: basic_builtin,
         valid: font.valid,
         widths: move widths,
         used_bytes: [0, 0, 0, 0],
@@ -437,23 +539,38 @@ priv fn PageFontEntry.from_font(font: Font, local_name: str) -> PageFontEntry {
         byte_rule: byte_rule,
         is_utf8: font.encoder.is_utf8,
         custom_font: move custom_font,
-        api_font: move api_font,
         used_unicodes: Vec.new(),
         used_unicode_bits: Vec.new(),
     }
 }
 
 priv fn PageFontEntry.to_font(e: PageFontEntry) -> Font {
-    if e.api_font is .Some(af) {
-        return core_font_clone_lightweight(af)
-    }
     if e.custom_font is .Some(cf) {
-        return core_font_clone_lightweight(cf)
+        return core_font_clone_lightweight(cf.view())
     }
     let def_type: FontDefType = match e.font_type {
         .Type1 => .Type1,
         .TrueType => .TrueType,
         _ => .Cid,
+    }
+    let type1_attr: Option<Type1FontDefAttr> = if def_type == .Type1 {
+        .Some(Type1FontDefAttr {
+            base14_id: e.base14_id,
+            first_char: BASIC_ENCODER_FIRST_CHAR,
+            last_char: BASIC_ENCODER_LAST_CHAR,
+            widths: Vec.new(),
+            leading: 0,
+            char_set: .None,
+            encoding_scheme: e.encoding_name.clone(),
+            length1: 0,
+            length2: 0,
+            length3: 0,
+            is_base14font: e.is_base14,
+            is_fixed_pitch: false,
+            font_data: .None,
+        })
+    } else {
+        .None
     }
     let cid_attr: Option<CIDFontDefAttr> = if def_type == .Cid {
         .Some(CIDFontDefAttr {
@@ -467,27 +584,40 @@ priv fn PageFontEntry.to_font(e: PageFontEntry) -> Font {
     }
     let fd = FontDef {
         sig_bytes: FONTDEF_SIG_BYTES,
-        base_font: "",
+        base_font: e.font_name.clone(),
         def_type: def_type,
-        ascent: 0,
-        descent: 0,
+        ascent: e.ascent,
+        descent: e.descent,
         flags: 0,
         font_bbox: e.font_bbox,
         italic_angle: 0,
         stemv: 0,
         avg_width: 0,
         max_width: 0,
-        missing_width: 0,
+        missing_width: e.missing_width,
         stemh: 0,
-        x_height: 0,
-        cap_height: 0,
+        x_height: e.x_height,
+        cap_height: e.cap_height,
         descriptor_ref: .None,
         valid: true,
-        type1: .None,
+        type1: move type1_attr,
         tt: .None,
         cid: move cid_attr,
     }
     let enc_type: EncoderType = if def_type == .Cid { .DoubleByte } else { .SingleByte }
+    let basic_attr: Option<BasicEncoderAttr> = if enc_type == .SingleByte {
+        .Some(BasicEncoderAttr {
+            builtin_id: e.basic_builtin,
+            base_encoding: e.encoding_name.clone(),
+            first_char: BASIC_ENCODER_FIRST_CHAR,
+            last_char: BASIC_ENCODER_LAST_CHAR,
+            unicode_map: Vec.new(),
+            has_differences: false,
+            differences: Vec.new(),
+        })
+    } else {
+        .None
+    }
     let cmap_attr: Option<CMapEncoderAttr> = if def_type == .Cid {
         .Some(CMapEncoderAttr {
             is_utf8: e.is_utf8,
@@ -511,10 +641,10 @@ priv fn PageFontEntry.to_font(e: PageFontEntry) -> Font {
     }
     let enc = Encoder {
         sig_bytes: ENCODER_SIG_BYTES,
-        name: "",
+        name: e.encoding_name.clone(),
         encoder_type: enc_type,
         is_utf8: e.is_utf8,
-        basic: .None,
+        basic: move basic_attr,
         cmap: move cmap_attr,
     }
     Font {
@@ -744,8 +874,8 @@ priv fn PageFontEntry.text_width(e: PageFontEntry, text: [u8]) -> TextWidth fail
     if text.len() > LIMIT_MAX_STRING_LEN {
         fail .StringOutOfRange
     }
-    if e.custom_font is .Some(cf) {
-        return core_font_text_width(cf, text)?
+    if e.custom_font is .Some(cf_box) {
+        return core_font_text_width(cf_box.view(), text)?
     }
     match e.font_type {
         .Type1 | .TrueType => widths_slice_text_width(e.widths.view_of(), text)?,
@@ -769,8 +899,8 @@ priv fn PageFontEntry.measure_text(
     if text.len() > LIMIT_MAX_STRING_LEN {
         fail .StringOutOfRange
     }
-    if e.custom_font is .Some(cf) {
-        return core_font_measure_text(cf, text, width, font_size, char_space, word_space, wordwrap)?
+    if e.custom_font is .Some(cf_box) {
+        return core_font_measure_text(cf_box.view(), text, width, font_size, char_space, word_space, wordwrap)?
     }
     match e.font_type {
         .Type1 => type1_widths_measure_text(e.widths.view_of(), text, width, font_size, char_space, word_space, wordwrap),
@@ -794,7 +924,8 @@ priv fn PageFontEntry.mark_unicode_used(mut e: PageFontEntry, u: u16) {
 }
 
 priv fn PageFontEntry.record_type0_tt_bytes(mut e: PageFontEntry, text: [u8]) {
-    let .Some(cf) = e.custom_font else { return }
+    let .Some(cf_box) = e.custom_font else { return }
+    let cf = cf_box.view()
     if e.is_utf8 {
         let ascii_only = for k in 0..text.len() {
             if text[k] >= 0x80 {
@@ -842,14 +973,24 @@ priv fn PageFontEntry.record_type0_tt_bytes(mut e: PageFontEntry, text: [u8]) {
 /// Registers (or reuses) lightweight font metadata inside `p.page_fonts`,
 /// returning its local index.
 priv fn Page.register_page_font(mut p: Page, font: Font) -> u64 fails { Error } {
+    if p.last_font_ref is .Some(lr) {
+        if lr == font.self_ref && p.last_font_idx < p.page_fonts.len() {
+            return p.last_font_idx
+        }
+    }
     for i in 0..p.page_fonts.len() {
         if p.page_fonts[i].self_ref == font.self_ref {
+            p.last_font_ref = .Some(font.self_ref)
+            p.last_font_idx = i
             return i
         }
     }
+    let slot_idx = p.page_fonts.len()
     let local_name = p.get_local_font_name(font.self_ref)?
-    p.page_fonts.push(PageFontEntry.from_font(font, local_name))
-    p.page_fonts.len() - 1
+    p.page_fonts.push(PageFontEntry.from_font(font, local_name, slot_idx))
+    p.last_font_ref = .Some(font.self_ref)
+    p.last_font_idx = slot_idx
+    slot_idx
 }
 
 /// Records all character/Unicode codes in `text` for font index `font_idx`.
@@ -1253,7 +1394,11 @@ priv fn Page.build_pdf_dict(p: Page) -> PdfDict fails { Error } {
     let out = p.dict.clone()
 
     // Assemble /Resources with any populated sub-dictionaries
-    let res = p.resources.clone()
+    let res = if core_pdf_dict_len(p.resources) == 0 {
+        build_default_resources()?
+    } else {
+        p.resources.clone()
+    }
     if core_pdf_dict_len(p.fonts_res) > 0 {
         core_pdf_dict_add(mut res, "Font", .Dict(p.fonts_res.clone()))?
     }
@@ -1273,7 +1418,7 @@ priv fn Page.build_pdf_dict(p: Page) -> PdfDict fails { Error } {
         let cr = p.contents_refs[0]
         core_pdf_dict_add_ref(mut out, "Contents", cr.id, cr.gen)?
     } else if p.contents_refs.len() > 1 {
-        let arr = core_pdf_array_new()
+        let arr = core_pdf_array_with_capacity(p.contents_refs.len())
         for i in 0..p.contents_refs.len() {
             let cr = p.contents_refs[i]
             core_pdf_array_add_ref(mut arr, cr.id, cr.gen)?
@@ -1282,7 +1427,7 @@ priv fn Page.build_pdf_dict(p: Page) -> PdfDict fails { Error } {
     }
 
     if p.annots.len() > 0 {
-        let annots_arr = core_pdf_array_new()
+        let annots_arr = core_pdf_array_with_capacity(p.annots.len())
         for i in 0..p.annots.len() {
             let ar = p.annots[i]
             core_pdf_array_add_ref(mut annots_arr, ar.id, ar.gen)?
@@ -1291,6 +1436,103 @@ priv fn Page.build_pdf_dict(p: Page) -> PdfDict fails { Error } {
     }
 
     out
+}
+
+priv fn write_ref_array_entries(refs: [ObjRef], mut out: MemStream) {
+    for i in 0..refs.len() {
+        if i > 0 { core_mem_stream_write_byte(mut out, 0x20) }
+        let r = refs[i]
+        core_mem_stream_write_uint(mut out, r.id)
+        core_mem_stream_write_byte(mut out, 0x20)
+        core_mem_stream_write_uint(mut out, r.gen.to_u32())
+        core_mem_stream_write_str(mut out, " R")
+    }
+}
+
+/// Serializes `p`'s `/Page` dictionary directly to `out` without cloning dicts or arrays.
+priv fn Page.write_direct(
+    p: Page,
+    mut out: MemStream,
+    mut enc: Option<Encrypt>,
+    mut ws: PdfWriteScratch
+) fails { Error } {
+    core_mem_stream_write_str(mut out, "<<\n")
+    let wrote_contents = false
+    for i in 0..p.dict.entries.len() {
+        let entry = p.dict.entries[i]
+        if entry.hidden {
+            continue
+        }
+        if entry.key == "Contents" {
+            wrote_contents = true
+            if p.contents_refs.len() == 1 {
+                let cr = p.contents_refs[0]
+                core_mem_stream_write_str(mut out, "/Contents ")
+                core_mem_stream_write_uint(mut out, cr.id)
+                core_mem_stream_write_byte(mut out, 0x20)
+                core_mem_stream_write_uint(mut out, cr.gen.to_u32())
+                core_mem_stream_write_str(mut out, " R\n")
+            } else if p.contents_refs.len() > 1 {
+                core_mem_stream_write_str(mut out, "/Contents [")
+                write_ref_array_entries(p.contents_refs.view_of(), mut out)
+                core_mem_stream_write_str(mut out, "]\n")
+            }
+            continue
+        }
+        core_mem_stream_write_escape_name(mut out, entry.key)
+        core_mem_stream_write_byte(mut out, 0x20)
+        core_pdf_obj_write_encrypted_with_scratch(entry.value, mut out, mut enc, mut ws)?
+        core_mem_stream_write_byte(mut out, 0x0A)
+    }
+    if !wrote_contents && !p.contents_refs.is_empty() {
+        if p.contents_refs.len() == 1 {
+            let cr = p.contents_refs[0]
+            core_mem_stream_write_str(mut out, "/Contents ")
+            core_mem_stream_write_uint(mut out, cr.id)
+            core_mem_stream_write_byte(mut out, 0x20)
+            core_mem_stream_write_uint(mut out, cr.gen.to_u32())
+            core_mem_stream_write_str(mut out, " R\n")
+        } else {
+            core_mem_stream_write_str(mut out, "/Contents [")
+            write_ref_array_entries(p.contents_refs.view_of(), mut out)
+            core_mem_stream_write_str(mut out, "]\n")
+        }
+    }
+
+    core_mem_stream_write_str(mut out, "/Resources <<\n")
+    if core_pdf_dict_len(p.resources) == 0 {
+        core_mem_stream_write_str(mut out, "/ProcSet [/PDF /Text /ImageB /ImageC /ImageI]\n")
+    } else {
+        core_pdf_dict_write_entries_encrypted_with_scratch(p.resources, mut out, mut enc, mut ws)?
+    }
+    if core_pdf_dict_len(p.fonts_res) > 0 {
+        core_mem_stream_write_str(mut out, "/Font <<\n")
+        core_pdf_dict_write_entries_encrypted_with_scratch(p.fonts_res, mut out, mut enc, mut ws)?
+        core_mem_stream_write_str(mut out, ">>\n")
+    }
+    if core_pdf_dict_len(p.xobjects_res) > 0 {
+        core_mem_stream_write_str(mut out, "/XObject <<\n")
+        core_pdf_dict_write_entries_encrypted_with_scratch(p.xobjects_res, mut out, mut enc, mut ws)?
+        core_mem_stream_write_str(mut out, ">>\n")
+    }
+    if core_pdf_dict_len(p.ext_gstates_res) > 0 {
+        core_mem_stream_write_str(mut out, "/ExtGState <<\n")
+        core_pdf_dict_write_entries_encrypted_with_scratch(p.ext_gstates_res, mut out, mut enc, mut ws)?
+        core_mem_stream_write_str(mut out, ">>\n")
+    }
+    if core_pdf_dict_len(p.shadings_res) > 0 {
+        core_mem_stream_write_str(mut out, "/Shading <<\n")
+        core_pdf_dict_write_entries_encrypted_with_scratch(p.shadings_res, mut out, mut enc, mut ws)?
+        core_mem_stream_write_str(mut out, ">>\n")
+    }
+    core_mem_stream_write_str(mut out, ">>\n")
+
+    if !p.annots.is_empty() {
+        core_mem_stream_write_str(mut out, "/Annots [")
+        write_ref_array_entries(p.annots.view_of(), mut out)
+        core_mem_stream_write_str(mut out, "]\n")
+    }
+    core_mem_stream_write_str(mut out, ">>")
 }
 
 /// Writes this page's dictionary and all its owned content streams into `xref`.
@@ -1530,6 +1772,60 @@ priv fn PagesTree.set_node_boundary(mut t: PagesTree, node_idx: u64, boundary: P
     core_pdf_dict_add(mut t.nodes[node_idx].dict, key, .Array(move arr))?
 }
 
+/// Runs `before_write` on all active pages without cloning dictionaries or streams.
+priv fn PagesTree.prepare_pages_only(mut t: PagesTree) fails { Error } {
+    for i in 0..t.pages.len() {
+        if !t.pages[i].removed {
+            t.pages[i].before_write()?
+        }
+    }
+}
+
+/// Serializes `/Pages` node `nidx` directly to `out` without cloning `dict` or building `Kids`.
+priv fn PagesTree.write_node_direct(
+    t: PagesTree,
+    nidx: u64,
+    mut out: MemStream,
+    mut enc: Option<Encrypt>,
+    mut ws: PdfWriteScratch
+) fails { Error } {
+    core_mem_stream_write_str(mut out, "<<\n")
+    core_pdf_dict_write_entries_encrypted_with_scratch(t.nodes[nidx].dict, mut out, mut enc, mut ws)?
+    let count = t.count_pages_in_node(nidx)
+    core_mem_stream_write_str(mut out, "/Kids [")
+    let kids = t.nodes[nidx].kids
+    let first = true
+    for k in 0..kids.len() {
+        match kids[k] {
+            .Node(cidx) => {
+                if cidx < t.nodes.len() {
+                    if !first { core_mem_stream_write_byte(mut out, 0x20) }
+                    let r = t.nodes[cidx].self_ref
+                    core_mem_stream_write_uint(mut out, r.id)
+                    core_mem_stream_write_byte(mut out, 0x20)
+                    core_mem_stream_write_uint(mut out, r.gen.to_u32())
+                    core_mem_stream_write_str(mut out, " R")
+                    first = false
+                }
+            }
+            .Page(pidx) => {
+                if pidx < t.pages.len() && !t.pages[pidx].removed {
+                    if !first { core_mem_stream_write_byte(mut out, 0x20) }
+                    let r = t.pages[pidx].self_ref
+                    core_mem_stream_write_uint(mut out, r.id)
+                    core_mem_stream_write_byte(mut out, 0x20)
+                    core_mem_stream_write_uint(mut out, r.gen.to_u32())
+                    core_mem_stream_write_str(mut out, " R")
+                    first = false
+                }
+            }
+        }
+    }
+    core_mem_stream_write_str(mut out, "]\n/Count ")
+    core_mem_stream_write_uint(mut out, count)
+    core_mem_stream_write_str(mut out, "\n>>")
+}
+
 /// Runs `before_write` on all active pages, updates `/Kids` and `/Count` on all
 /// `/Pages` nodes, and writes all nodes, pages, and streams into `xref`.
 priv fn PagesTree.prepare_and_write_to_xref(mut t: PagesTree, mut xref: Xref) fails { Error } {
@@ -1578,6 +1874,7 @@ priv fn core_page_add_annotation_ref(mut p: Page, annot_ref: ObjRef) {
 }
 
 
+@inline
 priv fn core_page_check_state(p: Page, mode_mask: u32) fails { Error } {
     Page.check_state(p, mode_mask)?
 }
@@ -1843,6 +2140,7 @@ priv fn core_page_text_width_bytes(p: Page, text: [u8]) -> f32 fails { Error } {
 }
 
 
+@inline
 priv fn core_page_validate(p: Page) -> bool {
     Page.validate(p)
 }
@@ -1850,6 +2148,26 @@ priv fn core_page_validate(p: Page) -> bool {
 
 priv fn core_page_font_entry_text_width(e: PageFontEntry, text: [u8]) -> TextWidth fails { Error } {
     PageFontEntry.text_width(e, text)?
+}
+
+
+priv fn core_page_new_sized(self_ref: ObjRef, contents_ref: ObjRef, width: f32, height: f32) -> Page fails { Error } {
+    Page.new_sized(self_ref, contents_ref, width, height)?
+}
+
+
+priv fn core_page_write_direct(p: Page, mut out: MemStream, mut enc: Option<Encrypt>, mut ws: PdfWriteScratch) fails { Error } {
+    Page.write_direct(p, mut out, mut enc, mut ws)?
+}
+
+
+priv fn core_pages_tree_prepare_pages_only(mut t: PagesTree) fails { Error } {
+    PagesTree.prepare_pages_only(mut t)?
+}
+
+
+priv fn core_pages_node_write_direct(t: PagesTree, nidx: u64, mut out: MemStream, mut enc: Option<Encrypt>, mut ws: PdfWriteScratch) fails { Error } {
+    PagesTree.write_node_direct(t, nidx, mut out, mut enc, mut ws)?
 }
 
 

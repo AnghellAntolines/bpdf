@@ -297,56 +297,76 @@ priv fn parse_cmap_format0(mut tt: TTFontDefAttr, mut s: MemStream, offset: u32)
 }
 
 priv fn parse_cmap_format4(mut tt: TTFontDefAttr, mut s: MemStream, offset: u32) fails { Error } {
-    core_mem_stream_seek(mut s, offset.to_i64(), .SeekSet)?
-    tt.cmap.format = read_u16_be(mut s)?
-    tt.cmap.length = read_u16_be(mut s)?
-    tt.cmap.language = read_u16_be(mut s)?
+    let view = core_mem_stream_view_of(s)
+    let off = offset.to_u64()
+    if off + 14 > view.len() {
+        fail .StreamEof
+    }
+    tt.cmap.format = std.bytes.load_u16_be(view, off)
+    tt.cmap.length = std.bytes.load_u16_be(view, off + 2)
+    tt.cmap.language = std.bytes.load_u16_be(view, off + 4)
     if tt.cmap.format != 4 {
         fail .TtfInvalidFormat
     }
-    tt.cmap.seg_count_x2 = read_u16_be(mut s)?
-    tt.cmap.search_range = read_u16_be(mut s)?
-    tt.cmap.entry_selector = read_u16_be(mut s)?
-    tt.cmap.range_shift = read_u16_be(mut s)?
+    tt.cmap.seg_count_x2 = std.bytes.load_u16_be(view, off + 6)
+    tt.cmap.search_range = std.bytes.load_u16_be(view, off + 8)
+    tt.cmap.entry_selector = std.bytes.load_u16_be(view, off + 10)
+    tt.cmap.range_shift = std.bytes.load_u16_be(view, off + 12)
 
     let seg_count = (tt.cmap.seg_count_x2 / 2).to_u64()
+    let cur = off + 14
+    let need_segs = seg_count * 8 + 2
+    if cur + need_segs > view.len() {
+        fail .StreamEof
+    }
+
     let end_count: Vec<u16> = Vec.with_capacity(seg_count)
     for _i in 0..seg_count {
-        end_count.push(read_u16_be(mut s)?)
+        end_count.push(std.bytes.load_u16_be(view, cur))
+        cur += 2
     }
     tt.cmap.end_count = move end_count
-    tt.cmap.reserved_pad = read_u16_be(mut s)?
+    tt.cmap.reserved_pad = std.bytes.load_u16_be(view, cur)
+    cur += 2
 
     let start_count: Vec<u16> = Vec.with_capacity(seg_count)
     for _i in 0..seg_count {
-        start_count.push(read_u16_be(mut s)?)
+        start_count.push(std.bytes.load_u16_be(view, cur))
+        cur += 2
     }
     tt.cmap.start_count = move start_count
 
     let id_delta: Vec<i16> = Vec.with_capacity(seg_count)
     for _i in 0..seg_count {
-        id_delta.push(read_i16_be(mut s)?)
+        id_delta.push(std.bytes.load_i16_be(view, cur))
+        cur += 2
     }
     tt.cmap.id_delta = move id_delta
 
     let id_range_offset: Vec<u16> = Vec.with_capacity(seg_count)
     for _i in 0..seg_count {
-        id_range_offset.push(read_u16_be(mut s)?)
+        id_range_offset.push(std.bytes.load_u16_be(view, cur))
+        cur += 2
     }
     tt.cmap.id_range_offset = move id_range_offset
 
-    let num_read = core_mem_stream_tell(s) - offset.to_u64()
+    let num_read = cur - off
     let rem_bytes = if tt.cmap.length.to_u64() > num_read {
         tt.cmap.length.to_u64() - num_read
     } else {
         0
     }
     let gid_count = rem_bytes / 2
+    if cur + gid_count * 2 > view.len() {
+        fail .StreamEof
+    }
     let gids: Vec<u16> = Vec.with_capacity(gid_count)
     for _i in 0..gid_count {
-        gids.push(read_u16_be(mut s)?)
+        gids.push(std.bytes.load_u16_be(view, cur))
+        cur += 2
     }
     tt.cmap.glyph_id_array = move gids
+    s.r_pos = cur
 }
 
 priv fn parse_cmap(mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } {
@@ -400,41 +420,57 @@ priv fn parse_cmap(mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } {
 
 priv fn parse_hmtx(mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } {
     let tbl = find_ttf_table(tt, "hmtx") ?? fail .TtfMissingTable
-    core_mem_stream_seek(mut s, tbl.offset.to_i64(), .SeekSet)?
     if tt.num_h_metric > tt.num_glyphs {
         fail .TtfInvalidFormat
     }
     let ng = tt.num_glyphs.to_u64()
     let nhm = tt.num_h_metric.to_u64()
+    let view = core_mem_stream_view_of(s)
+    let cur = tbl.offset.to_u64()
+    let need = nhm * 4 + (ng - nhm) * 2
+    if cur + need > view.len() {
+        fail .StreamEof
+    }
     let metrics: Vec<TtfLongHorMetric> = Vec.with_capacity(ng)
     let save_aw: u16 = 0
     for _i in 0..nhm {
-        let aw = read_u16_be(mut s)?
-        let lsb = read_i16_be(mut s)?
+        let aw = std.bytes.load_u16_be(view, cur)
+        let lsb = std.bytes.load_i16_be(view, cur + 2)
+        cur += 4
         save_aw = aw
         metrics.push(TtfLongHorMetric { advance_width: aw, lsb: lsb })
     }
     for _i in nhm..ng {
-        let lsb = read_i16_be(mut s)?
+        let lsb = std.bytes.load_i16_be(view, cur)
+        cur += 2
         metrics.push(TtfLongHorMetric { advance_width: save_aw, lsb: lsb })
     }
+    s.r_pos = cur
     tt.h_metric = move metrics
 }
 
 priv fn parse_loca(mut tt: TTFontDefAttr, mut s: MemStream) fails { Error } {
     let tbl = find_ttf_table(tt, "loca") ?? fail .TtfMissingTable
-    core_mem_stream_seek(mut s, tbl.offset.to_i64(), .SeekSet)?
     let ng = tt.num_glyphs.to_u64()
+    let view = core_mem_stream_view_of(s)
+    let cur = tbl.offset.to_u64()
+    let elem_sz: u64 = if tt.header.index_to_loc_format == 0 { 2 } else { 4 }
+    if cur + (ng + 1) * elem_sz > view.len() {
+        fail .StreamEof
+    }
     let offsets: Vec<u32> = Vec.with_capacity(ng + 1)
     if tt.header.index_to_loc_format == 0 {
         for _i in 0..=ng {
-            offsets.push(read_u16_be(mut s)?.to_u32())
+            offsets.push(std.bytes.load_u16_be(view, cur).to_u32())
+            cur += 2
         }
     } else {
         for _i in 0..=ng {
-            offsets.push(read_u32_be(mut s)?)
+            offsets.push(std.bytes.load_u32_be(view, cur))
+            cur += 4
         }
     }
+    s.r_pos = cur
     let flgs: Vec<u8> = Vec.filled(ng, 0)
     if ng > 0 {
         flgs[0] = 1

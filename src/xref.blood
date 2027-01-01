@@ -127,6 +127,16 @@ priv fn Xref.set_root(mut x: Xref, root: ObjRef) fails { Error } {
 }
 
 priv fn write_objects(mut xr: Xref, mut stream: MemStream, mut enc: Option<Encrypt>) fails { Error } {
+    let ws = core_pdf_write_scratch_new()
+    write_objects_with_scratch(mut xr, mut stream, mut enc, mut ws)?
+}
+
+priv fn write_objects_with_scratch(
+    mut xr: Xref,
+    mut stream: MemStream,
+    mut enc: Option<Encrypt>,
+    mut ws: PdfWriteScratch
+) fails { Error } {
     let start_idx: u64 = if xr.start_offset == 0 { 1 } else { 0 }
     let count = xr.entries.len()
     for i in start_idx..count {
@@ -140,7 +150,7 @@ priv fn write_objects(mut xr: Xref, mut stream: MemStream, mut enc: Option<Encry
         core_mem_stream_write_str(mut stream, " obj\n")
 
         encrypt_init_key_opt(mut enc, obj_id, gen_no)
-        core_pdf_obj_write_encrypted(xr.entries[i].obj, mut stream, mut enc)?
+        core_pdf_obj_write_encrypted_with_scratch(xr.entries[i].obj, mut stream, mut enc, mut ws)?
 
         core_mem_stream_write_str(mut stream, "\nendobj\n")
     }
@@ -173,9 +183,20 @@ priv fn Xref.write_to_stream_encrypted(
     mut stream: MemStream,
     mut enc: Option<Encrypt>
 ) fails { Error } {
-    write_objects(mut x, mut stream, mut enc)?
+    let ws = core_pdf_write_scratch_new()
+    x.write_to_stream_encrypted_with_scratch(mut stream, mut enc, mut ws)?
+}
+
+/// Writes `x` to `stream` reusing `ws` for Flate compression across all objects.
+priv fn Xref.write_to_stream_encrypted_with_scratch(
+    mut x: Xref,
+    mut stream: MemStream,
+    mut enc: Option<Encrypt>,
+    mut ws: PdfWriteScratch
+) fails { Error } {
+    write_objects_with_scratch(mut x, mut stream, mut enc, mut ws)?
     for i in 0..x.prev.len() {
-        write_objects(mut x.prev[i], mut stream, mut enc)?
+        write_objects_with_scratch(mut x.prev[i], mut stream, mut enc, mut ws)?
     }
 
     write_table(mut x, mut stream)
@@ -234,6 +255,11 @@ priv fn core_xref_set_obj(mut x: Xref, target: ObjRef, move obj: PdfObj) fails {
 
 priv fn core_xref_set_root(mut x: Xref, root: ObjRef) fails { Error } {
     Xref.set_root(mut x, root)?
+}
+
+
+priv fn core_xref_write_table(mut x: Xref, mut stream: MemStream) {
+    write_table(mut x, mut stream)
 }
 
 

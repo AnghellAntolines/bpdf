@@ -32,6 +32,19 @@ priv enum ObjClass {
     Ref,
 }
 
+/// Reusable workspace for compressing PDF streams across an entire save pass.
+priv struct PdfWriteScratch {
+    pub deflate_scratch: Option<std.compress.deflate.CompressScratch>,
+    pub flate_buf: Vec<u8>,
+}
+
+priv fn PdfWriteScratch.new() -> PdfWriteScratch {
+    PdfWriteScratch {
+        deflate_scratch: .None,
+        flate_buf: Vec.new(),
+    }
+}
+
 /// Key-value entry in a `PdfDict`.
 priv struct DictEntry {
     pub key: str,
@@ -115,6 +128,48 @@ priv fn PdfObj.string_from_bytes(b: [u8]) -> PdfObj fails { Error } {
     .String(b.to_vec())
 }
 
+priv fn encode_utf16be_pdf_string(s: str) -> Vec<u8> {
+    let raw: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(2 + raw.len() * 2)
+    out.push_byte(0xFE)
+    out.push_byte(0xFF)
+    let ascii_only = for i in 0..raw.len() {
+        if raw[i] >= 0x80 {
+            break false
+        }
+    } else {
+        true
+    }
+    if ascii_only {
+        for i in 0..raw.len() {
+            out.push_byte(0)
+            out.push_byte(raw[i])
+        }
+        return std.bytes.Bytes.into_vec(move out)
+    }
+    let at: u64 = 0
+    while at < s.len() {
+        let dec = std.text.decode_char(s, at)
+        let cp: u32 = dec.c
+        if cp > 65535 {
+            out.push_u16_be(32u16)
+        } else {
+            out.push_u16_be(cp.to_u16())
+        }
+        at += dec.len
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn PdfObj.string_utf16be(s: str) -> PdfObj fails { Error } {
+    if s.len() > LIMIT_MAX_STRING_LEN {
+        fail .StringOutOfRange
+    }
+    let raw = std.bytes.of_str(s)
+    let encoded = encode_utf16be_pdf_string(s)
+    .StringEncoded(move raw, move encoded)
+}
+
 /// Creates a PDF string object whose serialized bytes are UTF-16BE (`<FEFF...>`)
 /// produced by `e` from a Blood UTF-8 `str`, while retaining the UTF-8 bytes for
 /// `get_attr`. For single-byte encoders the scalars are mapped through the code page.
@@ -125,11 +180,16 @@ priv fn PdfObj.string_with_encoder(s: str, e: Encoder) -> PdfObj fails { Error }
     if !core_encoder_validate(e) {
         fail .InvalidEncoder
     }
-    let enc = e.clone()
-    if enc.encoder_type == .Uninitialized {
-        core_encoder_ensure_initialized(mut enc)?
+    if e.is_utf8 {
+        return PdfObj.string_utf16be(s)?
     }
     let raw = std.bytes.of_str(s)
+    if e.encoder_type != .Uninitialized {
+        let encoded = core_encoder_encode_pdf_string_text(e, s)
+        return .StringEncoded(move raw, move encoded)
+    }
+    let enc = e.clone()
+    core_encoder_ensure_initialized(mut enc)?
     let encoded = core_encoder_encode_pdf_string_text(enc, s)
     .StringEncoded(move raw, move encoded)
 }
@@ -193,8 +253,12 @@ priv fn PdfArray.new() -> PdfArray {
     PdfArray { items: Vec.new() }
 }
 
+priv fn PdfArray.with_capacity(cap: u64) -> PdfArray {
+    PdfArray { items: Vec.with_capacity(cap) }
+}
+
 priv fn PdfArray.from_box(r: Rect) -> PdfArray fails { Error } {
-    let arr = PdfArray.new()
+    let arr = PdfArray.with_capacity(4)
     arr.add_real(r.left)?
     arr.add_real(r.bottom)?
     arr.add_real(r.right)?
@@ -277,9 +341,31 @@ priv fn PdfDict.new() -> PdfDict {
     }
 }
 
+priv fn PdfDict.with_capacity(cap: u64) -> PdfDict {
+    PdfDict {
+        entries: Vec.with_capacity(cap),
+        stream: .None,
+        filter: STREAM_FILTER_NONE,
+        filter_params: Vec.new(),
+        hidden: false,
+        is_encrypt_dict: false,
+    }
+}
+
 priv fn PdfDict.new_stream() -> PdfDict {
     PdfDict {
         entries: Vec.new(),
+        stream: .Some(core_mem_stream_new()),
+        filter: STREAM_FILTER_NONE,
+        filter_params: Vec.new(),
+        hidden: false,
+        is_encrypt_dict: false,
+    }
+}
+
+priv fn PdfDict.new_stream_with_capacity(cap: u64) -> PdfDict {
+    PdfDict {
+        entries: Vec.with_capacity(cap),
         stream: .Some(core_mem_stream_new()),
         filter: STREAM_FILTER_NONE,
         filter_params: Vec.new(),
@@ -400,7 +486,8 @@ priv fn PdfDict.remove(mut d: PdfDict, key: str) -> bool {
 
 priv fn PdfArray.write(arr: PdfArray, mut out: MemStream) fails { Error } {
     let no_enc: Option<Encrypt> = .None
-    arr.write_encrypted(mut out, mut no_enc)?
+    let ws = PdfWriteScratch.new()
+    arr.write_encrypted_with_scratch(mut out, mut no_enc, mut ws)?
 }
 
 /// Serializes `arr` into `out`, encrypting string/binary elements when `enc` is `.Some`.
@@ -409,9 +496,20 @@ priv fn PdfArray.write_encrypted(
     mut out: MemStream,
     mut enc: Option<Encrypt>
 ) fails { Error } {
+    let ws = PdfWriteScratch.new()
+    arr.write_encrypted_with_scratch(mut out, mut enc, mut ws)?
+}
+
+/// Serializes `arr` into `out` reusing `ws` across stream writes.
+priv fn PdfArray.write_encrypted_with_scratch(
+    arr: PdfArray,
+    mut out: MemStream,
+    mut enc: Option<Encrypt>,
+    mut ws: PdfWriteScratch
+) fails { Error } {
     core_mem_stream_write_byte(mut out, 0x5B) // '['
     for i in 0..arr.items.len() {
-        arr.items[i].write_encrypted(mut out, mut enc)?
+        arr.items[i].write_encrypted_with_scratch(mut out, mut enc, mut ws)?
         if i + 1 < arr.items.len() {
             core_mem_stream_write_byte(mut out, 0x20) // ' '
         }
@@ -421,7 +519,8 @@ priv fn PdfArray.write_encrypted(
 
 priv fn PdfDict.write(d: PdfDict, mut out: MemStream) fails { Error } {
     let no_enc: Option<Encrypt> = .None
-    d.write_encrypted(mut out, mut no_enc)?
+    let ws = PdfWriteScratch.new()
+    d.write_encrypted_with_scratch(mut out, mut no_enc, mut ws)?
 }
 
 /// Serializes `d` (and any attached stream) into `out`, encrypting when `enc` is `.Some`
@@ -431,18 +530,43 @@ priv fn PdfDict.write_encrypted(
     mut out: MemStream,
     mut enc: Option<Encrypt>
 ) fails { Error } {
+    let ws = PdfWriteScratch.new()
+    d.write_encrypted_with_scratch(mut out, mut enc, mut ws)?
+}
+
+/// Serializes `d` (and any attached stream) into `out`, reusing `ws` for Flate compression.
+priv fn PdfDict.write_encrypted_with_scratch(
+    d: PdfDict,
+    mut out: MemStream,
+    mut enc: Option<Encrypt>,
+    mut ws: PdfWriteScratch
+) fails { Error } {
     if d.hidden {
         return
     }
 
-    // Prepare stream payload length and Flate buffer if this dict has a stream
+    // Prepare stream payload length and Flate buffer if this dict has a stream.
+    // The compressed buffer is detached from `ws` while dictionary entries are
+    // written so nested stream dictionaries cannot overwrite it.
     let has_stream = d.stream.is_some()
     let has_flate = has_stream && (d.filter & STREAM_FILTER_FLATE_DECODE) != 0
-    let flate_buf: Vec<u8> = Vec.new()
     let stream_len: u64 = 0
+    let flate_buf: Vec<u8> = Vec.new()
     if d.stream is .Some(st) {
         if has_flate {
-            flate_buf = std.compress.deflate.deflate_zlib(core_mem_stream_view_of(st))
+            flate_buf = std.mem.replace(mut ws.flate_buf, Vec.new())
+            flate_buf.clear()
+            let sc = match move std.mem.replace(mut ws.deflate_scratch, .None) {
+                .Some(s) => s,
+                .None => std.compress.deflate.CompressScratch.new(),
+            }
+            let _ = std.compress.deflate.deflate_zlib_level_with_scratch_into(
+                core_mem_stream_view_of(st),
+                6u8,
+                mut sc,
+                mut flate_buf,
+            )
+            ws.deflate_scratch = .Some(move sc)
             stream_len = flate_buf.len()
         } else {
             stream_len = core_mem_stream_len(st)
@@ -479,7 +603,7 @@ priv fn PdfDict.write_encrypted(
                 if d.is_encrypt_dict {
                     d.filter_params[pi].write(mut out)?
                 } else {
-                    d.filter_params[pi].write_encrypted(mut out, mut enc)?
+                    d.filter_params[pi].write_encrypted_with_scratch(mut out, mut enc, mut ws)?
                 }
                 if pi + 1 < d.filter_params.len() {
                     core_mem_stream_write_byte(mut out, 0x20)
@@ -499,8 +623,7 @@ priv fn PdfDict.write_encrypted(
             continue
         }
         if entry.key == "Length" && has_stream {
-            core_mem_stream_write_escape_name(mut out, "Length")
-            core_mem_stream_write_byte(mut out, 0x20)
+            core_mem_stream_write_str(mut out, "/Length ")
             core_mem_stream_write_uint(mut out, stream_len.to_u32())
             core_mem_stream_write_byte(mut out, 0x0A)
             wrote_length = true
@@ -511,14 +634,13 @@ priv fn PdfDict.write_encrypted(
         if d.is_encrypt_dict {
             entry.value.write(mut out)?
         } else {
-            entry.value.write_encrypted(mut out, mut enc)?
+            entry.value.write_encrypted_with_scratch(mut out, mut enc, mut ws)?
         }
         core_mem_stream_write_byte(mut out, 0x0A)
     }
 
     if has_stream && !wrote_length {
-        core_mem_stream_write_escape_name(mut out, "Length")
-        core_mem_stream_write_byte(mut out, 0x20)
+        core_mem_stream_write_str(mut out, "/Length ")
         core_mem_stream_write_uint(mut out, stream_len.to_u32())
         core_mem_stream_write_byte(mut out, 0x0A)
     }
@@ -538,12 +660,105 @@ priv fn PdfDict.write_encrypted(
         }
         core_mem_stream_write_str(mut out, "\nendstream")
     }
+    if has_flate {
+        flate_buf.clear()
+        ws.flate_buf = move flate_buf
+    }
+}
+
+/// Serializes all non-hidden entries of `d` (`key value\n`) without emitting enclosing `<<` / `>>`.
+priv fn PdfDict.write_entries_encrypted_with_scratch(
+    d: PdfDict,
+    mut out: MemStream,
+    mut enc: Option<Encrypt>,
+    mut ws: PdfWriteScratch
+) fails { Error } {
+    for i in 0..d.entries.len() {
+        let entry = d.entries[i]
+        if entry.hidden {
+            continue
+        }
+        core_mem_stream_write_escape_name(mut out, entry.key)
+        core_mem_stream_write_byte(mut out, 0x20)
+        if d.is_encrypt_dict {
+            entry.value.write(mut out)?
+        } else {
+            entry.value.write_encrypted_with_scratch(mut out, mut enc, mut ws)?
+        }
+        core_mem_stream_write_byte(mut out, 0x0A)
+    }
+}
+
+/// Serializes a stream-only dictionary directly from `st` and `filter` without cloning.
+priv fn write_mem_stream_dict_direct(
+    st: MemStream,
+    filter: u32,
+    mut out: MemStream,
+    mut enc: Option<Encrypt>,
+    mut ws: PdfWriteScratch
+) {
+    let has_flate = (filter & STREAM_FILTER_FLATE_DECODE) != 0
+    let stream_len: u64 = if has_flate {
+        ws.flate_buf.clear()
+        let sc = match move std.mem.replace(mut ws.deflate_scratch, .None) {
+            .Some(s) => s,
+            .None => std.compress.deflate.CompressScratch.new(),
+        }
+        let _ = std.compress.deflate.deflate_zlib_level_with_scratch_into(
+            core_mem_stream_view_of(st),
+            6u8,
+            mut sc,
+            mut ws.flate_buf,
+        )
+        ws.deflate_scratch = .Some(move sc)
+        ws.flate_buf.len()
+    } else {
+        core_mem_stream_len(st)
+    }
+
+    core_mem_stream_write_str(mut out, "<<\n")
+    if filter != STREAM_FILTER_NONE {
+        if filter == STREAM_FILTER_FLATE_DECODE {
+            core_mem_stream_write_str(mut out, "/Filter [/FlateDecode]\n")
+        } else {
+            core_mem_stream_write_str(mut out, "/Filter [")
+            let first = true
+            if has_flate {
+                core_mem_stream_write_str(mut out, "/FlateDecode")
+                first = false
+            }
+            if (filter & STREAM_FILTER_DCT_DECODE) != 0 {
+                if !first { core_mem_stream_write_byte(mut out, 0x20) }
+                core_mem_stream_write_str(mut out, "/DCTDecode")
+                first = false
+            }
+            if (filter & STREAM_FILTER_CCITT_DECODE) != 0 {
+                if !first { core_mem_stream_write_byte(mut out, 0x20) }
+                core_mem_stream_write_str(mut out, "/CCITTFaxDecode")
+            }
+            core_mem_stream_write_str(mut out, "]\n")
+        }
+    }
+    core_mem_stream_write_str(mut out, "/Length ")
+    core_mem_stream_write_uint(mut out, stream_len.to_u32())
+    core_mem_stream_write_str(mut out, "\n>>\nstream\n")
+    if has_flate {
+        if !encrypt_reset_and_crypt_into(mut enc, mut out.buf, ws.flate_buf.view_of()) {
+            core_mem_stream_write(mut out, ws.flate_buf.view_of())
+        }
+    } else {
+        if !encrypt_reset_and_crypt_into(mut enc, mut out.buf, core_mem_stream_view_of(st)) {
+            core_mem_stream_write(mut out, core_mem_stream_view_of(st))
+        }
+    }
+    core_mem_stream_write_str(mut out, "\nendstream")
 }
 
 /// Serializes any `PdfObj` into `out` in PDF syntax.
 priv fn PdfObj.write(obj: PdfObj, mut out: MemStream) fails { Error } {
     let no_enc: Option<Encrypt> = .None
-    obj.write_encrypted(mut out, mut no_enc)?
+    let ws = PdfWriteScratch.new()
+    obj.write_encrypted_with_scratch(mut out, mut no_enc, mut ws)?
 }
 
 /// Serializes any `PdfObj` into `out`, encrypting string/binary/stream payloads when `enc` is `.Some`.
@@ -551,6 +766,17 @@ priv fn PdfObj.write_encrypted(
     obj: PdfObj,
     mut out: MemStream,
     mut enc: Option<Encrypt>
+) fails { Error } {
+    let ws = PdfWriteScratch.new()
+    obj.write_encrypted_with_scratch(mut out, mut enc, mut ws)?
+}
+
+/// Serializes any `PdfObj` into `out` reusing `ws` for Flate compression.
+priv fn PdfObj.write_encrypted_with_scratch(
+    obj: PdfObj,
+    mut out: MemStream,
+    mut enc: Option<Encrypt>,
+    mut ws: PdfWriteScratch
 ) fails { Error } {
     match obj {
         .Null => core_mem_stream_write_str(mut out, "null"),
@@ -598,8 +824,8 @@ priv fn PdfObj.write_encrypted(
             core_mem_stream_write_uint(mut out, r.gen.to_u32())
             core_mem_stream_write_str(mut out, " R")
         }
-        .Array(arr) => arr.write_encrypted(mut out, mut enc)?,
-        .Dict(d) => d.write_encrypted(mut out, mut enc)?,
+        .Array(arr) => arr.write_encrypted_with_scratch(mut out, mut enc, mut ws)?,
+        .Dict(d) => d.write_encrypted_with_scratch(mut out, mut enc, mut ws)?,
     }
 }
 
@@ -709,6 +935,11 @@ priv fn core_pdf_dict_new_stream() -> PdfDict {
 }
 
 
+priv fn core_pdf_dict_new_stream_with_capacity(cap: u64) -> PdfDict {
+    PdfDict.new_stream_with_capacity(cap)
+}
+
+
 priv fn core_pdf_dict_remove(mut d: PdfDict, key: str) -> bool {
     PdfDict.remove(mut d, key)
 }
@@ -741,6 +972,51 @@ priv fn core_pdf_obj_string_from_str(s: str) -> PdfObj fails { Error } {
 
 priv fn core_pdf_obj_string_with_encoder(s: str, e: Encoder) -> PdfObj fails { Error } {
     PdfObj.string_with_encoder(s, e)?
+}
+
+
+priv fn core_pdf_array_with_capacity(cap: u64) -> PdfArray {
+    PdfArray.with_capacity(cap)
+}
+
+
+priv fn core_pdf_dict_with_capacity(cap: u64) -> PdfDict {
+    PdfDict.with_capacity(cap)
+}
+
+
+priv fn core_pdf_write_scratch_new() -> PdfWriteScratch {
+    PdfWriteScratch.new()
+}
+
+
+priv fn core_pdf_array_write_encrypted_with_scratch(arr: PdfArray, mut out: MemStream, mut enc: Option<Encrypt>, mut ws: PdfWriteScratch) fails { Error } {
+    PdfArray.write_encrypted_with_scratch(arr, mut out, mut enc, mut ws)?
+}
+
+
+priv fn core_pdf_dict_write_entries_encrypted_with_scratch(d: PdfDict, mut out: MemStream, mut enc: Option<Encrypt>, mut ws: PdfWriteScratch) fails { Error } {
+    PdfDict.write_entries_encrypted_with_scratch(d, mut out, mut enc, mut ws)?
+}
+
+
+priv fn core_write_mem_stream_dict_direct(st: MemStream, filter: u32, mut out: MemStream, mut enc: Option<Encrypt>, mut ws: PdfWriteScratch) {
+    write_mem_stream_dict_direct(st, filter, mut out, mut enc, mut ws)
+}
+
+
+priv fn core_pdf_obj_string_utf16be(s: str) -> PdfObj fails { Error } {
+    PdfObj.string_utf16be(s)?
+}
+
+
+priv fn core_pdf_dict_write_encrypted_with_scratch(d: PdfDict, mut out: MemStream, mut enc: Option<Encrypt>, mut ws: PdfWriteScratch) fails { Error } {
+    PdfDict.write_encrypted_with_scratch(d, mut out, mut enc, mut ws)?
+}
+
+
+priv fn core_pdf_obj_write_encrypted_with_scratch(obj: PdfObj, mut out: MemStream, mut enc: Option<Encrypt>, mut ws: PdfWriteScratch) fails { Error } {
+    PdfObj.write_encrypted_with_scratch(obj, mut out, mut enc, mut ws)?
 }
 
 

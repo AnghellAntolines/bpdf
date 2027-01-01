@@ -169,9 +169,9 @@ pub fn PdfPage.add_text_note(
     mut p: PdfPage, rect: Rect, text: str
 ) -> AnnotationId fails { PdfError } {
     validate_rect(rect)?
-    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    ensure_utf_encoder_registered(mut p.state.doc, mut p.state.fonts)?
     let idx = unwrap_core(
-        try core_document_page_create_text_annot(mut p.state.doc, p.page_idx, rect, text, .Some(enc)),
+        try core_document_page_create_markup_annot_utf8(mut p.state.doc, p.page_idx, rect, text, .TextNotes),
         "anotación de texto",
     )?
     AnnotationId { idx: idx }
@@ -194,9 +194,9 @@ pub fn PdfPage.add_free_text(
     mut p: PdfPage, rect: Rect, text: str
 ) -> AnnotationId fails { PdfError } {
     validate_rect(rect)?
-    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    ensure_utf_encoder_registered(mut p.state.doc, mut p.state.fonts)?
     let idx = unwrap_core(
-        try core_document_page_create_free_text_annot(mut p.state.doc, p.page_idx, rect, text, .Some(enc)),
+        try core_document_page_create_markup_annot_utf8(mut p.state.doc, p.page_idx, rect, text, .FreeText),
         "anotación FreeText",
     )?
     AnnotationId { idx: idx }
@@ -206,9 +206,9 @@ pub fn PdfPage.add_free_text(
 pub fn PdfPage.add_line_note(
     mut p: PdfPage, text: str
 ) -> AnnotationId fails { PdfError } {
-    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    ensure_utf_encoder_registered(mut p.state.doc, mut p.state.fonts)?
     let idx = unwrap_core(
-        try core_document_page_create_line_annot(mut p.state.doc, p.page_idx, text, .Some(enc)),
+        try core_document_page_create_line_annot_utf8(mut p.state.doc, p.page_idx, text),
         "anotación Line",
     )?
     AnnotationId { idx: idx }
@@ -276,10 +276,10 @@ pub fn PdfPage.add_text_markup(
     mut p: PdfPage, rect: Rect, text: str, kind: MarkupKind
 ) -> AnnotationId fails { PdfError } {
     validate_rect(rect)?
-    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    ensure_utf_encoder_registered(mut p.state.doc, mut p.state.fonts)?
     let idx = unwrap_core(
-        try core_document_page_create_text_markup_annot(mut p.state.doc,
-            p.page_idx, rect, text, .Some(enc), map_markup_type(kind)
+        try core_document_page_create_markup_annot_utf8(mut p.state.doc,
+            p.page_idx, rect, text, map_markup_type(kind)
         ),
         "anotación de marcado de texto",
     )?
@@ -331,10 +331,10 @@ pub fn PdfPage.add_stamp(
     mut p: PdfPage, rect: Rect, stamp: StampKind, text: str
 ) -> AnnotationId fails { PdfError } {
     validate_rect(rect)?
-    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    ensure_utf_encoder_registered(mut p.state.doc, mut p.state.fonts)?
     let idx = unwrap_core(
-        try core_document_page_create_stamp_annot(mut p.state.doc,
-            p.page_idx, rect, map_stamp(stamp), text, .Some(enc)
+        try core_document_page_create_stamp_annot_utf8(mut p.state.doc,
+            p.page_idx, rect, map_stamp(stamp), text
         ),
         "anotación Stamp",
     )?
@@ -346,9 +346,9 @@ pub fn PdfPage.add_projection(
     mut p: PdfPage, rect: Rect, text: str
 ) -> AnnotationId fails { PdfError } {
     validate_rect(rect)?
-    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    ensure_utf_encoder_registered(mut p.state.doc, mut p.state.fonts)?
     let idx = unwrap_core(
-        try core_document_page_create_projection_annot(mut p.state.doc, p.page_idx, rect, text, .Some(enc)),
+        try core_document_page_create_markup_annot_utf8(mut p.state.doc, p.page_idx, rect, text, .Projection),
         "anotación Projection",
     )?
     AnnotationId { idx: idx }
@@ -359,9 +359,9 @@ pub fn PdfPage.add_square(
     mut p: PdfPage, rect: Rect, text: str
 ) -> AnnotationId fails { PdfError } {
     validate_rect(rect)?
-    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    ensure_utf_encoder_registered(mut p.state.doc, mut p.state.fonts)?
     let idx = unwrap_core(
-        try core_document_page_create_square_annot(mut p.state.doc, p.page_idx, rect, text, .Some(enc)),
+        try core_document_page_create_markup_annot_utf8(mut p.state.doc, p.page_idx, rect, text, .Square),
         "anotación Square",
     )?
     AnnotationId { idx: idx }
@@ -372,9 +372,9 @@ pub fn PdfPage.add_circle(
     mut p: PdfPage, rect: Rect, text: str
 ) -> AnnotationId fails { PdfError } {
     validate_rect(rect)?
-    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
+    ensure_utf_encoder_registered(mut p.state.doc, mut p.state.fonts)?
     let idx = unwrap_core(
-        try core_document_page_create_circle_annot(mut p.state.doc, p.page_idx, rect, text, .Some(enc)),
+        try core_document_page_create_markup_annot_utf8(mut p.state.doc, p.page_idx, rect, text, .Circle),
         "anotación Circle",
     )?
     AnnotationId { idx: idx }

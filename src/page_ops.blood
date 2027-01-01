@@ -13,11 +13,13 @@ priv enum TextArrayItem {
 
 // --- Direct-to-MemStream operator formatting helpers (zero intermediate buffers) ---
 
+@inline
 priv fn write_op_0(mut s: MemStream, op: str) {
     core_mem_stream_write_str(mut s, op)
     core_mem_stream_write_byte(mut s, 0x0A)
 }
 
+@inline
 priv fn write_op_1i(mut s: MemStream, v: i32, op: str) {
     core_mem_stream_write_int(mut s, v)
     core_mem_stream_write_byte(mut s, 0x20)
@@ -25,6 +27,7 @@ priv fn write_op_1i(mut s: MemStream, v: i32, op: str) {
     core_mem_stream_write_byte(mut s, 0x0A)
 }
 
+@inline
 priv fn write_op_1f(mut s: MemStream, a: f32, op: str) {
     core_mem_stream_write_real(mut s, a)
     core_mem_stream_write_byte(mut s, 0x20)
@@ -32,6 +35,7 @@ priv fn write_op_1f(mut s: MemStream, a: f32, op: str) {
     core_mem_stream_write_byte(mut s, 0x0A)
 }
 
+@inline
 priv fn write_op_2f(mut s: MemStream, a: f32, b: f32, op: str) {
     core_mem_stream_write_real(mut s, a)
     core_mem_stream_write_byte(mut s, 0x20)
@@ -41,6 +45,7 @@ priv fn write_op_2f(mut s: MemStream, a: f32, b: f32, op: str) {
     core_mem_stream_write_byte(mut s, 0x0A)
 }
 
+@inline
 priv fn write_op_3f(mut s: MemStream, a: f32, b: f32, c: f32, op: str) {
     core_mem_stream_write_real(mut s, a)
     core_mem_stream_write_byte(mut s, 0x20)
@@ -52,6 +57,7 @@ priv fn write_op_3f(mut s: MemStream, a: f32, b: f32, c: f32, op: str) {
     core_mem_stream_write_byte(mut s, 0x0A)
 }
 
+@inline
 priv fn write_op_4f(mut s: MemStream, a: f32, b: f32, c: f32, d: f32, op: str) {
     core_mem_stream_write_real(mut s, a)
     core_mem_stream_write_byte(mut s, 0x20)
@@ -65,6 +71,7 @@ priv fn write_op_4f(mut s: MemStream, a: f32, b: f32, c: f32, d: f32, op: str) {
     core_mem_stream_write_byte(mut s, 0x0A)
 }
 
+@inline
 priv fn write_op_6f(mut s: MemStream, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32, op: str) {
     core_mem_stream_write_real(mut s, a)
     core_mem_stream_write_byte(mut s, 0x20)
@@ -82,6 +89,7 @@ priv fn write_op_6f(mut s: MemStream, a: f32, b: f32, c: f32, d: f32, x: f32, y:
     core_mem_stream_write_byte(mut s, 0x0A)
 }
 
+@inline
 priv fn write_op_name(mut s: MemStream, name: str, op: str) {
     core_mem_stream_write_escape_name(mut s, name)
     core_mem_stream_write_byte(mut s, 0x20)
@@ -89,6 +97,7 @@ priv fn write_op_name(mut s: MemStream, name: str, op: str) {
     core_mem_stream_write_byte(mut s, 0x0A)
 }
 
+@inline
 priv fn top_gs_idx(p: Page) -> u64 {
     p.gstate.states.len() - 1
 }
@@ -789,8 +798,8 @@ priv fn core_page_set_font_and_size(mut p: Page, font: Font, size: f32) fails { 
         fail .PageInvalidFontSize
     }
     let fidx = core_page_register_page_font(mut p, font)?
-    let local_name = p.page_fonts[fidx].local_name
-    core_mem_stream_write_escape_name(mut p.active_stream, local_name)
+    let pdf_name = p.page_fonts[fidx].local_pdf_name
+    core_mem_stream_write_str(mut p.active_stream, pdf_name)
     core_mem_stream_write_byte(mut p.active_stream, 0x20)
     core_mem_stream_write_real(mut p.active_stream, size)
     core_mem_stream_write_str(mut p.active_stream, " Tf\n")
@@ -866,6 +875,7 @@ priv fn core_page_set_text_raise(mut p: Page, value: f32) fails { Error } {
 
 // --- Text positioning operators ---
 
+@inline
 priv fn advance_text_line(mut p: Page, x: f32, y: f32) {
     p.text_matrix.x += x * p.text_matrix.a + y * p.text_matrix.c
     p.text_matrix.y += y * p.text_matrix.d + x * p.text_matrix.b
@@ -920,6 +930,7 @@ priv fn core_page_move_to_next_line(mut p: Page) fails { Error } {
 
 // --- Low-level text showing operators (F3 provides full Font metric widths & encoders) ---
 
+@inline
 priv fn advance_text_pos_by_width(mut p: Page, tw: f32) {
     if core_g_state_stack_current(p.gstate).writing_mode == .Horizontal {
         p.text_pos.x += tw * p.text_matrix.a
@@ -1038,6 +1049,7 @@ priv fn core_page_show_text_next_line_ex_raw(
 }
 
 /// Converts absolute user-space text position to relative `Td` coordinates under `text_matrix`.
+@inline
 priv fn text_pos_abs_to_rel(tm: TransMatrix, x_abs: f32, y_abs: f32) -> (f32, f32) {
     // Common untransformed text matrix: avoid divisions in the hot path.
     if tm.a == 1.0 && tm.b == 0.0 && tm.c == 0.0 && tm.d == 1.0 {
@@ -1064,6 +1076,7 @@ priv fn core_page_text_out_raw(mut p: Page, xpos: f32, ypos: f32, text: str) fai
 
 // --- Full F3 font-metric & encoder-aware text showing operators ---
 
+@inline
 priv fn active_font_idx(p: Page) -> u64 fails { Error } {
     match core_g_state_stack_current(p.gstate).font_idx {
         .Some(fidx) => {
@@ -1081,8 +1094,8 @@ priv fn internal_write_text_bytes(mut p: Page, fidx: u64, text: [u8]) {
     if ftype is .Type0Tt | .Type0Cid {
         core_mem_stream_write_byte(mut p.active_stream, 0x3C) // '<'
         if p.page_fonts[fidx].is_utf8 {
-            if p.page_fonts[fidx].custom_font is .Some(cf) {
-                let encoded = core_encoder_encode_text(cf.encoder, text)
+            if p.page_fonts[fidx].custom_font is .Some(cf_box) {
+                let encoded = core_encoder_encode_text(cf_box.view().encoder, text)
                 core_mem_stream_write_binary(mut p.active_stream, encoded.view_of())
             }
         } else {
@@ -1225,6 +1238,158 @@ priv fn core_page_show_text_next_line_ex(
     core_page_show_text_next_line_ex_bytes(mut p, word_space, char_space, bytes)?
 }
 
+@overflow(wrap)
+priv fn emit_single_byte_non_tt_fast(
+    ws: [i16],
+    text: [u8],
+    mut out: std.bytes.Bytes,
+    reject_mask: u8
+) -> (u64, u64, bool) {
+    let wsum: u64 = 0
+    let numspace: u64 = 0
+    let seg_start: u64 = 0
+    let n = text.len()
+    for i in 0..n {
+        let b = text[i]
+        let bi = b.to_u64()
+        let flags = PDF_CHAR_FLAGS[bi]
+        if (flags & reject_mask) != 0 {
+            if (flags & 8) != 0 && reject_mask != 2 {
+                return (0, 0, false)
+            }
+            if i > seg_start {
+                out.push_bytes(text[seg_start..i])
+            }
+            out.push_byte(0x5C)
+            out.push_byte(0x30 + ((b >> 6) & 0x07))
+            out.push_byte(0x30 + ((b >> 3) & 0x07))
+            out.push_byte(0x30 + (b & 0x07))
+            seg_start = i + 1
+        }
+        let w = ws[bi]
+        if w > 0 {
+            wsum += w.to_u64()
+        }
+        numspace += (flags & 1).to_u64()
+    }
+    if n > seg_start {
+        out.push_bytes(text[seg_start..n])
+    }
+    (wsum, numspace, true)
+}
+
+@overflow(wrap)
+priv fn emit_single_byte_tt_fast(
+    ws: [i16],
+    text: [u8],
+    mut out: std.bytes.Bytes,
+    mut used: [u64; 4],
+    reject_mask: u8
+) -> (u64, u64, bool) {
+    let wsum: u64 = 0
+    let numspace: u64 = 0
+    let seg_start: u64 = 0
+    let n = text.len()
+    for i in 0..n {
+        let b = text[i]
+        let bi = b.to_u64()
+        let flags = PDF_CHAR_FLAGS[bi]
+        if (flags & reject_mask) != 0 {
+            if (flags & 8) != 0 && reject_mask != 2 {
+                return (0, 0, false)
+            }
+            if i > seg_start {
+                out.push_bytes(text[seg_start..i])
+            }
+            out.push_byte(0x5C)
+            out.push_byte(0x30 + ((b >> 6) & 0x07))
+            out.push_byte(0x30 + ((b >> 3) & 0x07))
+            out.push_byte(0x30 + (b & 0x07))
+            seg_start = i + 1
+        }
+        let w = ws[bi]
+        if w > 0 {
+            wsum += w.to_u64()
+        }
+        numspace += (flags & 1).to_u64()
+        let wd = bi >> 6
+        let mask = 1u64 << (bi & 63)
+        used[wd] |= mask
+    }
+    if n > seg_start {
+        out.push_bytes(text[seg_start..n])
+    }
+    (wsum, numspace, true)
+}
+
+/// Fast single-pass `TextOut` for unescaped printable ASCII (`0x20..=0x7E`) using single-byte fonts.
+/// Returns `false` (rolling back cleanly) if any byte falls outside `0x20..=0x7E`.
+priv fn core_page_text_out_ascii_fast(
+    mut p: Page,
+    xpos: f32,
+    ypos: f32,
+    text: [u8]
+) -> bool fails { Error } {
+    core_page_check_state(p, GMODE_TEXT_OBJECT)?
+    let fidx = active_font_idx(p)?
+    let ftype = p.page_fonts[fidx].font_type
+    if p.page_fonts[fidx].custom_font.is_some()
+        || !(ftype is .Type1 | .TrueType)
+        || p.page_fonts[fidx].widths.len() < 256
+    {
+        return false
+    }
+    if text.is_empty() {
+        let rel = text_pos_abs_to_rel(p.text_matrix, xpos, ypos)
+        write_op_2f(mut p.active_stream, rel.0, rel.1, "Td")
+        advance_text_line(mut p, rel.0, rel.1)
+        return true
+    }
+    let saved_len = core_mem_stream_len(p.active_stream)
+    let saved_tm = p.text_matrix
+    let saved_tp = p.text_pos
+    p.active_stream.buf.reserve(text.len() + 40)
+    let rel = text_pos_abs_to_rel(p.text_matrix, xpos, ypos)
+    write_op_2f(mut p.active_stream, rel.0, rel.1, "Td")
+    advance_text_line(mut p, rel.0, rel.1)
+    let start_len = core_mem_stream_len(p.active_stream)
+    core_mem_stream_write_byte(mut p.active_stream, 0x28) // '('
+    let ws_slice = p.page_fonts[fidx].widths.view_of()[0..256]
+    let res: (u64, u64, bool) = if ftype == .TrueType {
+        let ub = p.page_fonts[fidx].used_bytes
+        let r = emit_single_byte_tt_fast(ws_slice, text, mut p.active_stream.buf, mut ub, 10)
+        if !r.2 {
+            p.active_stream.buf.truncate(saved_len)
+            p.text_matrix = saved_tm
+            p.text_pos = saved_tp
+            return false
+        }
+        p.page_fonts[fidx].used_bytes = ub
+        r
+    } else {
+        let r = emit_single_byte_non_tt_fast(ws_slice, text, mut p.active_stream.buf, 10)
+        if !r.2 {
+            p.active_stream.buf.truncate(saved_len)
+            p.text_matrix = saved_tm
+            p.text_pos = saved_tp
+            return false
+        }
+        r
+    }
+    core_mem_stream_write_byte(mut p.active_stream, 0x29) // ')'
+    let cur = core_g_state_stack_current(p.gstate)
+    let tw = cur.word_space * res.1.to_f32()
+        + res.0.to_f32() * cur.font_size / 1000.0
+        + cur.char_space * text.len().to_f32()
+    if tw == 0.0 {
+        p.active_stream.buf.truncate(start_len)
+        return true
+    }
+    core_mem_stream_write_str(mut p.active_stream, " Tj\n")
+    advance_text_pos_by_width(mut p, tw)
+    true
+}
+
 /// Moves to `(xpos, ypos)` and displays `text` (`HPDF_Page_TextOut`).
 priv fn core_page_text_out_bytes(mut p: Page, xpos: f32, ypos: f32, text: [u8]) fails { Error } {
     core_page_check_state(p, GMODE_TEXT_OBJECT)?
@@ -1243,52 +1408,23 @@ priv fn core_page_text_out_bytes(mut p: Page, xpos: f32, ypos: f32, text: [u8]) 
         && (ftype is .Type1 | .TrueType)
         && p.page_fonts[fidx].widths.len() >= 256
     {
-        let widths = p.page_fonts[fidx].widths
-        let cur = core_g_state_stack_current(p.gstate)
-        let fs = cur.font_size
-        let cs = cur.char_space
-        let ws = cur.word_space
-        let is_tt = ftype == .TrueType
-        let wsum: u32 = 0
-        let numchars: u64 = 0
-        let numspace: u64 = 0
+        p.active_stream.buf.reserve(text.len() + 12)
         let start_len = core_mem_stream_len(p.active_stream)
         core_mem_stream_write_byte(mut p.active_stream, 0x28) // '('
-        let seg_start: u64 = 0
-        for i in 0..text.len() {
-            let b = text[i]
-            let w = widths[b.to_u64()]
-            if w > 0 {
-                wsum += w.to_u32()
-            }
-            numchars += 1
-            if is_white_space(b) {
-                numspace += 1
-            }
-            if is_tt {
-                let bi = b.to_u64()
-                let wd = bi >> 6
-                let mask = 1u64 << (bi & 63)
-                p.page_fonts[fidx].used_bytes[wd] |= mask
-            }
-            if needs_escape(b) {
-                if i > seg_start {
-                    core_mem_stream_write(mut p.active_stream, text[seg_start..i])
-                }
-                core_mem_stream_write_byte(mut p.active_stream, 0x5C)
-                core_mem_stream_write_byte(mut p.active_stream, 0x30 + ((b >> 6) & 0x07))
-                core_mem_stream_write_byte(mut p.active_stream, 0x30 + ((b >> 3) & 0x07))
-                core_mem_stream_write_byte(mut p.active_stream, 0x30 + (b & 0x07))
-                seg_start = i + 1
-            }
-        }
-        if text.len() > seg_start {
-            core_mem_stream_write(mut p.active_stream, text[seg_start..text.len()])
+        let ws_slice = p.page_fonts[fidx].widths.view_of()[0..256]
+        let res: (u64, u64, bool) = if ftype == .TrueType {
+            let ub = p.page_fonts[fidx].used_bytes
+            let r = emit_single_byte_tt_fast(ws_slice, text, mut p.active_stream.buf, mut ub, 2)
+            p.page_fonts[fidx].used_bytes = ub
+            r
+        } else {
+            emit_single_byte_non_tt_fast(ws_slice, text, mut p.active_stream.buf, 2)
         }
         core_mem_stream_write_byte(mut p.active_stream, 0x29) // ')'
-        let tw = ws * numspace.to_f32()
-            + wsum.to_f32() * fs / 1000.0
-            + cs * numchars.to_f32()
+        let cur = core_g_state_stack_current(p.gstate)
+        let tw = cur.word_space * res.1.to_f32()
+            + res.0.to_f32() * cur.font_size / 1000.0
+            + cur.char_space * text.len().to_f32()
         if tw == 0.0 {
             // Match the original behavior: no Tj emitted for zero-width text.
             p.active_stream.buf.truncate(start_len)
@@ -1314,7 +1450,8 @@ priv fn core_page_text_out(mut p: Page, xpos: f32, ypos: f32, text: str) fails {
 }
 
 priv fn count_non_trail_chars_entry(e: PageFontEntry, slice: [u8]) -> u64 {
-    if e.custom_font is .Some(cf) {
+    if e.custom_font is .Some(cf_box) {
+        let cf = cf_box.view()
         let state = core_encoder_set_parse_text(cf.encoder, slice.len())
         let count: u64 = 0
         for _i in 0..slice.len() {

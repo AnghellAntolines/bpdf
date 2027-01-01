@@ -1352,3 +1352,154 @@ test "facade public surface exports no internal core symbols or deprecation mark
         }
     }
 }
+
+test "facade optimization paths roundtrip, fallback, repeated save and encryption" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-opt-reg-")?
+        defer dir.close_quiet()
+
+        // 1. Mixed text (ASCII fast path + WinAnsi fallback + TT single-byte fallback + shapes + q/Q + images)
+        let pdf = Pdf.new().compression(.All).metadata(Metadata {
+            title: "Opt Regresión UTF-8",
+            author: "bpdf",
+            ..Metadata.default()
+        })?
+
+        let p = pdf.begin_page_oriented(.Letter, .Landscape)?
+        let img_png = p.load_image_file("upstream/libharu/demo/pngsuite/basn6a08.png")?
+        let img_jpg = p.load_image_file("upstream/libharu/demo/images/rgb.jpg")?
+        assert (p.width() - 792.0).abs() < 0.01 && (p.height() - 612.0).abs() < 0.01
+        let p_id = p.id()
+        let bm0 = p.bookmark("Raíz Optimización")?
+        let _bm1 = p.bookmark_child("Subsección", bm0, true)?
+
+        let st_helv = TextStyle.default().size(11.0).color(Color.rgb(0.1, 0.2, 0.3))
+        p.text(40.0, 560.0, "ASCII fast path ()%#/<>[]{} \\ ok!", st_helv)?
+        // Control char + non-ASCII WinAnsi triggers rollback & fallback encoding cleanly
+        p.text(40.0, 540.0, "Caf\u{00E9} \u{00D1}a\nline", st_helv)?
+        p.text(40.0, 520.0, "", st_helv)?
+
+        // Interleaved gstate save/restore + rect closes implicit text safely
+        p.save()?
+        p.rect(Rect.new(40.0, 440.0, 200.0, 500.0), ShapeStyle.both(Color.gray(0.92), Color.black(), 1.5))?
+        p.restore()?
+
+        // TrueType single-byte encoded: hit ASCII fast path then fallback to non-ASCII WinAnsi
+        let st_tt = st_helv.clone().font(FontSpec.from_file_encoded(
+            "upstream/libharu/demo/ttfont/PenguinAttack.ttf",
+            true,
+            "WinAnsiEncoding",
+        )).size(12.0)
+        p.text(40.0, 410.0, "TTF ASCII Fast", st_tt)?
+        p.text(40.0, 390.0, "TTF Caf\u{00E9} Fallback", st_tt)?
+        if p.active_font_metrics() is .Some(am) {
+            let tm = p.font_metrics(FontSpec.from_file_encoded(
+                "upstream/libharu/demo/ttfont/PenguinAttack.ttf",
+                true,
+                "WinAnsiEncoding",
+            ))?
+            assert am.name == tm.name && am.encoding == tm.encoding
+            assert am.ascent == tm.ascent && am.descent == tm.descent
+        } else {
+            assert false
+        }
+
+        // Explicit begin_text / show_text / end_text session
+        p.begin_text(st_helv)?
+        p.move_text_pos(40.0, 360.0)?
+        p.show_text("Explicit BT/ET block")?
+        p.end_text()?
+
+        p.image(img_png, 260.0, 420.0, 64.0, 64.0, .Contain)?
+        p.image(img_jpg, 340.0, 420.0, 80.0, 100.0, .Contain)?
+        let _note = p.add_text_note(Rect.new(440.0, 500.0, 480.0, 540.0), "Nota UTF-8 áéíóú")?
+        let dst = p.add_destination()?
+        let _link = p.add_link(Rect.new(40.0, 340.0, 180.0, 355.0), .Some(dst))?
+        p.link_uri(Rect.new(40.0, 315.0, 200.0, 330.0), "https://libharu.org")?
+        let pdf = p.finish()
+        let _oi = pdf.outline(OutlineSpec.new("Outline Root", p_id))?
+
+        // Direct save must be byte-identical across repeated to_bytes calls
+        let b1 = pdf.to_bytes()?
+        let b2 = pdf.to_bytes()?
+        assert b1.len() > 500
+        assert std.bytes.cmp(b1.view_of(), b2.view_of()) == .Equal
+
+        let out_pdf = dir.join("opt_reg.pdf")?
+        std.sys.Fs.write(out_pdf, b1)?
+        assert facade_test_gs_ok(out_pdf)
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let txt = facade_test_pdftotext(out_pdf)?
+            assert txt.contains("ASCII fast path ()%#/<>[]{} \\ ok!")
+            assert txt.contains("TTF ASCII Fast")
+            assert txt.contains("Explicit BT/ET block")
+        }
+
+        // 2. Encrypted document direct save + repeated save validity
+        let enc_pdf = Pdf.new().compression(.All)
+        enc_pdf.encrypt(EncryptionSpec {
+            owner: "ownerpw",
+            user: "userpw",
+            permissions: Permissions.default(),
+            mode: .Rc4_128,
+        })?
+        let pe = enc_pdf.begin_page(.A4)?
+        pe.text(72.0, 750.0, "Encrypted optimization check", TextStyle.default().size(12.0))?
+        let enc_pdf = pe.finish()
+        let eb1 = enc_pdf.to_bytes()?
+        let eb2 = enc_pdf.to_bytes()?
+        assert eb1.len() > 200
+        assert eb1.len() == eb2.len()
+        assert !facade_test_has_bytes(eb1.view_of(), "Encrypted optimization check")
+        let enc_path = dir.join("opt_enc.pdf")?
+        std.sys.Fs.write(enc_path, eb1)?
+        if std.sys.Fs.exists("/usr/bin/gs")? {
+            let gs_enc = std.sys.Process.run(std.sys.argv_command([
+                "/usr/bin/gs", "-q", "-dNOPAUSE", "-dBATCH",
+                "-sDEVICE=nullpage", "-sPDFPassword=userpw", enc_path.clone()
+            ]))?
+            assert gs_enc.stderr.is_empty()
+        }
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            let cmd = std.sys.command("/usr/bin/pdftotext")
+            std.sys.arg(mut cmd, "-upw")
+            std.sys.arg(mut cmd, "userpw")
+            std.sys.arg(mut cmd, enc_path)
+            std.sys.arg(mut cmd, "-")
+            let out_enc = std.sys.Process.run(cmd)?
+            assert out_enc.stdout.contains("Encrypted optimization check")
+        }
+    }
+}
+
+test "facade reset invalidates font cache and allows reuse" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bpdf-reset-reg-")?
+        defer dir.close_quiet()
+
+        let pdf = Pdf.new().compression(.All)
+        let p = pdf.begin_page(.A4)?
+        p.text(72.0, 760.0, "Antes del reset", TextStyle.default().size(12.0))?
+        let pdf = p.finish()
+        assert pdf.page_count() == 1
+        assert pdf.to_bytes()?.len() > 100
+
+        pdf.reset()?
+        assert pdf.page_count() == 0
+        let pdf = pdf.metadata(Metadata {
+            title: "Después del reset",
+            author: "bpdf",
+            ..Metadata.default()
+        })?
+        let p = pdf.begin_page(.A4)?
+        p.text(72.0, 760.0, "Texto tras reiniciar", TextStyle.default().size(12.0))?
+        let pdf = p.finish()
+        let out = pdf.to_bytes()?
+        let path = dir.join("reset.pdf")?
+        std.sys.Fs.write(path, out)?
+        assert facade_test_gs_ok(path)
+        if std.sys.Fs.exists("/usr/bin/pdftotext")? {
+            assert facade_test_pdftotext(path)?.contains("Texto tras reiniciar")
+        }
+    }
+}

@@ -186,6 +186,45 @@ priv fn paeth_predictor(a: i32, b: i32, c: i32) -> i32 {
     }
 }
 
+@overflow(wrap)
+priv fn unfilter_row_sub(
+    src: [u8],
+    src_off: u64,
+    mut out: [u8],
+    row_dst: u64,
+    row_bytes: u64,
+    bpp_filter: u64
+) {
+    let head = if bpp_filter < row_bytes { bpp_filter } else { row_bytes }
+    for x in 0..head {
+        out[row_dst + x] = src[src_off + x]
+    }
+    for x in head..row_bytes {
+        out[row_dst + x] = src[src_off + x] + out[row_dst + x - bpp_filter]
+    }
+}
+
+@overflow(wrap)
+priv fn unfilter_row_up(
+    src: [u8],
+    src_off: u64,
+    mut out: [u8],
+    row_dst: u64,
+    row_bytes: u64,
+    y: u64
+) {
+    if y == 0 {
+        for x in 0..row_bytes {
+            out[row_dst + x] = src[src_off + x]
+        }
+        return
+    }
+    let up_dst = row_dst - row_bytes
+    for x in 0..row_bytes {
+        out[row_dst + x] = src[src_off + x] + out[up_dst + x]
+    }
+}
+
 /// Unfilters `ph` scanlines of `row_bytes` each from `src[src_off..]`, returning
 /// the unfiltered packed pixel buffer and advancing `src_off`.
 priv fn unfilter_pass(
@@ -196,6 +235,7 @@ priv fn unfilter_pass(
     bpp_filter: u64
 ) -> Vec<u8> fails { Error } {
     let out: Vec<u8> = Vec.filled(ph * row_bytes, 0)
+    let out_slice = out.items.slice_mut(0, ph * row_bytes)
     for y in 0..ph {
         if src_off >= src.len() {
             fail .InvalidPngImage
@@ -206,24 +246,36 @@ priv fn unfilter_pass(
             fail .InvalidPngImage
         }
         let row_dst = y * row_bytes
-        for x in 0..row_bytes {
-            let raw = src[src_off + x].to_i32()
-            let left: i32 = if x >= bpp_filter { out[row_dst + x - bpp_filter].to_i32() } else { 0 }
-            let up: i32 = if y > 0 { out[row_dst - row_bytes + x].to_i32() } else { 0 }
-            let up_left: i32 = if y > 0 && x >= bpp_filter {
-                out[row_dst - row_bytes + x - bpp_filter].to_i32()
-            } else {
-                0
+        match ftype {
+            0 => {
+                for x in 0..row_bytes {
+                    out_slice[row_dst + x] = src[src_off + x]
+                }
             }
-            let recon: i32 = match ftype {
-                0 => raw,
-                1 => raw + left,
-                2 => raw + up,
-                3 => raw + ((left + up) / 2),
-                4 => raw + paeth_predictor(left, up, up_left),
-                _ => fail .InvalidPngImage,
+            1 => unfilter_row_sub(src, src_off, mut out_slice, row_dst, row_bytes, bpp_filter),
+            2 => unfilter_row_up(src, src_off, mut out_slice, row_dst, row_bytes, y),
+            3 => {
+                for x in 0..row_bytes {
+                    let raw = src[src_off + x].to_i32()
+                    let left: i32 = if x >= bpp_filter { out_slice[row_dst + x - bpp_filter].to_i32() } else { 0 }
+                    let up: i32 = if y > 0 { out_slice[row_dst - row_bytes + x].to_i32() } else { 0 }
+                    out_slice[row_dst + x] = ((raw + ((left + up) / 2)) & 0xFF).to_u8()
+                }
             }
-            out[row_dst + x] = (recon & 0xFF).to_u8()
+            4 => {
+                for x in 0..row_bytes {
+                    let raw = src[src_off + x].to_i32()
+                    let left: i32 = if x >= bpp_filter { out_slice[row_dst + x - bpp_filter].to_i32() } else { 0 }
+                    let up: i32 = if y > 0 { out_slice[row_dst - row_bytes + x].to_i32() } else { 0 }
+                    let up_left: i32 = if y > 0 && x >= bpp_filter {
+                        out_slice[row_dst - row_bytes + x - bpp_filter].to_i32()
+                    } else {
+                        0
+                    }
+                    out_slice[row_dst + x] = ((raw + paeth_predictor(left, up, up_left)) & 0xFF).to_u8()
+                }
+            }
+            _ => fail .InvalidPngImage,
         }
         src_off += row_bytes
     }
@@ -363,6 +415,8 @@ priv fn build_smask_image(
     comp_image: bool
 ) -> Image fails { Error } {
     let smask = core_image_new_dict_stream(smask_ref, doc_id)?
+    smask.width = width
+    smask.height = height
     core_pdf_dict_add_number(mut smask.dict, "Width", width.to_i32())?
     core_pdf_dict_add_number(mut smask.dict, "Height", height.to_i32())?
     core_pdf_dict_add_name(mut smask.dict, "ColorSpace", COL_GRAY)?
@@ -469,6 +523,8 @@ priv fn load_png_image_from_mem_with_xref(
         }
         core_pdf_dict_add_number(mut image.dict, "Width", w.to_i32())?
         core_pdf_dict_add_number(mut image.dict, "Height", h.to_i32())?
+        image.width = w
+        image.height = h
         core_pdf_dict_add_number(mut image.dict, "BitsPerComponent", eff_depth.to_i32())?
         image.dict.stream = .Some(core_mem_stream_new())
         image.delayed_loading = true
@@ -494,6 +550,8 @@ priv fn load_png_image_from_mem_with_xref(
         add_palette_colorspace(mut image, chunks.plte.view_of())?
         core_pdf_dict_add_number(mut image.dict, "Width", w.to_i32())?
         core_pdf_dict_add_number(mut image.dict, "Height", h.to_i32())?
+        image.width = w
+        image.height = h
         core_pdf_dict_add_number(mut image.dict, "BitsPerComponent", eff_depth.to_i32())?
         core_pdf_dict_add_ref(mut image.dict, "SMask", smask_ref.id, smask_ref.gen)?
         image.dict.stream = .Some(core_mem_stream_from_bytes(pixels.view_of()))
@@ -526,6 +584,8 @@ priv fn load_png_image_from_mem_with_xref(
         let smask = build_smask_image(smask_ref, doc_id, w, h, smask_bytes.view_of(), comp_image)?
         core_pdf_dict_add_number(mut image.dict, "Width", w.to_i32())?
         core_pdf_dict_add_number(mut image.dict, "Height", h.to_i32())?
+        image.width = w
+        image.height = h
         core_pdf_dict_add_number(mut image.dict, "BitsPerComponent", eff_depth.to_i32())?
         core_pdf_dict_add_ref(mut image.dict, "SMask", smask_ref.id, smask_ref.gen)?
         image.dict.stream = .Some(core_mem_stream_from_bytes(color_bytes.view_of()))
@@ -539,6 +599,8 @@ priv fn load_png_image_from_mem_with_xref(
     } else {
         core_pdf_dict_add_name(mut image.dict, "ColorSpace", COL_RGB)?
     }
+    image.width = w
+    image.height = h
     core_pdf_dict_add_number(mut image.dict, "Width", w.to_i32())?
     core_pdf_dict_add_number(mut image.dict, "Height", h.to_i32())?
     core_pdf_dict_add_number(mut image.dict, "BitsPerComponent", eff_depth.to_i32())?

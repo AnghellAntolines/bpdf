@@ -24,6 +24,7 @@ priv struct XObject {
 }
 
 /// Validates that `obj` refers to a valid XObject (`HPDF_OCLASS_DICT | HPDF_OSUBCLASS_XOBJECT`).
+@inline
 priv fn XObject.validate(obj: XObject) -> bool {
     obj.valid && obj.self_ref.id > 0
 }
@@ -34,6 +35,8 @@ priv struct Image {
     pub self_ref: ObjRef,
     pub doc_id: u64,
     pub dict: PdfDict,
+    pub width: u32,
+    pub height: u32,
     pub delayed_loading: bool,
     pub delayed_raw_png: Vec<u8>,
     pub delayed_comp_image: bool,
@@ -43,13 +46,15 @@ priv struct Image {
 
 /// Creates an empty `/XObject` `/Image` stream dictionary bound to `self_ref`.
 priv fn Image.new_dict_stream(self_ref: ObjRef, doc_id: u64) -> Image fails { Error } {
-    let dict = core_pdf_dict_new_stream()
+    let dict = core_pdf_dict_new_stream_with_capacity(8)
     core_pdf_dict_add_name(mut dict, "Type", "XObject")?
     core_pdf_dict_add_name(mut dict, "Subtype", "Image")?
     Image {
         self_ref: self_ref,
         doc_id: doc_id,
         dict: move dict,
+        width: 0,
+        height: 0,
         delayed_loading: false,
         delayed_raw_png: Vec.new(),
         delayed_comp_image: false,
@@ -59,6 +64,7 @@ priv fn Image.new_dict_stream(self_ref: ObjRef, doc_id: u64) -> Image fails { Er
 }
 
 /// Returns a validated `XObject` descriptor referencing this image.
+@inline
 priv fn Image.as_xobject(img: Image) -> XObject {
     XObject {
         self_ref: img.self_ref,
@@ -121,6 +127,8 @@ priv fn load_jpeg_header(mut img: Image, data: [u8]) fails { Error } {
         pos += skip
     }
 
+    img.width = width.to_u32()
+    img.height = height.to_u32()
     core_pdf_dict_add_number(mut img.dict, "Height", height.to_i32())?
     core_pdf_dict_add_number(mut img.dict, "Width", width.to_i32())?
 
@@ -194,6 +202,8 @@ priv fn Image.load_raw_from_stream(
     }
 
     let img = Image.new_dict_stream(self_ref, doc_id)?
+    img.width = width
+    img.height = height
     core_pdf_dict_add_name(mut img.dict, "ColorSpace", cs_name)?
     core_pdf_dict_add_number(mut img.dict, "Width", width.to_i32())?
     core_pdf_dict_add_number(mut img.dict, "Height", height.to_i32())?
@@ -226,6 +236,8 @@ priv fn Image.load_raw_from_mem(
     }
 
     let img = Image.new_dict_stream(self_ref, doc_id)?
+    img.width = width
+    img.height = height
     core_pdf_dict_add_name(mut img.dict, "ColorSpace", cs_name)?
     core_pdf_dict_add_number(mut img.dict, "Width", width.to_i32())?
     core_pdf_dict_add_number(mut img.dict, "Height", height.to_i32())?
@@ -265,14 +277,21 @@ priv fn Image.get_size(image: Image) -> Point {
     if !image.validate() {
         return Point.new(0.0, 0.0)
     }
+    if image.width > 0 && image.height > 0 {
+        return Point.new(image.width.to_f32(), image.height.to_f32())
+    }
     let (w, h) = read_image_dims(image)
     Point.new(w, h)
 }
 
 /// Returns image dimensions `(width, height)` or fails `.InvalidImage` (`HPDF_Image_GetSize2`).
+@inline
 priv fn Image.get_size2(image: Image) -> Point fails { Error } {
     if !image.validate() {
         fail .InvalidImage
+    }
+    if image.width > 0 && image.height > 0 {
+        return Point.new(image.width.to_f32(), image.height.to_f32())
     }
     let (w, h) = read_image_dims(image)
     Point.new(w, h)
@@ -449,6 +468,7 @@ priv fn core_image_add_smask(mut image: Image, smask: Image) fails { Error } {
 }
 
 
+@inline
 priv fn core_image_as_xobject(img: Image) -> XObject {
     Image.as_xobject(img)
 }
@@ -474,6 +494,7 @@ priv fn core_image_get_size(image: Image) -> Point {
 }
 
 
+@inline
 priv fn core_image_get_size2(image: Image) -> Point fails { Error } {
     Image.get_size2(image)?
 }
@@ -524,6 +545,7 @@ priv fn core_image_write_to_xref(image: Image, mut xref: Xref) fails { Error } {
 }
 
 
+@inline
 priv fn core_x_object_validate(obj: XObject) -> bool {
     XObject.validate(obj)
 }

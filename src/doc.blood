@@ -385,10 +385,14 @@ priv fn Document.get_page_by_index(doc: Document, order_index: u64) -> u64 fails
     doc.pages_tree.page_order[order_index]
 }
 
-/// Appends a new blank A4 page to the current `/Pages` node and makes it the current page.
-/// Returns its stable `page_idx` for indexing `doc.pages_tree.pages[page_idx]`.
-priv fn Document.add_page(mut doc: Document) -> u64 fails { Error } {
+/// Appends a new blank page with explicit dimensions `(width, height)` directly.
+priv fn Document.add_page_sized(mut doc: Document, width: f32, height: f32) -> u64 fails { Error } {
     ensure_doc(doc)?
+    if width < MIN_PAGE_WIDTH || width > MAX_PAGE_WIDTH
+        || height < MIN_PAGE_HEIGHT || height > MAX_PAGE_HEIGHT
+    {
+        fail .PageInvalidSize
+    }
     if doc.page_per_pages > 0 && doc.cur_page_num >= doc.page_per_pages {
         let _ = doc.add_pages_to(0)?
         doc.cur_page_num = 0
@@ -396,7 +400,7 @@ priv fn Document.add_page(mut doc: Document) -> u64 fails { Error } {
 
     let page_ref = core_xref_reserve(mut doc.xref)?
     let contents_ref = core_xref_reserve(mut doc.xref)?
-    let page = core_page_new(page_ref, contents_ref)?
+    let page = core_page_new_sized(page_ref, contents_ref, width, height)?
     if (doc.compression_mode & COMP_TEXT) != 0 {
         core_page_set_filter(mut page, STREAM_FILTER_FLATE_DECODE)
     }
@@ -405,6 +409,12 @@ priv fn Document.add_page(mut doc: Document) -> u64 fails { Error } {
     doc.cur_page_idx = .Some(page_idx)
     doc.cur_page_num += 1
     page_idx
+}
+
+/// Appends a new blank A4 page to the current `/Pages` node and makes it the current page.
+/// Returns its stable `page_idx` for indexing `doc.pages_tree.pages[page_idx]`.
+priv fn Document.add_page(mut doc: Document) -> u64 fails { Error } {
+    doc.add_page_sized(DEF_PAGE_WIDTH, DEF_PAGE_HEIGHT)?
 }
 
 /// Inserts a new blank page immediately before `target_page_idx`.
@@ -1343,7 +1353,7 @@ priv fn Document.set_encryption_mode(
 }
 
 /// Prepares encryption keys and trailer `/ID` (`HPDF_Doc_PrepareEncryption`).
-priv fn Document.prepare_encryption(mut doc: Document) fails { Error } {
+priv fn Document.prepare_encryption_ex(mut doc: Document, write_to_xref: bool) fails { Error } {
     let entry_count = core_xref_len(doc.xref)
     let taken = std.mem.replace(mut doc.encrypt_dict, .None)
     match move taken {
@@ -1352,9 +1362,11 @@ priv fn Document.prepare_encryption(mut doc: Document) fails { Error } {
                 doc.encrypt_dict = .Some(move ed)
             }
             core_encrypt_dict_prepare(mut ed, doc.info, entry_count)?
-            core_encrypt_dict_write_to_xref(ed, mut doc.xref)?
+            if write_to_xref {
+                core_encrypt_dict_write_to_xref(ed, mut doc.xref)?
+            }
             core_pdf_dict_add_ref(mut doc.xref.trailer, "Encrypt", ed.self_ref.id, ed.self_ref.gen)?
-            let id_arr = core_pdf_array_new()
+            let id_arr = core_pdf_array_with_capacity(2)
             core_pdf_array_add(mut id_arr, core_pdf_obj_binary(ed.attr.encrypt_id)?)?
             core_pdf_array_add(mut id_arr, core_pdf_obj_binary(ed.attr.encrypt_id)?)?
             core_pdf_dict_add(mut doc.xref.trailer, "ID", .Array(move id_arr))?
@@ -1362,6 +1374,10 @@ priv fn Document.prepare_encryption(mut doc: Document) fails { Error } {
         }
         .None => fail .DocEncryptDictNotFound,
     }
+}
+
+priv fn Document.prepare_encryption(mut doc: Document) fails { Error } {
+    doc.prepare_encryption_ex(true)?
 }
 
 /// Creates a `Destination` targeting `doc.pages_tree.pages[page_idx]` (`HPDF_Page_CreateDestination`).
@@ -1416,6 +1432,30 @@ priv fn ensure_outline_parent(
 }
 
 /// Creates a bookmark outline node under `parent_idx` (or document root if `None`) (`HPDF_CreateOutline`).
+priv fn Document.create_outline_for_page_utf8(
+    mut doc: Document,
+    parent_idx: Option<u64>,
+    page_idx: u64,
+    title: str,
+    opened: bool
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
+        fail .InvalidPage
+    }
+    let page_ref = doc.pages_tree.pages[page_idx].self_ref
+    let dst_ref = core_xref_reserve(mut doc.xref)?
+    let dst = core_destination_new(dst_ref, page_ref, doc.doc_id)?
+    doc.destinations.push(move dst)
+
+    let parent = ensure_outline_parent(mut doc, parent_idx)?
+    let item_ref = core_xref_reserve(mut doc.xref)?
+    let oi = core_outline_tree_create_outline_utf8(mut doc.outlines, item_ref, doc.doc_id, parent, title)?
+    core_outline_set_destination_ref(mut doc.outlines.items[oi], .Some(dst_ref))?
+    core_outline_set_opened(mut doc.outlines.items[oi], opened)?
+    oi
+}
+
 priv fn Document.create_outline(
     mut doc: Document,
     parent_idx: Option<u64>,
@@ -1462,13 +1502,18 @@ priv fn Document.outline_set_destination(
         fail .InvalidOutline
     }
     match dst_idx {
-        .None => core_outline_set_destination(mut doc.outlines.items[outline_idx], .None)?,
+        .None => core_outline_set_destination_ref(mut doc.outlines.items[outline_idx], .None)?,
         .Some(di) => {
             if di >= doc.destinations.len() || !core_destination_validate(doc.destinations[di]) {
                 fail .InvalidDestination
             }
-            let d = core_destination_duplicate(doc.destinations[di])
-            core_outline_set_destination(mut doc.outlines.items[outline_idx], .Some(move d))?
+            let out_doc_id = doc.outlines.items[outline_idx].doc_id
+            let dst_doc_id = doc.destinations[di].doc_id
+            if out_doc_id != 0 && dst_doc_id != 0 && out_doc_id != dst_doc_id {
+                fail .InvalidDestination
+            }
+            let dst_ref = doc.destinations[di].self_ref
+            core_outline_set_destination_ref(mut doc.outlines.items[outline_idx], .Some(dst_ref))?
         }
     }
 }
@@ -1586,6 +1631,46 @@ priv fn register_page_annot(
 }
 
 /// Creates a Text (sticky note) annotation on `page_idx` (`HPDF_Page_CreateTextAnnot`).
+priv fn Document.page_create_markup_annot_utf8(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    text: str,
+    subtype: AnnotType
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
+        fail .InvalidPage
+    }
+    let aref = core_xref_reserve(mut doc.xref)?
+    let annot = core_annotation_markup_new_utf8(aref, doc.doc_id, rect, text, subtype)?
+    register_page_annot(mut doc, page_idx, move annot)?
+}
+
+priv fn Document.page_create_line_annot_utf8(
+    mut doc: Document,
+    page_idx: u64,
+    text: str
+) -> u64 fails { Error } {
+    doc.page_create_markup_annot_utf8(page_idx, Rect.new(0.0, 0.0, 0.0, 0.0), text, .Line)?
+}
+
+priv fn Document.page_create_stamp_annot_utf8(
+    mut doc: Document,
+    page_idx: u64,
+    rect: Rect,
+    name: StampAnnotName,
+    text: str
+) -> u64 fails { Error } {
+    ensure_doc(doc)?
+    if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
+        fail .InvalidPage
+    }
+    let aref = core_xref_reserve(mut doc.xref)?
+    let annot = core_annotation_stamp_new_utf8(aref, doc.doc_id, rect, name, text)?
+    register_page_annot(mut doc, page_idx, move annot)?
+}
+
 priv fn Document.page_create_text_annot(
     mut doc: Document,
     page_idx: u64,
@@ -1700,17 +1785,21 @@ priv fn Document.page_create_link_annot(
     if page_idx >= doc.pages_tree.pages.len() || !core_page_validate(doc.pages_tree.pages[page_idx]) {
         fail .InvalidPage
     }
-    let dst_opt: Option<Destination> = match dst_idx {
+    let dst_ref_opt: Option<ObjRef> = match dst_idx {
         .None => .None,
         .Some(di) => {
             if di >= doc.destinations.len() || !core_destination_validate(doc.destinations[di]) {
                 fail .InvalidDestination
             }
-            .Some(core_destination_duplicate(doc.destinations[di]))
+            let dst_doc_id = doc.destinations[di].doc_id
+            if doc.doc_id != 0 && dst_doc_id != 0 && doc.doc_id != dst_doc_id {
+                fail .InvalidDestination
+            }
+            .Some(doc.destinations[di].self_ref)
         }
     }
     let aref = core_xref_reserve(mut doc.xref)?
-    let annot = core_annotation_link_new(aref, doc.doc_id, rect, dst_opt)?
+    let annot = core_annotation_link_new_ref(aref, doc.doc_id, rect, dst_ref_opt)?
     register_page_annot(mut doc, page_idx, move annot)?
 }
 
@@ -2336,13 +2425,18 @@ priv fn Document.measure_3dc_set_projection_annotation(
 
 priv fn Document.set_info_attr(mut doc: Document, info_type: InfoType, value: str) fails { Error } {
     ensure_doc(doc)?
-    let enc_opt: Option<Encoder> = match doc.cur_encoder_idx {
-        .Some(idx) => {
-            if idx < doc.encoders.len() { .Some(doc.encoders[idx].clone()) } else { .None }
+    if doc.cur_encoder_idx is .Some(idx) {
+        if idx < doc.encoders.len() {
+            if doc.encoders[idx].is_utf8 {
+                core_info_set_attr_utf8(mut doc.info, info_type, value)?
+                return
+            }
+            let enc = doc.encoders[idx].clone()
+            core_info_set_attr_with_encoder(mut doc.info, info_type, value, .Some(enc))?
+            return
         }
-        .None => .None,
     }
-    core_info_set_attr_with_encoder(mut doc.info, info_type, value, enc_opt)?
+    core_info_set_attr_with_encoder(mut doc.info, info_type, value, .None)?
 }
 
 /// Byte-slice variant of `Document.set_info_attr` for raw single/double-byte encoded strings.
@@ -2494,6 +2588,175 @@ priv fn write_f5_objects_to_xref(mut doc: Document) fails { Error } {
     }
 }
 
+@derive(Copy)
+priv enum DirectObjSource {
+    Stored,
+    Catalog,
+    Info,
+    EncryptDict,
+    PagesNode(u64),
+    Page(u64),
+    PageActiveStream(u64),
+    PageSealedStream(u64, u64),
+    Destination(u64),
+    Outline(u64),
+    Annotation(u64),
+    Shading(u64),
+    ExData(u64),
+    Measure3D(u64),
+    JavaScript(u64),
+    View3D(u64),
+    U3D(u64),
+    EmbeddedFileData(u64),
+    EmbeddedFileSpec(u64),
+    NameTree,
+    NameDict,
+    IccProfile(u64),
+    OutputIntent(u64),
+    Image(u64),
+    ExtGState(u64),
+}
+
+priv fn assign_direct_src(mut sources: Vec<DirectObjSource>, r: ObjRef, tag: DirectObjSource) {
+    let idx = r.id.to_u64()
+    if idx < sources.len() {
+        sources[idx] = tag
+    }
+}
+
+priv fn write_direct_object_at(
+    doc: Document,
+    src: DirectObjSource,
+    idx: u64,
+    mut out: MemStream,
+    mut enc: Option<Encrypt>,
+    mut ws: PdfWriteScratch
+) fails { Error } {
+    match src {
+        .Stored => core_pdf_obj_write_encrypted_with_scratch(doc.xref.entries[idx].obj, mut out, mut enc, mut ws)?,
+        .Catalog => core_pdf_dict_write_encrypted_with_scratch(doc.catalog.dict, mut out, mut enc, mut ws)?,
+        .Info => core_pdf_dict_write_encrypted_with_scratch(doc.info.dict, mut out, mut enc, mut ws)?,
+        .EncryptDict => {
+            if doc.encrypt_dict is .Some(ed) {
+                core_pdf_dict_write_encrypted_with_scratch(ed.dict, mut out, mut enc, mut ws)?
+            }
+        }
+        .PagesNode(nidx) => core_pages_node_write_direct(doc.pages_tree, nidx, mut out, mut enc, mut ws)?,
+        .Page(pidx) => core_page_write_direct(doc.pages_tree.pages[pidx], mut out, mut enc, mut ws)?,
+        .PageActiveStream(pidx) => {
+            let p = doc.pages_tree.pages[pidx]
+            core_write_mem_stream_dict_direct(p.active_stream, p.active_filter, mut out, mut enc, mut ws)
+        }
+        .PageSealedStream(pidx, sidx) => {
+            let cs = doc.pages_tree.pages[pidx].sealed_streams[sidx]
+            core_write_mem_stream_dict_direct(cs.stream, cs.filter, mut out, mut enc, mut ws)
+        }
+        .Destination(di) => core_pdf_array_write_encrypted_with_scratch(doc.destinations[di].array, mut out, mut enc, mut ws)?,
+        .Outline(oi) => core_pdf_dict_write_encrypted_with_scratch(doc.outlines.items[oi].dict, mut out, mut enc, mut ws)?,
+        .Annotation(ai) => core_pdf_dict_write_encrypted_with_scratch(doc.annotations[ai].dict, mut out, mut enc, mut ws)?,
+        .Shading(si) => core_pdf_dict_write_encrypted_with_scratch(doc.shadings[si].dict, mut out, mut enc, mut ws)?,
+        .ExData(ei) => core_pdf_dict_write_encrypted_with_scratch(doc.exdatas[ei].dict, mut out, mut enc, mut ws)?,
+        .Measure3D(mi) => core_pdf_dict_write_encrypted_with_scratch(doc.measures_3d[mi].dict, mut out, mut enc, mut ws)?,
+        .JavaScript(ji) => core_pdf_dict_write_encrypted_with_scratch(doc.javascripts[ji].dict, mut out, mut enc, mut ws)?,
+        .View3D(vi) => core_pdf_dict_write_encrypted_with_scratch(doc.views_3d[vi].dict, mut out, mut enc, mut ws)?,
+        .U3D(ui) => core_pdf_dict_write_encrypted_with_scratch(doc.u3ds[ui].dict, mut out, mut enc, mut ws)?,
+        .EmbeddedFileData(fi) => core_pdf_dict_write_encrypted_with_scratch(doc.embedded_files[fi].filestream, mut out, mut enc, mut ws)?,
+        .EmbeddedFileSpec(fi) => core_pdf_dict_write_encrypted_with_scratch(doc.embedded_files[fi].dict, mut out, mut enc, mut ws)?,
+        .NameTree => {
+            if doc.embedded_files_tree is .Some(nt) {
+                core_pdf_dict_write_encrypted_with_scratch(nt.dict, mut out, mut enc, mut ws)?
+            }
+        }
+        .NameDict => {
+            if doc.name_dict is .Some(nd) {
+                core_pdf_dict_write_encrypted_with_scratch(nd.dict, mut out, mut enc, mut ws)?
+            }
+        }
+        .IccProfile(pi) => core_pdf_dict_write_encrypted_with_scratch(doc.icc_profiles[pi].dict, mut out, mut enc, mut ws)?,
+        .OutputIntent(oi) => core_pdf_dict_write_encrypted_with_scratch(doc.output_intents[oi].dict, mut out, mut enc, mut ws)?,
+        .Image(ii) => core_pdf_dict_write_encrypted_with_scratch(doc.images[ii].dict, mut out, mut enc, mut ws)?,
+        .ExtGState(ei) => core_pdf_dict_write_encrypted_with_scratch(doc.ext_gstates[ei].dict, mut out, mut enc, mut ws)?,
+    }
+}
+
+priv fn populate_direct_sources(doc: Document, mut sources: Vec<DirectObjSource>) {
+    assign_direct_src(mut sources, doc.catalog.self_ref, .Catalog)
+    assign_direct_src(mut sources, doc.info.self_ref, .Info)
+    for nidx in 0..doc.pages_tree.nodes.len() {
+        assign_direct_src(mut sources, doc.pages_tree.nodes[nidx].self_ref, .PagesNode(nidx))
+    }
+    for pidx in 0..doc.pages_tree.pages.len() {
+        if !doc.pages_tree.pages[pidx].removed {
+            assign_direct_src(mut sources, doc.pages_tree.pages[pidx].self_ref, .Page(pidx))
+            assign_direct_src(mut sources, doc.pages_tree.pages[pidx].active_stream_ref, .PageActiveStream(pidx))
+            let slen = doc.pages_tree.pages[pidx].sealed_streams.len()
+            for sidx in 0..slen {
+                assign_direct_src(
+                    mut sources,
+                    doc.pages_tree.pages[pidx].sealed_streams[sidx].self_ref,
+                    .PageSealedStream(pidx, sidx),
+                )
+            }
+        }
+    }
+    for i in 0..doc.destinations.len() {
+        assign_direct_src(mut sources, doc.destinations[i].self_ref, .Destination(i))
+    }
+    for i in 0..doc.outlines.items.len() {
+        assign_direct_src(mut sources, doc.outlines.items[i].self_ref, .Outline(i))
+    }
+    for i in 0..doc.annotations.len() {
+        assign_direct_src(mut sources, doc.annotations[i].self_ref, .Annotation(i))
+    }
+    for i in 0..doc.shadings.len() {
+        assign_direct_src(mut sources, doc.shadings[i].self_ref, .Shading(i))
+    }
+    for i in 0..doc.exdatas.len() {
+        assign_direct_src(mut sources, doc.exdatas[i].self_ref, .ExData(i))
+    }
+    for i in 0..doc.measures_3d.len() {
+        assign_direct_src(mut sources, doc.measures_3d[i].self_ref, .Measure3D(i))
+    }
+    for i in 0..doc.javascripts.len() {
+        assign_direct_src(mut sources, doc.javascripts[i].self_ref, .JavaScript(i))
+    }
+    for i in 0..doc.views_3d.len() {
+        if doc.views_3d[i].self_ref is .Some(r) {
+            assign_direct_src(mut sources, r, .View3D(i))
+        }
+    }
+    for i in 0..doc.u3ds.len() {
+        assign_direct_src(mut sources, doc.u3ds[i].self_ref, .U3D(i))
+    }
+    for i in 0..doc.embedded_files.len() {
+        assign_direct_src(mut sources, doc.embedded_files[i].filestream_ref, .EmbeddedFileData(i))
+        assign_direct_src(mut sources, doc.embedded_files[i].self_ref, .EmbeddedFileSpec(i))
+    }
+    if doc.embedded_files_tree is .Some(nt) {
+        assign_direct_src(mut sources, nt.self_ref, .NameTree)
+    }
+    if doc.name_dict is .Some(nd) {
+        assign_direct_src(mut sources, nd.self_ref, .NameDict)
+    }
+    for i in 0..doc.icc_profiles.len() {
+        assign_direct_src(mut sources, doc.icc_profiles[i].self_ref, .IccProfile(i))
+    }
+    for i in 0..doc.output_intents.len() {
+        assign_direct_src(mut sources, doc.output_intents[i].self_ref, .OutputIntent(i))
+    }
+    for i in 0..doc.images.len() {
+        assign_direct_src(mut sources, doc.images[i].self_ref, .Image(i))
+    }
+    for i in 0..doc.ext_gstates.len() {
+        assign_direct_src(mut sources, doc.ext_gstates[i].self_ref, .ExtGState(i))
+    }
+    if doc.encrypt_on {
+        if doc.encrypt_dict is .Some(ed) {
+            assign_direct_src(mut sources, ed.self_ref, .EncryptDict)
+        }
+    }
+}
+
 priv fn internal_save_to_stream(mut doc: Document, mut out: MemStream) fails { Error } {
     if doc.pdfa_type != .NonPdfA {
         doc.pdfa_add_xmp_metadata()?
@@ -2516,6 +2779,64 @@ priv fn internal_save_to_stream(mut doc: Document, mut out: MemStream) fails { E
         if doc.images[i].delayed_loading && !doc.images[i].delayed_materialized {
             png_before_write_from_cache(mut doc.images[i])?
         }
+    }
+
+    if doc.xref.start_offset == 0 && doc.xref.prev.is_empty() {
+        core_outline_tree_before_write(mut doc.outlines)?
+        core_pages_tree_prepare_pages_only(mut doc.pages_tree)?
+
+        core_xref_set_root(mut doc.xref, doc.catalog.self_ref)?
+        core_pdf_dict_add_ref(mut doc.xref.trailer, "Info", doc.info.self_ref.id, doc.info.self_ref.gen)?
+
+        let enc_opt: Option<Encrypt> = if doc.encrypt_on {
+            doc.prepare_encryption_ex(false)?
+            if doc.encrypt_dict is .Some(ed) {
+                .Some(core_encrypt_duplicate(ed.attr))
+            } else {
+                fail .DocEncryptDictNotFound
+            }
+        } else {
+            .None
+        }
+
+        let count = doc.xref.entries.len()
+        let sources: Vec<DirectObjSource> = Vec.filled(count, .Stored)
+        populate_direct_sources(doc, mut sources)
+
+        let ws = core_pdf_write_scratch_new()
+        for i in 1..count {
+            let obj_id = i.to_u32()
+            let gen_no = doc.xref.entries[i].gen_no
+            doc.xref.entries[i].byte_offset = core_mem_stream_len(out)
+
+            core_mem_stream_write_uint(mut out, obj_id)
+            core_mem_stream_write_byte(mut out, 0x20)
+            core_mem_stream_write_uint(mut out, gen_no.to_u32())
+            core_mem_stream_write_str(mut out, " obj\n")
+
+            encrypt_init_key_opt(mut enc_opt, obj_id, gen_no)
+            write_direct_object_at(doc, sources[i], i, mut out, mut enc_opt, mut ws)?
+
+            core_mem_stream_write_str(mut out, "\nendobj\n")
+        }
+
+        core_xref_write_table(mut doc.xref, mut out)
+        core_pdf_dict_add_number(mut doc.xref.trailer, "Size", count.to_i32())?
+        core_mem_stream_write_str(mut out, "trailer\n")
+        core_pdf_dict_write(doc.xref.trailer, mut out)?
+        core_mem_stream_write_str(mut out, "\nstartxref\n")
+        out.buf.push_u64(doc.xref.addr)
+        core_mem_stream_write_str(mut out, "\n%%EOF\n")
+
+        for i in 0..doc.images.len() {
+            if doc.images[i].delayed_loading {
+                png_after_write(mut doc.images[i])
+            }
+        }
+        return
+    }
+
+    for i in 0..doc.images.len() {
         core_image_write_to_xref(doc.images[i], mut doc.xref)?
     }
 
@@ -2552,7 +2873,11 @@ priv fn internal_save_to_stream(mut doc: Document, mut out: MemStream) fails { E
 }
 
 priv fn estimate_pdf_size(doc: Document) -> u64 {
-    let est: u64 = 16384 + doc.pages_tree.pages.len() * 1024
+    let est: u64 = 16384
+        + doc.pages_tree.pages.len() * 1024
+        + doc.annotations.len() * 256
+        + doc.outlines.items.len() * 192
+        + doc.destinations.len() * 64
     for i in 0..doc.pages_tree.pages.len() {
         est += core_mem_stream_len(doc.pages_tree.pages[i].active_stream)
     }
@@ -2646,6 +2971,11 @@ priv fn core_document_add_intent(mut doc: Document, intent_idx: u64) fails { Err
 }
 
 
+priv fn core_document_add_page_sized(mut doc: Document, width: f32, height: f32) -> u64 fails { Error } {
+    Document.add_page_sized(mut doc, width, height)?
+}
+
+
 priv fn core_document_add_page(mut doc: Document) -> u64 fails { Error } {
     Document.add_page(mut doc)?
 }
@@ -2713,6 +3043,11 @@ priv fn core_document_create_ext_gstate(mut doc: Document) -> u64 fails { Error 
 
 priv fn core_document_create_javascript(mut doc: Document, code: str) -> u64 fails { Error } {
     Document.create_javascript(mut doc, code)?
+}
+
+
+priv fn core_document_create_outline_for_page_utf8(mut doc: Document, parent_idx: Option<u64>, page_idx: u64, title: str, opened: bool) -> u64 fails { Error } {
+    Document.create_outline_for_page_utf8(mut doc, parent_idx, page_idx, title, opened)?
 }
 
 
@@ -3003,6 +3338,21 @@ priv fn core_document_page_create_3d_view(mut doc: Document, page_idx: u64, u3d_
 
 priv fn core_document_page_create_3dc_3d_measure(mut doc: Document, page_idx: u64, first_anchor: Point3D, text_anchor: Point3D) -> u64 fails { Error } {
     Document.page_create_3dc_3d_measure(mut doc, page_idx, first_anchor, text_anchor)?
+}
+
+
+priv fn core_document_page_create_markup_annot_utf8(mut doc: Document, page_idx: u64, rect: Rect, text: str, subtype: AnnotType) -> u64 fails { Error } {
+    Document.page_create_markup_annot_utf8(mut doc, page_idx, rect, text, subtype)?
+}
+
+
+priv fn core_document_page_create_line_annot_utf8(mut doc: Document, page_idx: u64, text: str) -> u64 fails { Error } {
+    Document.page_create_line_annot_utf8(mut doc, page_idx, text)?
+}
+
+
+priv fn core_document_page_create_stamp_annot_utf8(mut doc: Document, page_idx: u64, rect: Rect, name: StampAnnotName, text: str) -> u64 fails { Error } {
+    Document.page_create_stamp_annot_utf8(mut doc, page_idx, rect, name, text)?
 }
 
 

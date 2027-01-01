@@ -34,6 +34,7 @@ priv struct Font {
 }
 
 /// Validates a `Font` handle (`HPDF_Font_Validate`).
+@inline
 priv fn Font.validate(f: Font) -> bool {
     f.valid && core_font_def_validate(f.fontdef) && core_encoder_validate(f.encoder)
 }
@@ -322,6 +323,7 @@ priv fn core_font_text_width(f: Font, text: [u8]) -> TextWidth fails { Error } {
 }
 
 
+@inline
 priv fn core_font_validate(f: Font) -> bool {
     Font.validate(f)
 }

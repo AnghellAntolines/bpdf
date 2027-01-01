@@ -217,6 +217,7 @@ priv fn close_implicit_text(mut p: PdfPage) {
     close_implicit_text_page(mut p.state.doc.pages_tree.pages[p.page_idx])
 }
 
+@inline
 priv fn apply_text_style_to_page(
     mut page: Page,
     font: Font,
@@ -226,28 +227,50 @@ priv fn apply_text_style_to_page(
         fail .InvalidArgument { detail: "el tamaño de fuente debe ser positivo" }
     }
     let gi = page.gstate.states.len() - 1
+    let gs = page.gstate.states[gi]
+    let leading = if style.leading > 0.0 { style.leading } else { style.size * 1.2 }
+    let render_mode = map_render_mode(style.render_mode)
     let fill_ok = match style.color {
-        .Gray(v) => page.gstate.states[gi].cs_fill == .DeviceGray
-            && page.gstate.states[gi].gray_fill == v,
-        .Rgb { r, g, b } => page.gstate.states[gi].cs_fill == .DeviceRgb
-            && page.gstate.states[gi].rgb_fill.r == r
-            && page.gstate.states[gi].rgb_fill.g == g
-            && page.gstate.states[gi].rgb_fill.b == b,
-        .Cmyk { c, m, y, k } => page.gstate.states[gi].cs_fill == .DeviceCmyk
-            && page.gstate.states[gi].cmyk_fill.c == c
-            && page.gstate.states[gi].cmyk_fill.m == m
-            && page.gstate.states[gi].cmyk_fill.y == y
-            && page.gstate.states[gi].cmyk_fill.k == k,
+        .Gray(v) => gs.cs_fill == .DeviceGray && gs.gray_fill == v,
+        .Rgb { r, g, b } => gs.cs_fill == .DeviceRgb
+            && gs.rgb_fill.r == r && gs.rgb_fill.g == g && gs.rgb_fill.b == b,
+        .Cmyk { c, m, y, k } => gs.cs_fill == .DeviceCmyk
+            && gs.cmyk_fill.c == c && gs.cmyk_fill.m == m
+            && gs.cmyk_fill.y == y && gs.cmyk_fill.k == k,
     }
-    let font_ok = false
-    if page.gstate.states[gi].font_ref is .Some(r) {
-        font_ok = r == font.self_ref && page.gstate.states[gi].font_size == style.size
+    let font_ok = if gs.font_ref is .Some(r) {
+        r == font.self_ref && gs.font_size == style.size
+    } else {
+        false
     }
+    if fill_ok
+        && font_ok
+        && gs.char_space == style.char_space
+        && gs.word_space == style.word_space
+        && gs.text_leading == leading
+        && gs.rendering_mode == render_mode
+    {
+        return
+    }
+    apply_text_style_slow(
+        mut page, font, style, leading, render_mode, fill_ok, font_ok,
+    )?
+}
+
+@cold
+priv fn apply_text_style_slow(
+    mut page: Page,
+    font: Font,
+    style: TextStyle,
+    leading: f32,
+    render_mode: TextRenderingMode,
+    fill_ok: bool,
+    font_ok: bool
+) fails { PdfError } {
+    let gi = page.gstate.states.len() - 1
     let char_ok = page.gstate.states[gi].char_space == style.char_space
     let word_ok = page.gstate.states[gi].word_space == style.word_space
-    let leading = if style.leading > 0.0 { style.leading } else { style.size * 1.2 }
     let leading_ok = page.gstate.states[gi].text_leading == leading
-    let render_mode = map_render_mode(style.render_mode)
     let render_ok = page.gstate.states[gi].rendering_mode == render_mode
 
     if !fill_ok {
@@ -338,6 +361,7 @@ priv fn encode_text_for_font(font: Font, text: str) -> Vec<u8> {
 
 // --- Internal document-level text operations ---
 
+@inline
 priv fn draw_text_with_font(
     mut page: Page,
     font: Font,
@@ -356,6 +380,27 @@ priv fn draw_text_with_font(
         page.implicit_text = true
     }
     unwrap_core(move draw_res, "escribir texto")?
+}
+
+@inline
+priv fn try_draw_ascii_identity_text(
+    mut page: Page,
+    font: Font,
+    raw: [u8],
+    x: f32,
+    y: f32,
+    style: TextStyle
+) -> bool fails { PdfError } {
+    let already_open = page.gmode == GMODE_TEXT_OBJECT
+    if !already_open {
+        unwrap_core(try core_page_begin_text(mut page), "iniciar objeto de texto")?
+        page.implicit_text = true
+    }
+    apply_text_style_to_page(mut page, font, style)?
+    unwrap_core(
+        try core_page_text_out_ascii_fast(mut page, x, y, raw),
+        "escribir texto",
+    )?
 }
 
 priv fn draw_text_rect_with_font(
@@ -397,15 +442,19 @@ priv fn draw_text_for_document(
         fail pdf_error_from_core(.InvalidPage, "dibujar texto")
     }
     let raw: [u8] = text
-    // Raw/UTF-8 fonts consume the str bytes directly (no copy).
-    if mode == .Raw {
+    // Printable ASCII with single-byte identity mapping: validate + measure + emit in one pass.
+    if mode == .Basic && fonts.entries[fi].encode.ascii_identity {
+        if try_draw_ascii_identity_text(
+            mut doc.pages_tree.pages[page_idx], font, raw, x, y, style,
+        )? {
+            return
+        }
+    } else if mode == .Raw {
         draw_text_with_font(
             mut doc.pages_tree.pages[page_idx], font, raw, x, y, style,
         )?
         return
-    }
-    // Printable ASCII with identity mapping needs no copy at all.
-    if mode == .Raw || mode == .Cjk || fonts.entries[fi].encode.ascii_identity {
+    } else if mode == .Cjk {
         let direct_ok = for i in 0..raw.len() {
             let b = raw[i]
             if b < 0x20 || b > 0x7E { break false }
@@ -1198,16 +1247,20 @@ priv fn image_fit_draw(
     close_implicit_text(mut p)
     validate_positive(w, "ancho de imagen")?
     validate_positive(h, "alto de imagen")?
-    if id.idx >= p.state.doc.images.len()
-        || !core_image_validate(p.state.doc.images[id.idx])
-    {
+    if id.idx >= p.state.doc.images.len() {
         fail .ImageDecodeFailed {
             source: "ImageId",
             detail: "imagen no registrada en el documento",
         }
     }
-    let iw = core_image_get_width(p.state.doc.images[id.idx]).to_f32()
-    let ih = core_image_get_height(p.state.doc.images[id.idx]).to_f32()
+    let img_size = try core_image_get_size2(p.state.doc.images[id.idx])
+    let (iw, ih) = match img_size {
+        .Ok(pt) => (pt.x, pt.y),
+        .Err(_) => fail .ImageDecodeFailed {
+            source: "ImageId",
+            detail: "imagen no registrada en el documento",
+        },
+    }
     let (dx, dy, dw, dh) = fit_rect_for_image(x, y, w, h, iw, ih, fit)
     if fit == .Cover {
         unwrap_core(try core_page_gsave(mut p.state.doc.pages_tree.pages[p.page_idx]), "guardar estado")?
@@ -1292,61 +1345,46 @@ pub fn PdfPage.image_raw(
 
 // --- Bookmarks, links, background and rotation ---
 
-priv fn ensure_utf_encoder_for_outline(
+priv fn ensure_utf_encoder_registered(
     mut doc: Document,
     mut fonts: FontRegistry
-) -> Encoder fails { PdfError } {
+) fails { PdfError } {
     if !fonts.utf_ready {
         unwrap_core(try core_document_use_utf_encodings(mut doc), "registrar UTF-8 para marcadores")?
         fonts.utf_ready = true
     }
+}
+
+priv fn ensure_utf_encoder_for_outline(
+    mut doc: Document,
+    mut fonts: FontRegistry
+) -> Encoder fails { PdfError } {
+    ensure_utf_encoder_registered(mut doc, mut fonts)?
     unwrap_core(try core_document_get_encoder(mut doc, ENCODING_UTF8), "obtener encoder UTF-8")?
 }
 
 /// Creates a top-level bookmark targeting the current page; returns its outline index.
 pub fn PdfPage.bookmark(mut p: PdfPage, title: str) -> u64 fails { PdfError } {
-    let dst = unwrap_core(
-        try core_document_page_create_destination(mut p.state.doc, p.page_idx),
-        "destino de marcador",
-    )?
-    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
-    let oi = unwrap_core(
-        try core_document_create_outline(mut p.state.doc, .None, title, .Some(enc)),
+    ensure_utf_encoder_registered(mut p.state.doc, mut p.state.fonts)?
+    unwrap_core(
+        try core_document_create_outline_for_page_utf8(mut p.state.doc,
+            .None, p.page_idx, title, true
+        ),
         "crear marcador",
     )?
-    unwrap_core(
-        try core_document_outline_set_destination(mut p.state.doc, oi, .Some(dst)),
-        "asignar destino a marcador",
-    )?
-    unwrap_core(
-        try core_document_outline_set_opened(mut p.state.doc, oi, true),
-        "abrir marcador",
-    )?
-    oi
 }
 
 /// Creates a nested bookmark under `parent` outline index.
 pub fn PdfPage.bookmark_child(
     mut p: PdfPage, title: str, parent: u64, opened: bool
 ) -> u64 fails { PdfError } {
-    let dst = unwrap_core(
-        try core_document_page_create_destination(mut p.state.doc, p.page_idx),
-        "destino de marcador",
-    )?
-    let enc = ensure_utf_encoder_for_outline(mut p.state.doc, mut p.state.fonts)?
-    let oi = unwrap_core(
-        try core_document_create_outline(mut p.state.doc, .Some(parent), title, .Some(enc)),
+    ensure_utf_encoder_registered(mut p.state.doc, mut p.state.fonts)?
+    unwrap_core(
+        try core_document_create_outline_for_page_utf8(mut p.state.doc,
+            .Some(parent), p.page_idx, title, opened
+        ),
         "crear marcador hijo",
     )?
-    unwrap_core(
-        try core_document_outline_set_destination(mut p.state.doc, oi, .Some(dst)),
-        "asignar destino a marcador",
-    )?
-    unwrap_core(
-        try core_document_outline_set_opened(mut p.state.doc, oi, opened),
-        "estado de marcador",
-    )?
-    oi
 }
 
 /// Adds a URI link annotation over `rect`.
@@ -1571,19 +1609,25 @@ pub fn PdfPage.paragraph_bytes(
 /// Returns metrics for the currently active font, if any.
 pub fn PdfPage.active_font_metrics(p: PdfPage) -> Option<FontMetrics> {
     let page = p.state.doc.pages_tree.pages[p.page_idx]
-    match core_page_get_current_font(page) {
-        .Some(f) => .Some(FontMetrics {
-            name: core_font_get_font_name(f),
-            encoding: core_font_get_encoding_name(f),
-            valid: core_font_validate(f),
-            ascent: core_font_get_ascent(f),
-            descent: core_font_get_descent(f),
-            x_height: core_font_get_x_height(f),
-            cap_height: core_font_get_cap_height(f),
-            bbox: core_font_get_bbox(f),
-        }),
-        .None => .None,
+    if !core_page_validate(page) {
+        return .None
     }
+    if core_g_state_stack_current(page.gstate).font_idx is .Some(idx) {
+        if idx < page.page_fonts.len() {
+            let e = page.page_fonts[idx]
+            return .Some(FontMetrics {
+                name: e.font_name.clone(),
+                encoding: e.encoding_name.clone(),
+                valid: e.valid,
+                ascent: e.ascent.to_i32(),
+                descent: e.descent.to_i32(),
+                x_height: e.x_height.to_u32(),
+                cap_height: e.cap_height.to_u32(),
+                bbox: e.font_bbox,
+            })
+        }
+    }
+    .None
 }
 
 /// Returns the active fill color if it can be represented by a color space.

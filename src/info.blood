@@ -181,6 +181,23 @@ priv fn core_info_new(self_ref: ObjRef) -> Info {
 }
 
 
+priv fn Info.set_attr_utf8(mut info: Info, info_type: InfoType, value: str) fails { Error } {
+    if info_type is .CreationDate | .ModDate {
+        fail .InvalidParameter
+    }
+    let key = info_type_name(info_type)
+    if info_type == .Trapped {
+        core_pdf_dict_add_name(mut info.dict, key, value)?
+        return
+    }
+    let s = core_pdf_obj_string_utf16be(value)?
+    core_pdf_dict_add(mut info.dict, key, move s)?
+}
+
+priv fn core_info_set_attr_utf8(mut info: Info, info_type: InfoType, value: str) fails { Error } {
+    Info.set_attr_utf8(mut info, info_type, value)?
+}
+
 priv fn core_info_set_attr_bytes_with_encoder(mut info: Info, info_type: InfoType, value: [u8], encoder: Option<Encoder>) fails { Error } {
     Info.set_attr_bytes_with_encoder(mut info, info_type, value, encoder)?
 }

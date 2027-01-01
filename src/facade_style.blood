@@ -523,7 +523,9 @@ priv fn encode_text_with_cache(
 
 /// Cached resolved font registered inside a `Pdf`/`PdfPage` state.
 priv struct FontCacheEntry {
-    pub key: str,
+    pub spec: FontSpec,
+    pub mem_len: u64,
+    pub mem_sum: u64,
     pub font: Font,
     pub encode: FontEncodeCache,
     pub slot: u64,
@@ -532,6 +534,8 @@ priv struct FontCacheEntry {
 /// Per-document font cache and lazy CJK/UTF-8 registration flags.
 priv struct FontRegistry {
     pub entries: Vec<FontCacheEntry>,
+    pub slot_to_idx: [u64; 19],
+    pub last_custom_idx: u64,
     pub utf_ready: bool,
     pub jp_ready: bool,
     pub kr_ready: bool,
@@ -543,6 +547,8 @@ priv struct FontRegistry {
 priv fn font_registry_new() -> FontRegistry {
     FontRegistry {
         entries: Vec.new(),
+        slot_to_idx: [std.u64.MAX; 19],
+        last_custom_idx: std.u64.MAX,
         utf_ready: false,
         jp_ready: false,
         kr_ready: false,
@@ -716,7 +722,110 @@ priv fn resolve_font_value(
     }
 }
 
+priv fn opt_str_eq(a: Option<str>, b: Option<str>) -> bool {
+    match (a, b) {
+        (.None, .None) => true,
+        (.Some(sa), .Some(sb)) => sa == sb,
+        _ => false,
+    }
+}
+
+priv fn font_spec_clone(spec: FontSpec) -> FontSpec {
+    match spec {
+        .Helvetica => .Helvetica,
+        .HelveticaBold => .HelveticaBold,
+        .HelveticaOblique => .HelveticaOblique,
+        .HelveticaBoldOblique => .HelveticaBoldOblique,
+        .TimesRoman => .TimesRoman,
+        .TimesBold => .TimesBold,
+        .TimesItalic => .TimesItalic,
+        .TimesBoldItalic => .TimesBoldItalic,
+        .Courier => .Courier,
+        .CourierBold => .CourierBold,
+        .CourierOblique => .CourierOblique,
+        .CourierBoldOblique => .CourierBoldOblique,
+        .Symbol => .Symbol,
+        .ZapfDingbats => .ZapfDingbats,
+        .CjkJp => .CjkJp,
+        .CjkJpGothic => .CjkJpGothic,
+        .CjkKr => .CjkKr,
+        .CjkCns => .CjkCns,
+        .CjkCnt => .CjkCnt,
+        .CjkCustom { lang, font_name, encoding } => .CjkCustom {
+            lang: lang,
+            font_name: font_name.clone(),
+            encoding: encoding.clone(),
+        },
+        .TtfFile { path, embedding } => .TtfFile { path: path.clone(), embedding: embedding },
+        .TtfFile2 { path, index, embedding } => .TtfFile2 { path: path.clone(), index: index, embedding: embedding },
+        .TtfFileEncoded { path, embedding, encoding } => .TtfFileEncoded {
+            path: path.clone(),
+            embedding: embedding,
+            encoding: encoding.clone(),
+        },
+        .TtfMemory { embedding, .. } => .TtfMemory { data: Vec.new(), embedding: embedding },
+        .TtfMemoryEncoded { embedding, encoding, .. } => .TtfMemoryEncoded {
+            data: Vec.new(),
+            embedding: embedding,
+            encoding: encoding.clone(),
+        },
+        .Type1File { afm, pfb } => {
+            let pfb_c: Option<str> = match pfb {
+                .Some(s) => .Some(s.clone()),
+                .None => .None,
+            }
+            .Type1File { afm: afm.clone(), pfb: pfb_c }
+        }
+        .Named { name, encoding } => {
+            let enc_c: Option<str> = match encoding {
+                .Some(s) => .Some(s.clone()),
+                .None => .None,
+            }
+            .Named { name: name.clone(), encoding: enc_c }
+        }
+    }
+}
+
+priv fn font_spec_mem_sig(spec: FontSpec) -> (u64, u64) {
+    match spec {
+        .TtfMemory { data, .. } => (data.len(), bytes_checksum(data.view_of())),
+        .TtfMemoryEncoded { data, .. } => (data.len(), bytes_checksum(data.view_of())),
+        _ => (0, 0),
+    }
+}
+
+priv fn font_cache_entry_matches(entry: FontCacheEntry, spec: FontSpec, mem_len: u64, mem_sum: u64) -> bool {
+    match (entry.spec, spec) {
+        (.CjkCustom { lang: l1, font_name: n1, encoding: e1 }, .CjkCustom { lang: l2, font_name: n2, encoding: e2 }) => {
+            l1 == l2 && n1 == n2 && e1 == e2
+        }
+        (.TtfFile { path: p1, embedding: b1 }, .TtfFile { path: p2, embedding: b2 }) => {
+            b1 == b2 && p1 == p2
+        }
+        (.TtfFile2 { path: p1, index: i1, embedding: b1 }, .TtfFile2 { path: p2, index: i2, embedding: b2 }) => {
+            i1 == i2 && b1 == b2 && p1 == p2
+        }
+        (.TtfFileEncoded { path: p1, embedding: b1, encoding: e1 }, .TtfFileEncoded { path: p2, embedding: b2, encoding: e2 }) => {
+            b1 == b2 && p1 == p2 && e1 == e2
+        }
+        (.TtfMemory { embedding: b1, .. }, .TtfMemory { embedding: b2, .. }) => {
+            b1 == b2 && entry.mem_len == mem_len && entry.mem_sum == mem_sum
+        }
+        (.TtfMemoryEncoded { embedding: b1, encoding: e1, .. }, .TtfMemoryEncoded { embedding: b2, encoding: e2, .. }) => {
+            b1 == b2 && entry.mem_len == mem_len && entry.mem_sum == mem_sum && e1 == e2
+        }
+        (.Type1File { afm: a1, pfb: p1 }, .Type1File { afm: a2, pfb: p2 }) => {
+            a1 == a2 && opt_str_eq(p1, p2)
+        }
+        (.Named { name: n1, encoding: e1 }, .Named { name: n2, encoding: e2 }) => {
+            n1 == n2 && opt_str_eq(e1, e2)
+        }
+        _ => false,
+    }
+}
+
 /// Resolves `spec` to a cached `Font` index, loading/registering it on first use.
+@inline
 priv fn font_registry_resolve(
     mut reg: FontRegistry,
     mut doc: Document,
@@ -724,31 +833,64 @@ priv fn font_registry_resolve(
 ) -> u64 needs { std.sys.Fs } fails { PdfError } {
     let slot = spec.simple_slot()
     if slot > 0 {
-        for i in 0..reg.entries.len() {
-            if reg.entries[i].slot == slot {
-                return i
-            }
+        let cached = reg.slot_to_idx[slot]
+        if cached < reg.entries.len() {
+            return cached
         }
-        let key = spec.key()
+    }
+    font_registry_resolve_slow(mut reg, mut doc, spec, slot)?
+}
+
+@cold
+priv fn font_registry_resolve_slow(
+    mut reg: FontRegistry,
+    mut doc: Document,
+    spec: FontSpec,
+    slot: u64
+) -> u64 needs { std.sys.Fs } fails { PdfError } {
+    if slot > 0 {
+        let spec_copy = font_spec_clone(spec)
         let font = resolve_font_value(mut doc, mut reg, spec)?
         let encode = font_encode_cache_build(font)
+        let idx = reg.entries.len()
         reg.entries.push(FontCacheEntry {
-            key: key, font: move font, encode: move encode, slot: slot
+            spec: move spec_copy, mem_len: 0, mem_sum: 0, font: move font, encode: move encode, slot: slot
         })
-        return reg.entries.len() - 1
+        reg.slot_to_idx[slot] = idx
+        return idx
     }
-    let key = spec.key()
+    let (mem_len, mem_sum) = font_spec_mem_sig(spec)
+    let last = reg.last_custom_idx
+    if last < reg.entries.len() && reg.entries[last].slot == 0
+        && font_cache_entry_matches(reg.entries[last], spec, mem_len, mem_sum)
+    {
+        return last
+    }
     for i in 0..reg.entries.len() {
-        if reg.entries[i].slot == 0 && reg.entries[i].key == key {
+        if reg.entries[i].slot == 0 && font_cache_entry_matches(reg.entries[i], spec, mem_len, mem_sum) {
+            reg.last_custom_idx = i
             return i
         }
     }
+    let spec_copy = font_spec_clone(spec)
     let font = resolve_font_value(mut doc, mut reg, spec)?
     let encode = font_encode_cache_build(font)
+    let idx = reg.entries.len()
     reg.entries.push(FontCacheEntry {
-        key: key, font: move font, encode: move encode, slot: 0
+        spec: move spec_copy, mem_len: mem_len, mem_sum: mem_sum, font: move font, encode: move encode, slot: 0
     })
-    reg.entries.len() - 1
+    reg.last_custom_idx = idx
+    idx
+}
+
+/// Encodes `text` using the registry entry matching `font_ref`, if cached.
+priv fn font_registry_encode_by_ref(reg: FontRegistry, font_ref: ObjRef, text: str) -> Option<Vec<u8>> {
+    for i in 0..reg.entries.len() {
+        if reg.entries[i].font.self_ref == font_ref {
+            return .Some(encode_text_with_cache(reg.entries[i].font, reg.entries[i].encode, text))
+        }
+    }
+    .None
 }
 
 /// Encodes `text` for cached registry font `font_idx`.

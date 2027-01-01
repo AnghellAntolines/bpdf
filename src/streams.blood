@@ -61,6 +61,7 @@ priv fn MemStream.from_bytes(data: [u8]) -> MemStream {
     MemStream { buf: b, r_pos: 0 }
 }
 
+@inline
 priv fn MemStream.len(s: MemStream) -> u64 {
     s.buf.len()
 }
@@ -99,6 +100,7 @@ priv fn MemStream.validate(s: MemStream) -> bool {
 priv fn MemStream.flush(_s: MemStream) {
 }
 
+@inline
 priv fn MemStream.is_empty(s: MemStream) -> bool {
     s.buf.is_empty()
 }
@@ -111,6 +113,7 @@ priv fn MemStream.eof(s: MemStream) -> bool {
     s.r_pos >= s.buf.len()
 }
 
+@inline
 priv fn MemStream.view_of(s: MemStream) -> [u8] {
     s.buf.view_of()
 }
@@ -178,26 +181,32 @@ priv fn MemStream.read_ln(mut s: MemStream) -> Option<Vec<u8>> {
     .Some(line)
 }
 
+@inline
 priv fn MemStream.write(mut s: MemStream, data: [u8]) {
     s.buf.push_bytes(data)
 }
 
+@inline
 priv fn MemStream.write_byte(mut s: MemStream, b: u8) {
     s.buf.push_byte(b)
 }
 
+@inline
 priv fn MemStream.write_str(mut s: MemStream, text: str) {
     s.buf.push_str(text)
 }
 
+@inline
 priv fn MemStream.write_int(mut s: MemStream, val: i32) {
     push_itoa(mut s.buf, val)
 }
 
+@inline
 priv fn MemStream.write_uint(mut s: MemStream, val: u32) {
     s.buf.push_u64(val.to_u64())
 }
 
+@inline
 priv fn MemStream.write_real(mut s: MemStream, val: f32) {
     push_ftoa(mut s.buf, val)
 }
@@ -207,11 +216,13 @@ priv const HEX_UPPER_TABLE: [u8; 16] = [
     0x38, 0x39, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46,
 ]
 
+@inline(always)
 priv fn hex_upper(nibble: u8) -> u8 {
     HEX_UPPER_TABLE[(nibble & 0x0F).to_u64()]
 }
 
 /// Writes a PDF name (`/Name`), escaping special bytes as `#XX` (up to `LIMIT_MAX_NAME_LEN`).
+@inline
 priv fn MemStream.write_escape_name(mut s: MemStream, name: str) {
     let bytes: [u8] = name
     let len = if bytes.len() > LIMIT_MAX_NAME_LEN { LIMIT_MAX_NAME_LEN } else { bytes.len() }
@@ -219,7 +230,7 @@ priv fn MemStream.write_escape_name(mut s: MemStream, name: str) {
     let start: u64 = 0
     for i in 0..len {
         let c = bytes[i]
-        if c == 0x20 || needs_escape(c) {
+        if needs_name_escape(c) {
             if i > start {
                 s.buf.push_bytes(bytes[start..i])
             }
@@ -235,6 +246,7 @@ priv fn MemStream.write_escape_name(mut s: MemStream, name: str) {
 }
 
 /// Writes a PDF literal string `(...)`, escaping special bytes as `\OOO` octal.
+@inline
 priv fn MemStream.write_escape_text(mut s: MemStream, text: [u8]) {
     s.buf.push_byte(0x28) // '('
     let n = text.len()
@@ -363,6 +375,7 @@ priv fn core_mem_stream_from_bytes(data: [u8]) -> MemStream {
 }
 
 
+@inline
 priv fn core_mem_stream_len(s: MemStream) -> u64 {
     MemStream.len(s)
 }
@@ -403,6 +416,7 @@ priv fn core_mem_stream_validate(s: MemStream) -> bool {
 }
 
 
+@inline
 priv fn core_mem_stream_view_of(s: MemStream) -> [u8] {
     MemStream.view_of(s)
 }
@@ -413,56 +427,67 @@ priv fn core_mem_stream_with_capacity(cap: u64) -> MemStream {
 }
 
 
+@inline
 priv fn core_mem_stream_write(mut s: MemStream, data: [u8]) {
     MemStream.write(mut s, data)
 }
 
 
+@inline
 priv fn core_mem_stream_write_byte(mut s: MemStream, b: u8) {
     MemStream.write_byte(mut s, b)
 }
 
 
+@inline
 priv fn core_mem_stream_write_escape_name(mut s: MemStream, name: str) {
     MemStream.write_escape_name(mut s, name)
 }
 
 
+@inline
 priv fn core_mem_stream_write_escape_str(mut s: MemStream, text: str) {
     MemStream.write_escape_str(mut s, text)
 }
 
 
+@inline
 priv fn core_mem_stream_write_int(mut s: MemStream, val: i32) {
     MemStream.write_int(mut s, val)
 }
 
 
+@inline
 priv fn core_mem_stream_write_real(mut s: MemStream, val: f32) {
     MemStream.write_real(mut s, val)
 }
 
 
+@inline
 priv fn core_mem_stream_write_str(mut s: MemStream, text: str) {
     MemStream.write_str(mut s, text)
 }
 
 
+@inline
 priv fn core_mem_stream_write_uint(mut s: MemStream, val: u32) {
     MemStream.write_uint(mut s, val)
 }
 
 
+@inline
 priv fn core_mem_stream_is_empty(s: MemStream) -> bool {
     MemStream.is_empty(s)
 }
 
 
+@inline
 priv fn core_mem_stream_write_binary(mut s: MemStream, data: [u8]) {
     MemStream.write_binary(mut s, data)
 }
 
 
+@inline
 priv fn core_mem_stream_write_escape_text(mut s: MemStream, text: [u8]) {
     MemStream.write_escape_text(mut s, text)
 }

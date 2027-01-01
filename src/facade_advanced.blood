@@ -427,6 +427,9 @@ pub fn bpdf_version() -> str { get_version() }
 /// Resets the document contents, preserving compression mode.
 pub fn Pdf.reset(mut pdf: Pdf) fails { PdfError } {
     unwrap_core(try core_document_new_doc(mut pdf.state.doc), "reiniciar documento")?
+    pdf.state.fonts = font_registry_new()
+    pdf.state.footer_pages.clear()
+    pdf.state.footer_applied = false
 }
 
 /// Returns whether the underlying document handle is open and valid.
@@ -946,17 +949,17 @@ pub fn PdfPage.end_text(mut p: PdfPage) fails { PdfError } {
     unwrap_core(try core_page_end_text(mut p.state.doc.pages_tree.pages[p.page_idx]), "cerrar texto")?
 }
 
-priv fn active_font_for_text(p: PdfPage) -> Font fails { PdfError } {
+priv fn encode_current_text(p: PdfPage, text: str) -> Vec<u8> fails { PdfError } {
     let page = p.state.doc.pages_tree.pages[p.page_idx]
+    if core_page_get_current_font_ref(page) is .Some(fref) {
+        if font_registry_encode_by_ref(p.state.fonts, fref, text) is .Some(bytes) {
+            return bytes
+        }
+    }
     if core_page_get_current_font(page) is .Some(f) {
-        return f
+        return font_registry_encode_font(p.state.fonts, f, text)
     }
     fail .FontNotFound { name: "texto activo", detail: "no hay fuente activa; use begin_text" }
-}
-
-priv fn encode_current_text(p: PdfPage, text: str) -> Vec<u8> fails { PdfError } {
-    let font = active_font_for_text(p)?
-    font_registry_encode_font(p.state.fonts, font, text)
 }
 
 /// Shows `text` at the current text position (`Tj`).
@@ -994,13 +997,17 @@ pub fn PdfPage.show_text_next_line_ex(
 pub fn PdfPage.show_text_array(
     mut p: PdfPage, runs: [TextRun]
 ) fails { PdfError } {
-    let font = active_font_for_text(p)?
+    let page = p.state.doc.pages_tree.pages[p.page_idx]
+    let fref_opt = core_page_get_current_font_ref(page)
+    if fref_opt.is_none() {
+        fail .FontNotFound { name: "texto activo", detail: "no hay fuente activa; use begin_text" }
+    }
     let items: Vec<TextArrayItem> = Vec.with_capacity(runs.len())
     for i in 0..runs.len() {
         match runs[i] {
             .Kern(k) => items.push(TextArrayItem.Kern(k)),
             .Text(txt) => {
-                let encoded = font_registry_encode_font(p.state.fonts, font, txt)
+                let encoded = encode_current_text(p, txt)?
                 items.push(TextArrayItem.TextBytes(move encoded))
             }
         }

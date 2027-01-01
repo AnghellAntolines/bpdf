@@ -149,7 +149,7 @@ priv fn Annotation.new(
     rect: Rect
 ) -> Annotation fails { Error } {
     let nr = normalize_rect(rect)
-    let dict = core_pdf_dict_new()
+    let dict = core_pdf_dict_with_capacity(6)
     core_pdf_dict_add(mut dict, "Rect", .Array(core_pdf_array_from_box(nr)?))?
     core_pdf_dict_add_name(mut dict, "Type", "Annot")?
     core_pdf_dict_add_name(mut dict, "Subtype", annot_type_name(annot_type))?
@@ -169,6 +169,20 @@ priv fn Annotation.widget_new(
     rect: Rect
 ) -> Annotation fails { Error } {
     Annotation.new(self_ref, doc_id, .Widget, rect)?
+}
+
+/// Creates a Link annotation targeting an optional pre-validated `ObjRef`.
+priv fn Annotation.link_new_ref(
+    self_ref: ObjRef,
+    doc_id: u64,
+    rect: Rect,
+    dst_ref: Option<ObjRef>
+) -> Annotation fails { Error } {
+    let annot = Annotation.new(self_ref, doc_id, .Link, rect)?
+    if dst_ref is .Some(r) {
+        core_pdf_dict_add_ref(mut annot.dict, "Dest", r.id, r.gen)?
+    }
+    annot
 }
 
 /// Creates a Link annotation targeting an optional `Destination` (`HPDF_LinkAnnot_New`).
@@ -199,7 +213,7 @@ priv fn Annotation.uri_link_new(
         fail .InvalidUri
     }
     let annot = Annotation.new(self_ref, doc_id, .Link, rect)?
-    let action = core_pdf_dict_new()
+    let action = core_pdf_dict_with_capacity(3)
     core_pdf_dict_add_name(mut action, "Type", "Action")?
     core_pdf_dict_add_name(mut action, "S", "URI")?
     core_pdf_dict_add(mut action, "URI", core_pdf_obj_string_from_str(uri)?)?
@@ -243,6 +257,19 @@ priv fn Annotation.annot_3d_new(
 
 /// Creates a markup annotation (`Text`, `FreeText`, `Line`, `Square`, `Circle`, `Highlight`, etc.)
 /// with UTF-8/ASCII `text` and optional `Encoder` (`HPDF_MarkupAnnot_New`).
+priv fn Annotation.markup_new_utf8(
+    self_ref: ObjRef,
+    doc_id: u64,
+    rect: Rect,
+    text: str,
+    subtype: AnnotType
+) -> Annotation fails { Error } {
+    let annot = Annotation.new(self_ref, doc_id, subtype, rect)?
+    let s = core_pdf_obj_string_utf16be(text)?
+    core_pdf_dict_add(mut annot.dict, "Contents", move s)?
+    annot
+}
+
 priv fn Annotation.markup_new(
     self_ref: ObjRef,
     doc_id: u64,
@@ -288,6 +315,20 @@ priv fn Annotation.popup_new(
 }
 
 /// Creates a Stamp annotation (`HPDF_StampAnnot_New`).
+priv fn Annotation.stamp_new_utf8(
+    self_ref: ObjRef,
+    doc_id: u64,
+    rect: Rect,
+    name: StampAnnotName,
+    text: str
+) -> Annotation fails { Error } {
+    let annot = Annotation.new(self_ref, doc_id, .Stamp, rect)?
+    core_pdf_dict_add_name(mut annot.dict, "Name", stamp_annot_name_str(name))?
+    let s = core_pdf_obj_string_utf16be(text)?
+    core_pdf_dict_add(mut annot.dict, "Contents", move s)?
+    annot
+}
+
 priv fn Annotation.stamp_new(
     self_ref: ObjRef,
     doc_id: u64,
@@ -1016,8 +1057,23 @@ priv fn core_annotation_annot_3d_new(self_ref: ObjRef, doc_id: u64, rect: Rect, 
 }
 
 
+priv fn core_annotation_link_new_ref(self_ref: ObjRef, doc_id: u64, rect: Rect, dst_ref: Option<ObjRef>) -> Annotation fails { Error } {
+    Annotation.link_new_ref(self_ref, doc_id, rect, dst_ref)?
+}
+
+
 priv fn core_annotation_link_new(self_ref: ObjRef, doc_id: u64, rect: Rect, dst: Option<Destination>) -> Annotation fails { Error } {
     Annotation.link_new(self_ref, doc_id, rect, dst)?
+}
+
+
+priv fn core_annotation_markup_new_utf8(self_ref: ObjRef, doc_id: u64, rect: Rect, text: str, subtype: AnnotType) -> Annotation fails { Error } {
+    Annotation.markup_new_utf8(self_ref, doc_id, rect, text, subtype)?
+}
+
+
+priv fn core_annotation_stamp_new_utf8(self_ref: ObjRef, doc_id: u64, rect: Rect, name: StampAnnotName, text: str) -> Annotation fails { Error } {
+    Annotation.stamp_new_utf8(self_ref, doc_id, rect, name, text)?
 }
 
 
