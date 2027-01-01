@@ -27,6 +27,3 @@ Estas reglas aplican a **todas las interacciones futuras** sobre este repositori
    - La fachada (`src/facade*.blood`) es la **única superficie pública** (`pub`) de `bpdf`; toda funcionalidad de alto nivel va en `src/facade*.blood`, delegando en el núcleo interno sin duplicar lógica pesada ni resucitar copias por página.
    - El código portado de `libharu` (`lib.blood`, `src/*.blood` que no son `facade*.blood` y `src/cjk/*.blood`) es **privado/interno (`priv`)** como backend exclusivo de la fachada: no exportar sus símbolos como `pub`, no exponer tipos del núcleo en firmas `pub` de la fachada y no añadir marcas `Deprecated:`/`DEPRECATED`. Conservar sus tests internos en verde.
    - La fachada `src/facade*.blood` debe cubrir todas las acciones (incluidas anotaciones, U3D/3D, cifrado, PDF/A, imágenes y configuración avanzada); añadir tests en `src/facade_tests.blood` y ejemplos compilables en `examples/`.
-
-5. **Refactor de privatización (`PLAN_REFACTOR_NUCLEO.md`):**
-   - Completado: el núcleo libharu es privado (`priv`) con puentes internos por archivo, sin marcas de deprecación y con la fachada como única API pública exportada.
