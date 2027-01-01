@@ -1,15 +1,19 @@
-# bpdf — PDF en Blood puro con fachada amigable
+# bpdf — Generación de PDF en Blood puro
 
 `bpdf` es un portado completo de `libharu` 2.4.6 a Blood puro (`deps: []`, solo
-la biblioteca estándar `std`). Su única API pública es la **fachada amigable**
-(`src/facade*.blood`) para generar informes, facturas, constancias, gráficos,
-anotaciones, cifrado, PDF/A, CJK y 3D/U3D sin tocar estructuras internas.
+la biblioteca estándar `std`), creado para aportar una librería PDF nativa y
+de alto rendimiento al ecosistema de Blood. Su única API pública es la
+**fachada amigable** (`src/facade*.blood`) para generar informes, facturas,
+libros, gráficos, anotaciones, cifrado RC4, PDF/A, texto CJK y escenas 3D/U3D
+sin tocar estructuras internas ni enlazar bibliotecas C.
 
 - **Fachada pública (`src/facade*.blood`)**: `Pdf`, `PdfPage`, `TextStyle`,
   `FontSpec`, `Color`, `Table`, `Metadata`, `EncryptionSpec`, `Rect`, `Point`,
   `PdfError`, etc. Delega en el núcleo interno y cachea fuentes por documento.
 - **Núcleo interno privado (`lib.blood` + `src/*.blood`)**: implementación
-  privada portada 1:1 desde `libharu` (no exportada fuera del paquete).
+  privada portada 1:1 desde `libharu` (encapsulada con `priv` y sin exportar).
+
+> **Contenido:** [Rendimiento vs. libharu](#comparación-de-rendimiento-vs-libharu-c) · [Instalación](#instalación-y-requisitos) · [Inicio rápido](#inicio-rápido-10-líneas) · [Texto y fuentes](#texto-y-fuentes) · [Gráficos](#colores-formas-y-estado-gráfico) · [Imágenes](#imágenes) · [Tablas](#tablas-encabezados-y-paginación) · [PDF/A y Cifrado](#cifrado-marcadores-enlaces-adjuntos-y-pdfa) · [Ejemplos](#ejemplos-compilables) · [Colaborar y Licencia](#contribuciones-y-licencia)
 
 ## Comparación de rendimiento vs. `libharu` (C)
 
@@ -20,21 +24,21 @@ externas:
 
 | Modo | Compresión | `libharu` 2.4.6 (C `-O3`) | `bpdf` (Blood `--release --opt 3`) | Speedup (`C / Blood`) |
 |---|---:|---:|---:|---:|
-| `cjk` | `0` | 27.70 ms (209,125 B) | 6.12 ms (213,416 B) | **4.52x** |
-| `cjk` | `1` | 34.46 ms (75,442 B) | 9.71 ms (72,024 B) | **3.55x** |
-| `latin` | `0` | 7.97 ms (396,023 B) | 4.57 ms (393,811 B) | **1.74x** |
-| `latin` | `1` | 23.52 ms (67,644 B) | 10.00 ms (61,446 B) | **2.35x** |
-| `images` | `0` | 3.95 ms (150,810 B) | 2.34 ms (145,310 B) | **1.69x** |
-| `images` | `1` | 15.25 ms (122,767 B) | 3.36 ms (116,854 B) | **4.53x** |
-| `fonts` | `0` | 9.99 ms (396,810 B) | 5.35 ms (392,898 B) | **1.87x** |
-| `fonts` | `1` | 25.09 ms (151,292 B) | 11.24 ms (144,777 B) | **2.23x** |
-| `extras` | `0` | 4.55 ms (99,393 B) | 2.65 ms (103,977 B) | **1.72x** |
-| `extras` | `1` | 15.72 ms (101,632 B) | 3.76 ms (104,698 B) | **4.18x** |
-| `encrypt` | `0` | 11.51 ms (397,397 B) | 6.44 ms (395,266 B) | **1.79x** |
-| `encrypt` | `1` | 24.94 ms (68,827 B) | 10.21 ms (62,742 B) | **2.44x** |
+| `cjk` | `0` | 25.70 ms (209,125 B) | 5.59 ms (213,416 B) | **4.60x** |
+| `cjk` | `1` | 32.05 ms (75,442 B) | 9.21 ms (72,024 B) | **3.48x** |
+| `latin` | `0` | 7.55 ms (396,023 B) | 4.16 ms (393,811 B) | **1.82x** |
+| `latin` | `1` | 21.75 ms (67,644 B) | 8.89 ms (61,446 B) | **2.45x** |
+| `images` | `0` | 3.27 ms (150,810 B) | 1.88 ms (145,310 B) | **1.74x** |
+| `images` | `1` | 14.15 ms (122,767 B) | 3.14 ms (116,854 B) | **4.51x** |
+| `fonts` | `0` | 9.13 ms (396,810 B) | 4.72 ms (392,898 B) | **1.94x** |
+| `fonts` | `1` | 23.97 ms (151,292 B) | 10.34 ms (144,777 B) | **2.32x** |
+| `extras` | `0` | 4.57 ms (99,393 B) | 2.30 ms (103,977 B) | **1.99x** |
+| `extras` | `1` | 15.01 ms (101,632 B) | 3.41 ms (104,698 B) | **4.40x** |
+| `encrypt` | `0` | 11.20 ms (397,397 B) | 5.91 ms (395,266 B) | **1.90x** |
+| `encrypt` | `1` | 23.59 ms (68,827 B) | 9.64 ms (62,742 B) | **2.45x** |
 
-- **Rango de aceleración:** entre **1.69x** y **4.53x** más rápido que `libharu` en C (`-O3`).
-- **Compilación comparada:** `libharu` 2.4.6 (`gcc -O3 -DNDEBUG` contra `libhpdf.a` en Release) vs. `bpdf` en Blood `0.0.28` (`--release --opt 3`).
+- **Rango de aceleración:** entre **1.74x** y **4.60x** más rápido que `libharu` en C (`-O3`).
+- **Compilación comparada:** `libharu` 2.4.6 (`gcc -O3 -DNDEBUG` contra `libhpdf.a` en Release) vs. `bpdf` en Blood `0.0.30` (`--release --opt 3`).
 - **Metodología:** 100 páginas (`pages=100`), 3 repeticiones por página (`reps=3`), 7 corridas por caso (`runs=7`) intercaladas en orden aleatorio; se reporta la mediana en milisegundos y el tamaño del PDF resultante en bytes.
 - **Modos probados:** texto CJK (`cjk`), texto Latino/WinAnsi (`latin`), imágenes (`images`), fuentes (`fonts`), anotaciones/enlaces/marcadores (`extras`) y cifrado RC4 (`encrypt`), con compresión desactivada (`0`) y activada (`1`).
 
@@ -44,6 +48,26 @@ Para reproducir la comparativa localmente:
 bash bench/build_bench.sh /tmp/opencode/bpdf-bench
 python3 bench/run_compare.py /tmp/opencode/bpdf-bench 100 3 7
 ```
+
+*(Opcional: solo necesario si quieres compilar el binario C original de `libharu` con `cmake` y `gcc` tras ejecutar `bash scripts/setup_upstream.sh`; `bpdf` no usa bibliotecas C ni externas.)*
+
+## Instalación y requisitos
+
+- **Blood** `v0.0.30` o compatible y **Clang 16+**.
+- **Sin dependencias externas:** `bpdf` usa únicamente `std` (`deps: []`) y no requiere compilar `libharu` ni bibliotecas C para usarse en tu aplicación.
+
+Añade `bpdf` en el `package.blood` de tu proyecto:
+
+```blood
+Dep {
+    name: "bpdf",
+    source: .Git { url: "https://github.com/AnghellAntolines/bpdf.git", branch: "main" },
+    caps: [.Fs],
+}
+```
+
+Si trabajas en local dentro de un workspace, también puedes enlazarlo con
+`source: .Path { path: "../bpdf" }`.
 
 ## Inicio rápido (10 líneas)
 
@@ -227,7 +251,7 @@ p.link_uri(Rect.new(60.0, 700.0, 260.0, 730.0), "https://libharu.org")?
 p.next_page()?
 p.link_page(Rect.new(60.0, 700.0, 260.0, 730.0), id1)?
 
-// A documentos avanzados desde Pdf
+// Acciones avanzadas a nivel de documento (`Pdf`)
 let _bm2 = pdf.outline(OutlineSpec.new("Capítulo dos", id2))?
 pdf.link(id2, Rect.new(60.0, 660.0, 260.0, 690.0), "https://example.com")?
 pdf.attach_bytes("nota.txt", std.bytes.of_str("adjunto").view_of())?
@@ -314,73 +338,64 @@ Variantes: `Io`, `FontNotFound`, `ImageDecodeFailed`, `PathOutOfRange`,
 `LayoutOverflow`, `InvalidArgument` y `Core { code, detail, context }`.
 `PdfError.message(e)` devuelve un mensaje descriptivo en español.
 
-## Cobertura de la fachada
-
-La fachada (`src/facade*.blood`) es la **única API pública** del paquete y
-cubre todas las acciones del port de `libharu`: configuración de documento
-(versión, layout, modo, preferencias, metadatos, gestión de páginas), estado
-gráfico extendido, operadores avanzados de página/texto/color, introspección de
-fuentes y encoders, imágenes/máscaras/XObjects, cifrado granular, PDF/A e ICC,
-etiquetas de página, destinos/OpenAction, marcadores, adjuntos con metadatos,
-**todas las anotaciones** (texto, FreeText, línea, widget, enlace, marcado,
-popup, sello, proyección, cuadrado, círculo y 3D), shadings Type-4,
-JavaScript, U3D/PRC, vistas/nodos 3D, mediciones 3DC/PD3 y ExData. El código
-portado de `libharu` en `lib.blood`, `src/*.blood` y `src/cjk/*.blood`
-permanece encapsulado como implementación interna `priv`.
-
 ## Ejemplos compilables
 
-En `examples/`:
+En [examples/](examples/):
 
-- `hola_mundo.blood` — mínimo con metadatos y texto.
-- `factura.blood` — factura con tabla paginada, totales y pie numerado.
-- `reporte_cjk.blood` — japonés, coreano y chino simplificado/tradicional.
-- `imagenes.blood` — PNG, JPEG y Raw con distintos `ImageFit`.
-- `libro_con_indice.blood` — marcadores, enlaces, adjunto y numeración.
+- [hola_mundo.blood](examples/hola_mundo.blood) — mínimo con metadatos y texto.
+- [factura.blood](examples/factura.blood) — factura con tabla paginada, totales y pie numerado.
+- [reporte_cjk.blood](examples/reporte_cjk.blood) — japonés, coreano y chino simplificado/tradicional.
+- [imagenes.blood](examples/imagenes.blood) — PNG, JPEG y Raw con distintos `ImageFit`.
+- [libro_con_indice.blood](examples/libro_con_indice.blood) — marcadores, enlaces, adjunto y numeración.
 
-Cada ejemplo exporta una función `example_*` que recibe una ruta de salida y se
-ejecuta en `src/facade_tests.blood` (validación con `gs`, `pdfinfo` y
-`pdftotext` cuando están disponibles).
+Cada archivo exporta una función `example_*` lista para llamarse desde un
+`main()` dentro de `provide { std.sys.Host } { bpdf.example_hola_mundo("salida.pdf")? }`
+y se verifica automáticamente en [src/facade_tests.blood](src/facade_tests.blood).
 
 ## Verificación
 
+Para correr las pruebas de integración y benchmarks dentro del repositorio,
+descarga primero los recursos de demostración y el código C de referencia en
+`upstream/libharu` (no es necesario para usuarios de la librería):
+
 ```bash
+bash scripts/setup_upstream.sh
 blood check
 blood lint
 blood test
 ```
 
-Pruebas externas usadas por los tests de integración (se omiten si no existen):
-`gs -sDEVICE=nullpage`, `pdfinfo`, `pdftotext`, `pdftoppm`.
+Herramientas externas usadas opcionalmente por los tests de integración (se
+omiten si no están instaladas): `gs -sDEVICE=nullpage`, `pdfinfo`, `pdftotext`,
+`pdftoppm`.
 
-## Documentación y colaboración
+## Contribuciones y licencia
 
-Toda la API pública y el código interno están documentados en español con
-docstrings `///` compatibles con las herramientas de inspección de Blood:
+Este proyecto nace como aporte para nutrir el ecosistema de librerías de Blood.
+Toda sugerencia, reporte de errores, idea de mejora en la API o Pull Request es
+muy bienvenida:
 
 ```bash
 blood map --docs src/facade*.blood
 blood show --docs bpdf.Pdf.begin_page
 ```
 
-Si quieres extender la biblioteca, optimizar rutas del núcleo o añadir pruebas
-y ejemplos, consulta la [guía de colaboración y arquitectura interna](CONTRIBUTING.md).
+Consulta la [guía de colaboración y arquitectura interna](CONTRIBUTING.md) para
+preparar el entorno, entender el diseño en dos capas, añadir ejemplos/pruebas y
+medir rendimiento.
 
-## Estructura
+**Licencia:** software libre bajo licencia permisiva (ver [LICENSE](LICENSE)),
+manteniendo la misma permisividad y el aviso original de `libharu` 2.4.6.
 
-- `src/facade_geometry.blood` — tipos geométricos públicos (`Point`, `Rect`,
-  `Point3D`, `TransMatrix`, `Matrix3D`).
-- `src/facade_error.blood` — `PdfError` y adaptación interna de errores.
-- `src/facade_style.blood` — `Color`, `TextStyle`, `FontSpec`, `Metadata`,
-  `PaperSize`, `Margins`, `ImageFit`, `EncryptionSpec`, specs y opciones.
-- `src/facade_page.blood` — `PdfPage`, `PageId`, `ImageId`, texto, formas,
-  paths, imágenes, enlaces, marcadores y estado.
-- `src/facade.blood` — `Pdf`, ciclo de vida, metadatos, cifrado, PDF/A,
-  adjuntos, guardado y serialización.
-- `src/facade_layout.blood` — cabeceras/pies, reglas, cajas y `Table`.
-- `src/facade_advanced.blood` — configuración avanzada, estado gráfico, imágenes,
-  fuentes/encoders, cifrado, PDF/A, destinos, adjuntos, shading y helpers.
-- `src/facade_annotations.blood` — todas las anotaciones con `AnnotationId`.
-- `src/facade_u3d.blood` — JavaScript, U3D/PRC, vistas, nodos, mediciones y ExData.
-- `src/facade_tests.blood` — pruebas de integración de la fachada y auditoría de API pública.
-- `lib.blood`, `src/*.blood` (no `facade*.blood`) y `src/cjk/*.blood` — núcleo interno privado (`priv`) portado desde `libharu`, usado exclusivamente por la fachada y los tests internos.
+## Estructura del paquete
+
+- **Fachada pública (`src/facade*.blood`):** `facade.blood` (`Pdf`),
+  `facade_page.blood` (`PdfPage`, `PdfPath`), `facade_style.blood` (`Color`,
+  `TextStyle`, `FontSpec`, `PaperSize`, `Margins`, `EncryptionSpec`),
+  `facade_geometry.blood`, `facade_error.blood` (`PdfError`),
+  `facade_layout.blood` (`Table`), `facade_advanced.blood`,
+  `facade_annotations.blood`, `facade_u3d.blood` y `facade_tests.blood`.
+- **Núcleo interno (`lib.blood`, `src/*.blood`, `src/cjk/*.blood`):** backend
+  privado (`priv`) portado desde `libharu`, usado exclusivamente por la fachada
+  y las pruebas internas. Consulta el mapa detallado de archivos en
+  [CONTRIBUTING.md](CONTRIBUTING.md#4-mapa-de-módulos-del-repositorio).
