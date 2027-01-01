@@ -1,9 +1,9 @@
 namespace bpdf
 
-// Extended annotation data (`/ExData`) ported from `src/hpdf_exdata.c`
-// and `include/hpdf_exdata.h`.
+// Datos extendidos de anotación (`/ExData`) portados desde `src/hpdf_exdata.c`
+// e `include/hpdf_exdata.h`.
 
-/// PDF 3D annotation `/ExData` dictionary (`HPDF_ExData`).
+/// Diccionario `/ExData` de anotación PDF 3D (`HPDF_ExData`).
 priv struct ExData {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -11,7 +11,7 @@ priv struct ExData {
     pub valid: bool,
 }
 
-/// Creates a new `/ExData` `/Subtype /3DM` dictionary (`HPDF_3DAnnotExData_New`).
+/// Crea un nuevo diccionario `/ExData` con `/Subtype /3DM` (`HPDF_3DAnnotExData_New`).
 priv fn ExData.new(self_ref: ObjRef, doc_id: u64) -> ExData fails { Error } {
     let dict = core_pdf_dict_new()
     core_pdf_dict_add_name(mut dict, "Type", "ExData")?
@@ -24,12 +24,12 @@ priv fn ExData.new(self_ref: ObjRef, doc_id: u64) -> ExData fails { Error } {
     }
 }
 
-/// Validates that `ex` is an initialized `/ExData` dictionary.
+/// Valida que `ex` sea un diccionario `/ExData` inicializado con `self_ref` válido.
 priv fn ExData.validate(ex: ExData) -> bool {
     ex.valid && ex.self_ref.id > 0
 }
 
-/// Associates a 3D measurement reference `/M3DREF` (`HPDF_3DAnnotExData_Set3DMeasurement`).
+/// Asocia la referencia de medición 3D `/M3DREF` en `ex` (`HPDF_3DAnnotExData_Set3DMeasurement`).
 priv fn ExData.set_3d_measurement(mut ex: ExData, measure_ref: ObjRef) fails { Error } {
     if !ex.validate() || measure_ref.id == 0 {
         fail .InvalidObject
@@ -37,7 +37,7 @@ priv fn ExData.set_3d_measurement(mut ex: ExData, measure_ref: ObjRef) fails { E
     core_pdf_dict_add_ref(mut ex.dict, "M3DREF", measure_ref.id, measure_ref.gen)?
 }
 
-/// Writes `ex` into `xref`.
+/// Escribe `ex` en `xref` bajo `ex.self_ref`.
 priv fn ExData.write_to_xref(ex: ExData, mut xref: Xref) fails { Error } {
     core_xref_set_obj(mut xref, ex.self_ref, .Dict(ex.dict.clone()))?
 }

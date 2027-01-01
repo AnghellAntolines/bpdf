@@ -1,20 +1,20 @@
 namespace bpdf
 
-// Core PDF image XObject handling (JPEG and raw image loading, metadata queries,
-// masks, and validation) ported from `include/hpdf_image.h` and `src/hpdf_image.c`.
+// Gestión básica de XObjects de imagen PDF (carga de imágenes JPEG y sin procesar,
+// consultas de metadatos, máscaras y validación) portada desde `include/hpdf_image.h` y `src/hpdf_image.c`.
 
 priv const COL_CMYK: str = "DeviceCMYK"
 priv const COL_RGB: str = "DeviceRGB"
 priv const COL_GRAY: str = "DeviceGray"
 
-/// Subtype of a PDF `/XObject` dictionary.
+/// Subtipo de un diccionario PDF `/XObject`.
 @derive(Copy, Eq, Show)
 priv enum XObjectKind {
     Image,
     Form,
 }
 
-/// Validated handle to a PDF `/XObject` (`Subtype /Image` or `/Form`) registered in `Xref`.
+/// Manejador validado de un `/XObject` PDF (`Subtype /Image` o `/Form`) registrado en `Xref`.
 @derive(Copy, Eq, Show)
 priv struct XObject {
     pub self_ref: ObjRef,
@@ -23,14 +23,14 @@ priv struct XObject {
     pub valid: bool,
 }
 
-/// Validates that `obj` refers to a valid XObject (`HPDF_OCLASS_DICT | HPDF_OSUBCLASS_XOBJECT`).
+/// Valida que `obj` haga referencia a un XObject válido (`HPDF_OCLASS_DICT | HPDF_OSUBCLASS_XOBJECT`).
 @inline
 priv fn XObject.validate(obj: XObject) -> bool {
     obj.valid && obj.self_ref.id > 0
 }
 
-/// PDF image XObject (`HPDF_Image`) owning its dictionary/stream and optional
-/// delayed-loading state for `LoadPngImageFromFile2`.
+/// XObject de imagen PDF (`HPDF_Image`) que posee su diccionario/flujo y el estado
+/// opcional de carga diferida (`delayed_loading`) para `LoadPngImageFromFile2`.
 priv struct Image {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -44,7 +44,7 @@ priv struct Image {
     pub valid: bool,
 }
 
-/// Creates an empty `/XObject` `/Image` stream dictionary bound to `self_ref`.
+/// Crea un diccionario de flujo `/Type /XObject` `/Subtype /Image` vacío vinculado a `self_ref`.
 priv fn Image.new_dict_stream(self_ref: ObjRef, doc_id: u64) -> Image fails { Error } {
     let dict = core_pdf_dict_new_stream_with_capacity(8)
     core_pdf_dict_add_name(mut dict, "Type", "XObject")?
@@ -63,7 +63,7 @@ priv fn Image.new_dict_stream(self_ref: ObjRef, doc_id: u64) -> Image fails { Er
     }
 }
 
-/// Returns a validated `XObject` descriptor referencing this image.
+/// Devuelve un descriptor `XObject` validado que referencia esta imagen.
 @inline
 priv fn Image.as_xobject(img: Image) -> XObject {
     XObject {
@@ -97,7 +97,7 @@ priv fn load_jpeg_header(mut img: Image, data: [u8]) fails { Error } {
     let width: u16 = 0
     let num_components: u8 = 0
 
-    // Scan JPEG markers for SOF0 (FFC0), SOF1 (FFC1), SOF2 (FFC2), or SOF9 (FFC9).
+    // Explora los marcadores JPEG buscando SOF0 (FFC0), SOF1 (FFC1), SOF2 (FFC2) o SOF9 (FFC9).
     loop {
         let marker = img_read_u16_be(data, pos)?
         pos += 2
@@ -155,8 +155,8 @@ priv fn load_jpeg_header(mut img: Image, data: [u8]) fails { Error } {
     core_pdf_dict_add_number(mut img.dict, "BitsPerComponent", precision.to_i32())?
 }
 
-/// Loads a JPEG byte buffer (`HPDF_Image_LoadJpegImageFromMem`), extracting header
-/// geometry/colorspace and passing the compressed JPEG payload through with `/DCTDecode`.
+/// Carga un búfer de bytes JPEG (`HPDF_Image_LoadJpegImageFromMem`), extrayendo geometría
+/// y espacio de color de la cabecera y conservando el flujo JPEG comprimido con `/DCTDecode`.
 priv fn Image.load_jpeg_from_mem(self_ref: ObjRef, doc_id: u64, buf: [u8]) -> Image fails { Error } {
     let img = Image.new_dict_stream(self_ref, doc_id)?
     img.dict.filter = STREAM_FILTER_DCT_DECODE
@@ -165,7 +165,7 @@ priv fn Image.load_jpeg_from_mem(self_ref: ObjRef, doc_id: u64, buf: [u8]) -> Im
     img
 }
 
-/// Loads a JPEG from an in-memory `MemStream` (`HPDF_Image_LoadJpegImage`).
+/// Carga un JPEG desde un `MemStream` en memoria (`HPDF_Image_LoadJpegImage`).
 priv fn Image.load_jpeg_from_stream(self_ref: ObjRef, doc_id: u64, jpeg_data: MemStream) -> Image fails { Error } {
     if !core_mem_stream_validate(jpeg_data) {
         fail .InvalidStream
@@ -182,7 +182,7 @@ priv fn raw_color_space_info(cs: ColorSpace) -> (str, u64) fails { Error } {
     }
 }
 
-/// Loads 8-bpc raw pixel bytes from a stream (`HPDF_Image_LoadRawImage`), validating exact byte length.
+/// Carga bytes de píxeles sin procesar a 8 bpc desde un flujo (`HPDF_Image_LoadRawImage`), validando la longitud exacta en bytes.
 priv fn Image.load_raw_from_stream(
     self_ref: ObjRef,
     doc_id: u64,
@@ -212,7 +212,7 @@ priv fn Image.load_raw_from_stream(
     img
 }
 
-/// Loads 1/2/4/8-bpc raw pixel bytes from memory (`HPDF_Image_LoadRawImageFromMem`).
+/// Carga bytes de píxeles sin procesar de 1/2/4/8 bpc desde memoria (`HPDF_Image_LoadRawImageFromMem`).
 priv fn Image.load_raw_from_mem(
     self_ref: ObjRef,
     doc_id: u64,
@@ -246,7 +246,7 @@ priv fn Image.load_raw_from_mem(
     img
 }
 
-/// Validates that `image` is an active `/XObject` with `/Subtype /Image` (`HPDF_Image_Validate`).
+/// Valida que `image` sea un `/XObject` activo con `/Subtype /Image` (`HPDF_Image_Validate`).
 priv fn Image.validate(image: Image) -> bool {
     if !image.valid {
         return false
@@ -272,7 +272,7 @@ priv fn read_image_dims(image: Image) -> (f32, f32) {
     (0.0, 0.0)
 }
 
-/// Returns image dimensions `(width, height)` as `Point` (`HPDF_Image_GetSize`).
+/// Devuelve las dimensiones `(width, height)` de la imagen como `Point` (`HPDF_Image_GetSize`).
 priv fn Image.get_size(image: Image) -> Point {
     if !image.validate() {
         return Point.new(0.0, 0.0)
@@ -284,7 +284,7 @@ priv fn Image.get_size(image: Image) -> Point {
     Point.new(w, h)
 }
 
-/// Returns image dimensions `(width, height)` or fails `.InvalidImage` (`HPDF_Image_GetSize2`).
+/// Devuelve las dimensiones `(width, height)` de la imagen o falla con `.InvalidImage` (`HPDF_Image_GetSize2`).
 @inline
 priv fn Image.get_size2(image: Image) -> Point fails { Error } {
     if !image.validate() {
@@ -297,17 +297,17 @@ priv fn Image.get_size2(image: Image) -> Point fails { Error } {
     Point.new(w, h)
 }
 
-/// Returns image width in pixels (`HPDF_Image_GetWidth`).
+/// Devuelve el ancho de la imagen en píxeles (`HPDF_Image_GetWidth`).
 priv fn Image.get_width(image: Image) -> u32 {
     image.get_size().x.to_u32()
 }
 
-/// Returns image height in pixels (`HPDF_Image_GetHeight`).
+/// Devuelve el alto de la imagen en píxeles (`HPDF_Image_GetHeight`).
 priv fn Image.get_height(image: Image) -> u32 {
     image.get_size().y.to_u32()
 }
 
-/// Returns `BitsPerComponent` (`HPDF_Image_GetBitsPerComponent`).
+/// Devuelve `BitsPerComponent` (bits por componente de color) (`HPDF_Image_GetBitsPerComponent`).
 priv fn Image.get_bits_per_component(image: Image) -> u32 {
     if !image.validate() {
         return 0
@@ -322,7 +322,7 @@ priv fn Image.get_bits_per_component(image: Image) -> u32 {
     0
 }
 
-/// Returns the PDF `/ColorSpace` name (or first element when `/ColorSpace` is an array such as `[/Indexed ...]`).
+/// Devuelve el nombre `/ColorSpace` de PDF (o el primer elemento cuando `/ColorSpace` es un arreglo como `[/Indexed ...]`).
 priv fn Image.get_color_space(image: Image) -> Option<str> {
     if core_pdf_dict_get_view(image.dict, "ColorSpace") is .Some(v) {
         match v {
@@ -340,7 +340,7 @@ priv fn Image.get_color_space(image: Image) -> Option<str> {
     .None
 }
 
-/// Marks/unmarks a 1-bit image as an `/ImageMask` (`HPDF_Image_SetMask`).
+/// Marca o desmarca una imagen de 1 bit como máscara de imagen `/ImageMask` (`HPDF_Image_SetMask`).
 priv fn Image.set_mask(mut image: Image, mask: bool) fails { Error } {
     if !image.validate() {
         fail .InvalidImage
@@ -351,7 +351,7 @@ priv fn Image.set_mask(mut image: Image, mask: bool) fails { Error } {
     core_pdf_dict_add_boolean(mut image.dict, "ImageMask", mask)?
 }
 
-/// Sets `mask_image` as an explicit `/Mask` image (`HPDF_Image_SetMaskImage`).
+/// Establece `mask_image` como máscara explícita `/Mask` (marcándola previamente con `ImageMask = true`) (`HPDF_Image_SetMaskImage`).
 priv fn Image.set_mask_image(mut image: Image, mut mask_image: Image) fails { Error } {
     if !image.validate() || !mask_image.validate() {
         fail .InvalidImage
@@ -360,7 +360,7 @@ priv fn Image.set_mask_image(mut image: Image, mut mask_image: Image) fails { Er
     core_pdf_dict_add_ref(mut image.dict, "Mask", mask_image.self_ref.id, mask_image.self_ref.gen)?
 }
 
-/// Sets a chroma-key RGB `/Mask` range `[rmin rmax gmin gmax bmin bmax]` (`HPDF_Image_SetColorMask`).
+/// Establece un rango de máscara cromática RGB `/Mask [rmin rmax gmin gmax bmin bmax]` (`HPDF_Image_SetColorMask`).
 priv fn Image.set_color_mask(
     mut image: Image,
     rmin: u32,
@@ -398,7 +398,7 @@ priv fn Image.set_color_mask(
     core_pdf_dict_add(mut image.dict, "Mask", .Array(move arr))?
 }
 
-/// Attaches a `DeviceGray` soft mask image (`/SMask`) (`HPDF_Image_AddSMask`).
+/// Adjunta una imagen de máscara suave `/SMask` en `DeviceGray` (`HPDF_Image_AddSMask`).
 priv fn Image.add_smask(mut image: Image, smask: Image) fails { Error } {
     if !image.validate() || !smask.validate() {
         fail .InvalidImage
@@ -414,7 +414,7 @@ priv fn Image.add_smask(mut image: Image, smask: Image) fails { Error } {
     core_pdf_dict_add_ref(mut image.dict, "SMask", smask.self_ref.id, smask.self_ref.gen)?
 }
 
-/// Overrides `/ColorSpace` with an array specification (`HPDF_Image_SetColorSpace`).
+/// Sobrescribe `/ColorSpace` con una especificación en arreglo (p. ej. `[/Indexed ...]` o `[/ICCBased ...]`) (`HPDF_Image_SetColorSpace`).
 priv fn Image.set_color_space(mut image: Image, move colorspace: PdfArray) fails { Error } {
     if !image.validate() {
         fail .InvalidImage
@@ -422,7 +422,7 @@ priv fn Image.set_color_space(mut image: Image, move colorspace: PdfArray) fails
     core_pdf_dict_add(mut image.dict, "ColorSpace", .Array(move colorspace))?
 }
 
-/// Sets `/Intent` rendering intent on the image (`HPDF_Image_SetRenderingIntent`).
+/// Establece la intención de renderizado `/Intent` sobre la imagen (`HPDF_Image_SetRenderingIntent`).
 priv fn Image.set_rendering_intent(mut image: Image, intent: str) fails { Error } {
     if !image.validate() {
         fail .InvalidImage
@@ -430,22 +430,22 @@ priv fn Image.set_rendering_intent(mut image: Image, intent: str) fails { Error 
     core_pdf_dict_add_name(mut image.dict, "Intent", intent)?
 }
 
-/// Writes the image dictionary and stream into `xref` at `image.self_ref`.
+/// Escribe el diccionario y el flujo de la imagen en `xref` bajo `image.self_ref`.
 priv fn Image.write_to_xref(image: Image, mut xref: Xref) fails { Error } {
     core_xref_set_obj(mut xref, image.self_ref, .Dict(image.dict.clone()))?
 }
 
 priv fn make_synthetic_jpeg(width: u16, height: u16, precision: u8, components: u8, marker: u16) -> Vec<u8> {
     let b = std.bytes.Bytes.new()
-    // SOI
+    // SOI (Inicio de imagen)
     b.push_u16_be(0xFFD8)
-    // APP0 JFIF dummy segment (length = 16 -> 14 payload bytes)
+    // Segmento ficticio APP0 JFIF (longitud = 16 -> 14 bytes de carga útil)
     b.push_u16_be(0xFFE0)
     b.push_u16_be(16)
     for _i in 0..14 {
         b.push_byte(0x00)
     }
-    // SOF marker
+    // Marcador SOF
     b.push_u16_be(marker)
     b.push_u16_be((8 + components.to_u16() * 3))
     b.push_byte(precision)
@@ -457,7 +457,7 @@ priv fn make_synthetic_jpeg(width: u16, height: u16, precision: u8, components: 
         b.push_byte(0x11)
         b.push_byte(0x00)
     }
-    // EOI
+    // EOI (Fin de imagen)
     b.push_u16_be(0xFFD9)
     std.bytes.Bytes.into_vec(move b)
 }
@@ -609,15 +609,15 @@ test "image raw loading across colorspaces, bpc, masks and validation errors" {
     assert raw_rgb.get_bits_per_component() == 8
     assert raw_rgb.get_color_space() == .Some("DeviceRGB")
 
-    // Size mismatch on raw stream fails InvalidImage
+    // Una discrepancia de tamaño en el flujo sin procesar falla con InvalidImage
     let ms_bad = core_mem_stream_from_bytes([10, 20, 30])
     assert (try Image.load_raw_from_stream(core_obj_ref_new(21, 0), 1, ms_bad, 2, 1, .DeviceRgb)).err() == .Some(.InvalidImage)
 
-    // Invalid ColorSpace fails InvalidColorSpace
+    // Un ColorSpace no válido falla con InvalidColorSpace
     let ms_cs = core_mem_stream_from_bytes([10, 20])
     assert (try Image.load_raw_from_stream(core_obj_ref_new(22, 0), 1, ms_cs, 2, 1, .Indexed)).err() == .Some(.InvalidColorSpace)
 
-    // Raw from mem with 1, 2, 4, 8 bpc across Gray, RGB, CMYK
+    // Datos sin procesar desde memoria con 1, 2, 4 y 8 bpc en Gray, RGB y CMYK
     let g1 = Image.load_raw_from_mem(core_obj_ref_new(23, 0), 1, [0xF0, 0x0F], 3, 2, .DeviceGray, 1)?
     assert g1.get_bits_per_component() == 1
     let g4 = Image.load_raw_from_mem(core_obj_ref_new(24, 0), 1, [0x12, 0x30], 3, 1, .DeviceGray, 4)?
@@ -627,14 +627,14 @@ test "image raw loading across colorspaces, bpc, masks and validation errors" {
     let cmyk8 = Image.load_raw_from_mem(core_obj_ref_new(26, 0), 1, [1, 2, 3, 4], 1, 1, .DeviceCmyk, 8)?
     assert cmyk8.get_color_space() == .Some("DeviceCMYK")
 
-    // ColorMask & MaskImage & SMask & Intent
+    // ColorMask, MaskImage, SMask e Intent
     raw_rgb.set_color_mask(0, 10, 20, 30, 40, 255)?
     assert core_pdf_dict_get_view(raw_rgb.dict, "Mask").is_some()
     assert (try raw_rgb.set_color_mask(0, 256, 0, 0, 0, 0)) == .Err(.InvalidParameter)
     assert (try g1.set_color_mask(0, 1, 0, 1, 0, 1)) == .Err(.InvalidBitPerComponent)
     assert (try cmyk8.set_color_mask(0, 1, 0, 1, 0, 1)) == .Err(.InvalidColorSpace)
 
-    // set_mask requires 1-bit image
+    // set_mask requiere una imagen de 1 bit
     assert (try raw_rgb.set_mask(true)) == .Err(.InvalidBitPerComponent)
     raw_rgb.set_mask_image(mut g1)?
     assert core_pdf_dict_get_view(g1.dict, "ImageMask") is .Some(_)

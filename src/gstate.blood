@@ -1,11 +1,11 @@
 namespace bpdf
 
-// Graphics state stack ported from `src/hpdf_gstate.c` and `include/hpdf_gstate.h`.
+// Pila de estados gráficos portados desde `src/hpdf_gstate.c` e `include/hpdf_gstate.h`.
 
-/// Snapshot of the PDF graphics state (`HPDF_GState_Rec`).
-/// Stored inside `GStateStack` without heap-chased pointers.
-/// `font_ref` stores the indirect `/Font` resource reference and `font_idx`
-/// indexes into `Page.page_fonts`.
+/// Instantánea del estado gráfico PDF (`HPDF_GState_Rec`).
+/// Se almacena por valor dentro de `GStateStack` sin punteros enlazados al montículo.
+/// `font_ref` guarda la referencia indirecta al recurso `/Font` y `font_idx`
+/// indexa en `Page.page_fonts` (evitando referencias circulares con la página).
 @derive(Show)
 priv struct GState {
     pub trans_matrix: TransMatrix,
@@ -40,7 +40,8 @@ priv struct GState {
     pub depth: u32,
 }
 
-/// Returns a `GState` initialized to PDF / libharu defaults (`depth = 1`).
+/// Devuelve un `GState` inicializado con los valores predeterminados de PDF / libharu (`depth = 1`).
+/// Incluye matriz identidad, ancho de línea `DEF_LINEWIDTH` y espacio de color `DeviceGray`.
 priv fn GState.default_state() -> GState {
     GState {
         trans_matrix: TransMatrix.identity(),
@@ -80,37 +81,37 @@ priv fn GState.default_state() -> GState {
     }
 }
 
-/// Stack of graphics states bounded by `LIMIT_MAX_GSTATE`.
+/// Pila de estados gráficos acotada por `LIMIT_MAX_GSTATE` (profundidad mínima `1` en la raíz).
 priv struct GStateStack {
     pub states: Vec<GState>,
 }
 
-/// Creates a `GStateStack` with the initial root state (`depth == 1`).
+/// Crea un `GStateStack` con el estado raíz inicial (`depth == 1`).
 priv fn GStateStack.new() -> GStateStack {
     let states: Vec<GState> = Vec.with_capacity(8)
     states.push(GState.default_state())
     GStateStack { states: move states }
 }
 
-/// Returns a zero-copy view of the active top `GState`.
+/// Devuelve una vista sin copia (`view`) del `GState` activo en la cima de la pila.
 @inline
 priv fn GStateStack.current(s: GStateStack) -> view GState {
     s.states[s.states.len() - 1]
 }
 
-/// Current stack nesting depth (`1` at root, max `LIMIT_MAX_GSTATE`).
+/// Profundidad de anidamiento actual de la pila (`1` en la raíz, máximo `LIMIT_MAX_GSTATE`).
 priv fn GStateStack.depth(s: GStateStack) -> u32 {
     s.states[s.states.len() - 1].depth
 }
 
-/// True if at least one saved state (`q`) can be restored (`Q`).
+/// Devuelve `true` si existe al menos un estado guardado (`q`) que pueda restaurarse (`Q`).
 @inline
 priv fn GStateStack.can_restore(s: GStateStack) -> bool {
     s.states.len() > 1
 }
 
-/// Pushes a copy of the current graphics state (`q`).
-/// Fails with `.ExceedGstateLimit` when `depth >= LIMIT_MAX_GSTATE`.
+/// Apila una copia del estado gráfico actual (operador PDF `q`).
+/// Falla con `.ExceedGstateLimit` cuando `depth >= LIMIT_MAX_GSTATE`.
 priv fn GStateStack.save(mut s: GStateStack) fails { Error } {
     let cur = s.states[s.states.len() - 1]
     if cur.depth >= LIMIT_MAX_GSTATE {
@@ -121,8 +122,8 @@ priv fn GStateStack.save(mut s: GStateStack) fails { Error } {
     s.states.push(move next)
 }
 
-/// Restores the previous graphics state (`Q`).
-/// Fails with `.PageCannotRestoreGstate` if already at the root state.
+/// Restaura el estado gráfico anterior (operador PDF `Q`).
+/// Falla con `.PageCannotRestoreGstate` si ya se encuentra en el estado raíz (`states.len() <= 1`).
 priv fn GStateStack.restore(mut s: GStateStack) fails { Error } {
     if s.states.len() <= 1 {
         fail .PageCannotRestoreGstate
@@ -186,7 +187,7 @@ test "gstate defaults and stack save/restore" {
     assert gs.can_restore()
     assert gs.current().line_width == 3.5
 
-    // Modifying saved top does not clobber parent frame
+    // Modificar la cima guardada no altera el marco padre
     gs.states[1].line_width = 9.0
     assert gs.current().line_width == 9.0
     gs.restore()?

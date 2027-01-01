@@ -1,20 +1,22 @@
 namespace bpdf
 
-// Public geometric value types shared between the friendly facade and internal core.
+// Tipos geométricos de valor compartidos entre la fachada pública y el núcleo interno.
+// Las coordenadas 2D usan puntos PDF (`1 pt = 1/72"`), con origen `(0, 0)` en la
+// esquina inferior izquierda de la página.
 
-/// 2D point in PDF user-space coordinates (points).
+/// Punto 2D en coordenadas de espacio de usuario PDF (en puntos).
 @derive(Copy, Show)
 pub struct Point {
     pub x: f32,
     pub y: f32,
 }
 
-/// Creates a 2D point `(x, y)`.
+/// Crea un punto 2D `(x, y)` en puntos PDF.
 pub fn Point.new(x: f32, y: f32) -> Point {
     Point { x: x, y: y }
 }
 
-/// Axis-aligned rectangle in PDF user-space coordinates (points).
+/// Rectángulo alineado a los ejes en coordenadas PDF (en puntos).
 @derive(Copy, Show)
 pub struct Rect {
     pub left: f32,
@@ -23,12 +25,12 @@ pub struct Rect {
     pub top: f32,
 }
 
-/// Creates a rectangle from its four edges `(left, bottom, right, top)`.
+/// Crea un rectángulo a partir de sus cuatro bordes `(left, bottom, right, top)`.
 pub fn Rect.new(left: f32, bottom: f32, right: f32, top: f32) -> Rect {
     Rect { left: left, bottom: bottom, right: right, top: top }
 }
 
-/// 3D point used by 3D views and measurements.
+/// Punto 3D usado por vistas 3D, cámaras y mediciones U3D/PRC.
 @derive(Copy, Show)
 pub struct Point3D {
     pub x: f32,
@@ -36,12 +38,12 @@ pub struct Point3D {
     pub z: f32,
 }
 
-/// Creates a 3D point `(x, y, z)`.
+/// Crea un punto 3D `(x, y, z)`.
 pub fn Point3D.new(x: f32, y: f32, z: f32) -> Point3D {
     Point3D { x: x, y: y, z: z }
 }
 
-/// 2D affine transformation matrix `[a b 0; c d 0; x y 1]`.
+/// Matriz de transformación afín 2D `[a b 0; c d 0; x y 1]` usada por el operador `cm`.
 @derive(Copy, Show)
 pub struct TransMatrix {
     pub a: f32,
@@ -52,12 +54,12 @@ pub struct TransMatrix {
     pub y: f32,
 }
 
-/// Returns the 2D identity transformation matrix.
+/// Devuelve la matriz identidad 2D.
 pub fn TransMatrix.identity() -> TransMatrix {
     TransMatrix { a: 1.0, b: 0.0, c: 0.0, d: 1.0, x: 0.0, y: 0.0 }
 }
 
-/// 3D affine transformation matrix for 3D camera/node transforms.
+/// Matriz de transformación afín 3D para cámaras y nodos en escenas 3D.
 @derive(Copy, Show)
 pub struct Matrix3D {
     pub a: f32,
@@ -74,7 +76,7 @@ pub struct Matrix3D {
     pub tz: f32,
 }
 
-/// Returns the 3D identity matrix.
+/// Devuelve la matriz identidad 3D.
 pub fn Matrix3D.identity() -> Matrix3D {
     Matrix3D {
         a: 1.0, b: 0.0, c: 0.0,

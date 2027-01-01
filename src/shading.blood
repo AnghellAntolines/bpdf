@@ -1,10 +1,11 @@
 namespace bpdf
 
-// Shading pattern objects ported from `src/hpdf_shading.c`.
+// Objetos de patrón de sombreado (`/Shading`) portados desde `src/hpdf_shading.c`.
 //
-// Scope note: libharu 2.4.6 implements only `ShadingType.FreeFormTriangleMesh`
-// (type 4) with `ColorSpace.DeviceRgb` (`DeviceRGB`), matching `hpdf_shading.c`.
+// Nota de alcance: libharu 2.4.6 implementa únicamente `ShadingType.FreeFormTriangleMesh`
+// (tipo 4) con `ColorSpace.DeviceRgb` (`DeviceRGB`), en correspondencia con `hpdf_shading.c`.
 
+/// Convierte `ShadingEdgeFlag` al byte indicador de arista del flujo de malla (0 = sin conexión, 1 = BC, 2 = AC).
 priv fn edge_flag_byte(flag: ShadingEdgeFlag) -> u8 {
     match flag {
         .NoConnection => 0,
@@ -13,6 +14,7 @@ priv fn edge_flag_byte(flag: ShadingEdgeFlag) -> u8 {
     }
 }
 
+/// Cuantiza una coordenada flotante `val` dentro de `[lo, hi]` a un entero sin signo de 32 bits (`BitsPerCoordinate 32`).
 priv fn encode_shading_coord(val: f32, lo: f32, hi: f32) -> u32 {
     let span = hi.to_f64() - lo.to_f64()
     let norm = if span == 0.0 {
@@ -30,7 +32,8 @@ priv fn encode_shading_coord(val: f32, lo: f32, hi: f32) -> u32 {
     (clamped * 4294967295.0).to_u32()
 }
 
-/// PDF shading stream object (`HPDF_Shading`).
+/// Objeto de flujo de sombreado PDF (`HPDF_Shading`).
+/// Almacena los límites `[x_min, x_max]` e `[y_min, y_max]` usados por `/Decode` para cuantizar vértices.
 priv struct Shading {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -42,7 +45,8 @@ priv struct Shading {
     pub valid: bool,
 }
 
-/// Creates a new Type-4 Free-Form Gouraud-Shaded Triangle Mesh shading (`HPDF_Shading_New`).
+/// Crea un nuevo sombreado de malla triangular de Gouraud de forma libre Tipo 4 (`HPDF_Shading_New`).
+/// Configura `/BitsPerCoordinate 32`, `/BitsPerComponent 8`, `/BitsPerFlag 8` y el arreglo `/Decode`.
 priv fn Shading.new(
     self_ref: ObjRef,
     doc_id: u64,
@@ -91,7 +95,7 @@ priv fn Shading.new(
     }
 }
 
-/// Validates that `s` is an active Type-4 shading object.
+/// Valida que `s` sea un objeto de sombreado Tipo 4 activo con `/ShadingType` y `/Decode` definidos.
 priv fn Shading.validate(s: Shading) -> bool {
     if !s.valid || s.self_ref.id == 0 {
         return false
@@ -99,7 +103,8 @@ priv fn Shading.validate(s: Shading) -> bool {
     core_pdf_dict_get_view(s.dict, "ShadingType").is_some() && core_pdf_dict_get_view(s.dict, "Decode").is_some()
 }
 
-/// Appends a single RGB vertex to a Free-Form Triangle Mesh shading (`HPDF_Shading_AddVertexRGB`).
+/// Agrega un vértice RGB al flujo binario del sombreado de malla triangular (`HPDF_Shading_AddVertexRGB`).
+/// Cada vértice ocupa 12 bytes big-endian: 1 byte de bandera de arista + 4 bytes X + 4 bytes Y + 3 bytes RGB.
 priv fn Shading.add_vertex_rgb(
     mut s: Shading,
     edge_flag: ShadingEdgeFlag,
@@ -130,7 +135,7 @@ priv fn Shading.add_vertex_rgb(
     }
 }
 
-/// Writes `s` stream dictionary into `xref`.
+/// Escribe el diccionario de flujo `s` en `xref` bajo `s.self_ref`.
 priv fn Shading.write_to_xref(s: Shading, mut xref: Xref) fails { Error } {
     core_xref_set_obj(mut xref, s.self_ref, .Dict(s.dict.clone()))?
 }
@@ -166,14 +171,14 @@ test "shading creation, RGB vertex encoding, page operator and errors" {
     sh.add_vertex_rgb(.NoConnection, 50.0, 100.0, 0, 0, 255)?
 
     if sh.dict.stream is .Some(st) {
-        // 3 vertices * (1 flag + 4 X + 4 Y + 3 RGB) = 36 bytes
+        // 3 vértices * (1 bandera + 4 X + 4 Y + 3 RGB) = 36 bytes
         assert core_mem_stream_len(st) == 36
         let v = core_mem_stream_view_of(st)
-        // Vertex 0 at (0,0) red=(255,0,0)
+        // Vértice 0 en (0, 0) con rojo = (255, 0, 0)
         assert v[0] == 0
         assert v[1] == 0 && v[4] == 0
         assert v[9] == 255 && v[10] == 0 && v[11] == 0
-        // Vertex 1 X=100 -> 0xFFFFFFFF
+        // Vértice 1 con X = 100 -> 0xFFFFFFFF
         assert v[13] == 0xFF && v[14] == 0xFF && v[15] == 0xFF && v[16] == 0xFF
         assert v[22] == 255
     } else {

@@ -1,7 +1,11 @@
 namespace bpdf
 
-// Traditional Chinese (CNT) CID font definitions and width tables ported from
-// `src/hpdf_fontdef_cnt.c` (`MingLiU`).
+// Definiciones de fuente CID para chino tradicional (CNT) y tabla de anchos.
+// Portado desde `src/hpdf_fontdef_cnt.c` (`MingLiU`).
+//
+// Provee la tabla estática de anchos `MING_LIU_W_ARRAY`, las métricas base y
+// el registro diferido de las 4 variantes de `MingLiU` (Bold/Italic) en
+// `Document` (`HPDF_UseCNTFonts`).
 
 priv const FONT_MINGLIU: str = "MingLiU"
 priv const FONT_MINGLIU_BOLD: str = "MingLiU,Bold"
@@ -228,7 +232,7 @@ priv fn init_mingliu(mut fd: FontDef, style: CidFontStyle) fails { Error } {
     )?
 }
 
-/// Initializes a Traditional Chinese CID `FontDef` if `fd.base_font` matches one.
+/// Inicializa un `FontDef` CID de chino tradicional si `fd.base_font` coincide con alguno.
 priv fn init_cjk_fontdef_cnt(mut fd: FontDef) -> bool fails { Error } {
     match fd.base_font {
         "MingLiU" => { init_mingliu(mut fd, CidFontStyle { bold: false, italic: false })?; true }
@@ -239,8 +243,8 @@ priv fn init_cjk_fontdef_cnt(mut fd: FontDef) -> bool fails { Error } {
     }
 }
 
-/// Registers the 4 Traditional Chinese CID fonts (`MingLiU` and Bold/Italic variants)
-/// in `doc` (`HPDF_UseCNTFonts`).
+/// Registra las 4 fuentes CID de chino tradicional (`MingLiU` y variantes Bold/Italic)
+/// en `doc` (`HPDF_UseCNTFonts`).
 priv fn core_document_use_cnt_fonts(mut doc: Document) fails { Error } {
     let names: [str; 4] = [
         FONT_MINGLIU, FONT_MINGLIU_BOLD, FONT_MINGLIU_ITALIC, FONT_MINGLIU_BOLD_ITALIC,

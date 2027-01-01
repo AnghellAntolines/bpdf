@@ -1,8 +1,9 @@
 namespace bpdf
 
-// Extended graphics state (`/ExtGState`) ported from `src/hpdf_ext_gstate.c` and
+// Estado gráfico extendido (`/ExtGState`) portado desde `src/hpdf_ext_gstate.c` e
 // `include/hpdf_ext_gstate.h`.
 
+/// Traduce `BlendMode` al nombre estándar PDF para la entrada `/BM`.
 priv fn blend_mode_name(bmode: BlendMode) -> str {
     match bmode {
         .Normal => "Normal",
@@ -20,15 +21,15 @@ priv fn blend_mode_name(bmode: BlendMode) -> str {
     }
 }
 
-/// PDF `/ExtGState` dictionary controlling stroke/fill alpha and blend mode.
-/// Becomes read-only once bound to a page via `gs`.
+/// Diccionario PDF `/ExtGState` que controla la opacidad de trazo/relleno y el modo de fusión.
+/// Pasa a ser de solo lectura (`read_only = true`) una vez vinculado a una página mediante `gs`.
 priv struct ExtGState {
     pub self_ref: ObjRef,
     pub dict: PdfDict,
     pub read_only: bool,
 }
 
-/// Creates a new `/ExtGState` dictionary bound to `self_ref`.
+/// Crea un nuevo diccionario `/ExtGState` vinculado a `self_ref`.
 priv fn ExtGState.new(self_ref: ObjRef) -> ExtGState fails { Error } {
     let dict = core_pdf_dict_new()
     core_pdf_dict_add_name(mut dict, "Type", "ExtGState")?
@@ -39,7 +40,7 @@ priv fn ExtGState.new(self_ref: ObjRef) -> ExtGState fails { Error } {
     }
 }
 
-/// Validates that the dictionary represents an `/ExtGState`.
+/// Valida que el diccionario corresponda a un `/ExtGState` (`/Type /ExtGState`).
 priv fn ExtGState.validate(eg: ExtGState) -> bool {
     if core_pdf_dict_get_view(eg.dict, "Type") is .Some(v) {
         if v is .Name(s) {
@@ -49,6 +50,7 @@ priv fn ExtGState.validate(eg: ExtGState) -> bool {
     false
 }
 
+/// Verifica que el `/ExtGState` sea válido y aún modificable (no haya sido fijado a una página).
 priv fn check_mutable(eg: ExtGState) fails { Error } {
     if !eg.validate() {
         fail .InvalidObject
@@ -58,12 +60,13 @@ priv fn check_mutable(eg: ExtGState) fails { Error } {
     }
 }
 
-/// Marks this extended graphics state as read-only (after binding via `gs`).
+/// Marca este estado gráfico extendido como de solo lectura (tras vincularlo mediante `gs`).
 priv fn ExtGState.mark_read_only(mut eg: ExtGState) {
     eg.read_only = true
 }
 
-/// Sets stroking alpha (`CA`) in `[0.0, 1.0]`.
+/// Establece la opacidad de trazo (`/CA`) en el rango `[0.0, 1.0]` (`HPDF_ExtGState_SetAlphaStroke`).
+/// Falla con `.ExtGstateReadOnly` si ya fue vinculado o `.ExtGstateOutOfRange` si sale de rango.
 priv fn ExtGState.set_alpha_stroke(mut eg: ExtGState, value: f32) fails { Error } {
     check_mutable(eg)?
     if value < 0.0 || value > 1.0 {
@@ -72,7 +75,8 @@ priv fn ExtGState.set_alpha_stroke(mut eg: ExtGState, value: f32) fails { Error 
     core_pdf_dict_add_real(mut eg.dict, "CA", value)?
 }
 
-/// Sets non-stroking (fill) alpha (`ca`) in `[0.0, 1.0]`.
+/// Establece la opacidad de relleno o no-trazo (`/ca`) en el rango `[0.0, 1.0]` (`HPDF_ExtGState_SetAlphaFill`).
+/// Falla con `.ExtGstateReadOnly` si ya fue vinculado o `.ExtGstateOutOfRange` si sale de rango.
 priv fn ExtGState.set_alpha_fill(mut eg: ExtGState, value: f32) fails { Error } {
     check_mutable(eg)?
     if value < 0.0 || value > 1.0 {
@@ -81,13 +85,13 @@ priv fn ExtGState.set_alpha_fill(mut eg: ExtGState, value: f32) fails { Error } 
     core_pdf_dict_add_real(mut eg.dict, "ca", value)?
 }
 
-/// Sets the PDF blend mode (`BM`).
+/// Establece el modo de fusión PDF (`/BM`) (`HPDF_ExtGState_SetBlendMode`).
 priv fn ExtGState.set_blend_mode(mut eg: ExtGState, bmode: BlendMode) fails { Error } {
     check_mutable(eg)?
     core_pdf_dict_add_name(mut eg.dict, "BM", blend_mode_name(bmode))?
 }
 
-/// Registers the `/ExtGState` dictionary into `xref` at `eg.self_ref`.
+/// Registra el diccionario `/ExtGState` en `xref` bajo `eg.self_ref`.
 priv fn ExtGState.write_to_xref(eg: ExtGState, mut xref: Xref) fails { Error } {
     core_xref_set_obj(mut xref, eg.self_ref, .Dict(eg.dict.clone()))?
 }

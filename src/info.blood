@@ -1,8 +1,8 @@
 namespace bpdf
 
-// Document metadata `/Info` dictionary ported from `src/hpdf_info.c` and `include/hpdf_info.h`.
+// Diccionario de metadatos del documento `/Info` portado de `src/hpdf_info.c` e `include/hpdf_info.h`.
 
-/// PDF document `/Info` metadata dictionary.
+/// Diccionario de metadatos `/Info` de un documento PDF.
 priv struct Info {
     pub self_ref: ObjRef,
     pub dict: PdfDict,
@@ -23,7 +23,7 @@ priv fn info_type_name(info_type: InfoType) -> str {
     }
 }
 
-/// Creates an empty `/Info` dictionary bound to `self_ref`.
+/// Crea un diccionario `/Info` vacío enlazado a `self_ref`.
 priv fn Info.new(self_ref: ObjRef) -> Info {
     Info {
         self_ref: self_ref,
@@ -31,15 +31,15 @@ priv fn Info.new(self_ref: ObjRef) -> Info {
     }
 }
 
-/// Sets a string (or `/Trapped` name) metadata attribute in `/Info`.
-/// Fails with `.InvalidParameter` for `.CreationDate` and `.ModDate`
-/// (use `set_date_attr` for dates).
+/// Fija un atributo de metadatos de texto (o el nombre `/Trapped`) en `/Info`.
+/// Falla con `.InvalidParameter` para `.CreationDate` y `.ModDate`
+/// (debe usarse `set_date_attr` para fechas).
 priv fn Info.set_attr(mut info: Info, info_type: InfoType, value: str) fails { Error } {
     info.set_attr_with_encoder(info_type, value, .None)?
 }
 
-/// Sets a string (or `/Trapped` name) metadata attribute in `/Info`, encoding string values
-/// as UTF-16BE via `encoder` when provided (`HPDF_Info_SetInfoAttr` + `encoder`).
+/// Fija un atributo de metadatos de texto (o el nombre `/Trapped`) en `/Info`, codificando
+/// valores de texto como UTF-16BE mediante `encoder` cuando se proporciona (`HPDF_Info_SetInfoAttr` + `encoder`).
 priv fn Info.set_attr_with_encoder(
     mut info: Info,
     info_type: InfoType,
@@ -61,7 +61,8 @@ priv fn Info.set_attr_with_encoder(
     core_pdf_dict_add(mut info.dict, key, move s)?
 }
 
-/// Byte-slice variant of `Info.set_attr_with_encoder` for raw single/double-byte encoded metadata.
+/// Variante de `Info.set_attr_with_encoder` con slice de bytes para metadatos
+/// codificados en uno o dos bytes sin procesar.
 priv fn Info.set_attr_bytes_with_encoder(
     mut info: Info,
     info_type: InfoType,
@@ -84,7 +85,7 @@ priv fn Info.set_attr_bytes_with_encoder(
     core_pdf_dict_add(mut info.dict, key, move s)?
 }
 
-/// Gets a string metadata attribute from `/Info` (returns `.None` if absent or non-UTF-8).
+/// Obtiene un atributo de metadatos de texto desde `/Info` (devuelve `.None` si no existe o no es UTF-8 válido).
 priv fn Info.get_attr(info: Info, info_type: InfoType) -> Option<str> {
     let key = info_type_name(info_type)
     if core_pdf_dict_get_view(info.dict, key) is .Some(v) {
@@ -103,7 +104,7 @@ priv fn Info.get_attr(info: Info, info_type: InfoType) -> Option<str> {
     .None
 }
 
-/// Validates `date` and formats it as a PDF date string (`D:YYYYMMDDHHmmSS...`).
+/// Valida `value` y lo formatea como cadena de fecha PDF (`D:YYYYMMDDHHmmSS...`).
 priv fn format_pdf_date(value: Date) -> Vec<u8> fails { Error } {
     if value.year < 0 || value.year > 9999 ||
         value.month < 1 || value.month > 12 ||
@@ -148,14 +149,14 @@ priv fn format_pdf_date(value: Date) -> Vec<u8> fails { Error } {
     if value.ind != 0x20 {
         buf.push_byte(value.ind)
         push_itoa_padded(mut buf, value.off_hour.to_u64(), 2)
-        buf.push_byte(0x27) // '\''
+        buf.push_byte(0x27) // comilla simple '\''
         push_itoa_padded(mut buf, value.off_minutes.to_u64(), 2)
-        buf.push_byte(0x27) // '\''
+        buf.push_byte(0x27) // comilla simple '\''
     }
     std.bytes.Bytes.into_vec(move buf)
 }
 
-/// Sets `.CreationDate` or `.ModDate` in `/Info`.
+/// Fija `.CreationDate` o `.ModDate` en `/Info`.
 priv fn Info.set_date_attr(mut info: Info, info_type: InfoType, value: Date) fails { Error } {
     if !(info_type is .CreationDate | .ModDate) {
         fail .InvalidParameter
@@ -165,7 +166,7 @@ priv fn Info.set_date_attr(mut info: Info, info_type: InfoType, value: Date) fai
     core_pdf_dict_add(mut info.dict, info_type_name(info_type), move obj)?
 }
 
-/// Registers the `/Info` dictionary into `xref` at `info.self_ref`.
+/// Registra el diccionario `/Info` en `xref` bajo `info.self_ref`.
 priv fn Info.write_to_xref(info: Info, mut xref: Xref) fails { Error } {
     core_xref_set_obj(mut xref, info.self_ref, .Dict(info.dict.clone()))?
 }
@@ -181,6 +182,7 @@ priv fn core_info_new(self_ref: ObjRef) -> Info {
 }
 
 
+/// Fija un atributo de texto en `/Info` codificado directamente como UTF-16BE.
 priv fn Info.set_attr_utf8(mut info: Info, info_type: InfoType, value: str) fails { Error } {
     if info_type is .CreationDate | .ModDate {
         fail .InvalidParameter
@@ -265,7 +267,7 @@ test "info date formatting and validation" {
     info.set_date_attr(.ModDate, d_utc)?
     assert info.get_attr(.ModDate) == .Some("D:20240229000000")
 
-    // Non-leap Feb 29 must fail
+    // 29 de febrero en año no bisiesto debe fallar
     let d_bad_leap = Date {
         year: 2025, month: 2, day: 29,
         hour: 0, minutes: 0, seconds: 0,
@@ -273,7 +275,7 @@ test "info date formatting and validation" {
     }
     assert (try info.set_date_attr(.CreationDate, d_bad_leap)) == .Err(.InvalidDateTime)
 
-    // Bad indicator must fail
+    // Indicador de zona horaria inválido debe fallar
     let d_bad_ind = Date {
         year: 2025, month: 1, day: 15,
         hour: 12, minutes: 0, seconds: 0,
@@ -281,7 +283,7 @@ test "info date formatting and validation" {
     }
     assert (try info.set_date_attr(.CreationDate, d_bad_ind)) == .Err(.InvalidDateTime)
 
-    // Non-date InfoType must fail
+    // Un InfoType que no sea de fecha debe fallar
     assert (try info.set_date_attr(.Author, d1)) == .Err(.InvalidParameter)
 }
 
@@ -291,15 +293,15 @@ test "info encoded string attributes" {
     let iso2 = core_encoder_new_basic(ENCODING_ISO8859_2)?
     let utf8 = new_utf8_encoder()
 
-    // ASCII under WinAnsi encodes to UTF-16BE with BOM
+    // ASCII bajo WinAnsi se codifica a UTF-16BE con BOM
     info.set_attr_with_encoder(.Title, "Hola", .Some(win))?
     assert info.get_attr(.Title) == .Some("Hola")
 
-    // Raw ISO8859-2 byte 0xA1 (Aogonek U+0104)
+    // Byte sin procesar ISO8859-2 0xA1 (Aogonek U+0104)
     let raw_iso: [u8; 1] = [0xA1]
     info.set_attr_bytes_with_encoder(.Author, raw_iso, .Some(iso2))?
 
-    // UTF-8 accented string
+    // Cadena UTF-8 con tilde
     info.set_attr_with_encoder(.Subject, "Informaci\u{00F3}n", .Some(utf8))?
     assert info.get_attr(.Subject) == .Some("Informaci\u{00F3}n")
 

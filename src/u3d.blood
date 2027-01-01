@@ -1,12 +1,12 @@
 namespace bpdf
 
-// U3D / PRC 3D models, 3D views, 3D nodes, JavaScript actions, and 3D measurements
-// ported from `src/hpdf_u3d.c`, `src/hpdf_3dmeasure.c`, `include/hpdf_u3d.h`,
-// and `include/hpdf_3dmeasure.h`.
+// Modelos 3D U3D / PRC, vistas 3D, nodos 3D, acciones JavaScript y mediciones 3D
+// portados desde `src/hpdf_u3d.c`, `src/hpdf_3dmeasure.c`, `include/hpdf_u3d.h`
+// e `include/hpdf_3dmeasure.h`.
 
-// --- JavaScript stream ---
+// --- Flujo JavaScript ---
 
-/// PDF JavaScript action stream (`HPDF_JavaScript`).
+/// Flujo de acción JavaScript PDF (`HPDF_JavaScript`).
 priv struct JavaScript {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -14,7 +14,7 @@ priv struct JavaScript {
     pub valid: bool,
 }
 
-/// Creates a compressed JavaScript stream from raw bytes (`HPDF_CreateJavaScript`).
+/// Crea un flujo JavaScript comprimido con FlateDecode a partir de bytes sin procesar (`HPDF_CreateJavaScript`).
 priv fn JavaScript.new_from_bytes(
     self_ref: ObjRef,
     doc_id: u64,
@@ -31,13 +31,13 @@ priv fn JavaScript.new_from_bytes(
     }
 }
 
-/// Creates a compressed JavaScript stream from a UTF-8/ASCII string (`HPDF_CreateJavaScript`).
+/// Crea un flujo JavaScript comprimido a partir de una cadena UTF-8/ASCII (`HPDF_CreateJavaScript`).
 priv fn JavaScript.new(self_ref: ObjRef, doc_id: u64, code: str) -> JavaScript {
     let b = std.bytes.of_str(code)
     JavaScript.new_from_bytes(self_ref, doc_id, b.view_of())
 }
 
-/// Loads JavaScript source code from `filename` into a stream (`HPDF_LoadJSFromFile`).
+/// Carga código fuente JavaScript desde `filename` hacia un flujo (`HPDF_LoadJSFromFile`).
 priv fn JavaScript.load_from_file(
     self_ref: ObjRef,
     doc_id: u64,
@@ -47,17 +47,17 @@ priv fn JavaScript.load_from_file(
     JavaScript.new_from_bytes(self_ref, doc_id, core_mem_stream_view_of(ms))
 }
 
-/// Validates a `JavaScript` stream object.
+/// Valida un objeto de flujo `JavaScript`.
 priv fn JavaScript.validate(js: JavaScript) -> bool {
     js.valid && js.self_ref.id > 0
 }
 
-/// Writes `js` into `xref`.
+/// Escribe `js` en `xref` bajo `js.self_ref`.
 priv fn JavaScript.write_to_xref(js: JavaScript, mut xref: Xref) fails { Error } {
     core_xref_set_obj(mut xref, js.self_ref, .Dict(js.dict.clone()))?
 }
 
-// --- 3D Measurement (`hpdf_3dmeasure.c`) ---
+// --- Medición 3D (`hpdf_3dmeasure.c`) ---
 
 priv fn add_point3d_entry(mut dict: PdfDict, key: str, pt: Point3D) fails { Error } {
     let arr = core_pdf_array_new()
@@ -67,7 +67,7 @@ priv fn add_point3d_entry(mut dict: PdfDict, key: str, pt: Point3D) fails { Erro
     core_pdf_dict_add(mut dict, key, .Array(move arr))?
 }
 
-/// PDF 3D measurement dictionary (`HPDF_3DMeasure`, `/Subtype /3DC` or `/PD3`).
+/// Diccionario de medición 3D PDF (`HPDF_3DMeasure`, `/Subtype /3DC` o `/PD3`).
 priv struct Measure3D {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -75,7 +75,7 @@ priv struct Measure3D {
     pub valid: bool,
 }
 
-/// Creates a 3DC (3D Comment / Note) measurement (`HPDF_3DC3DMeasure_New`).
+/// Crea una medición 3DC (comentario o nota 3D) (`HPDF_3DC3DMeasure_New`).
 priv fn Measure3D.new_3dc(
     self_ref: ObjRef,
     doc_id: u64,
@@ -95,7 +95,7 @@ priv fn Measure3D.new_3dc(
     }
 }
 
-/// Creates a PD3 (Perpendicular Distance 3D) measurement (`HPDF_PD33DMeasure_New`).
+/// Crea una medición PD3 (distancia perpendicular 3D) (`HPDF_PD33DMeasure_New`).
 priv fn Measure3D.new_pd3(
     self_ref: ObjRef,
     doc_id: u64,
@@ -127,12 +127,12 @@ priv fn Measure3D.new_pd3(
     }
 }
 
-/// Validates a `Measure3D` object.
+/// Valida un objeto `Measure3D`.
 priv fn Measure3D.validate(m: Measure3D) -> bool {
     m.valid && m.self_ref.id > 0
 }
 
-/// Sets `/C [/DeviceRGB r g b]` color on `m` (`HPDF_3DMeasure_SetColor`).
+/// Establece el color `/C [/DeviceRGB r g b]` en `m` (`HPDF_3DMeasure_SetColor`).
 priv fn Measure3D.set_color(mut m: Measure3D, color: RgbColor) fails { Error } {
     if !m.validate() {
         fail .InvalidObject
@@ -145,7 +145,7 @@ priv fn Measure3D.set_color(mut m: Measure3D, color: RgbColor) fails { Error } {
     core_pdf_dict_add(mut m.dict, "C", .Array(move arr))?
 }
 
-/// Sets `/TS` text size on `m` (`HPDF_3DMeasure_SetTextSize`).
+/// Establece el tamaño de texto `/TS` en `m` (`HPDF_3DMeasure_SetTextSize`).
 priv fn Measure3D.set_text_size(mut m: Measure3D, text_size: f32) fails { Error } {
     if !m.validate() {
         fail .InvalidObject
@@ -153,7 +153,7 @@ priv fn Measure3D.set_text_size(mut m: Measure3D, text_size: f32) fails { Error 
     core_pdf_dict_add_real(mut m.dict, "TS", text_size)?
 }
 
-/// Sets `/TRL` name string on `m` (`HPDF_3DMeasure_SetName`).
+/// Establece la cadena de nombre `/TRL` en `m` (`HPDF_3DMeasure_SetName`).
 priv fn Measure3D.set_name(mut m: Measure3D, name: str) fails { Error } {
     if !m.validate() {
         fail .InvalidObject
@@ -161,7 +161,7 @@ priv fn Measure3D.set_name(mut m: Measure3D, name: str) fails { Error } {
     core_pdf_dict_add(mut m.dict, "TRL", core_pdf_obj_string_from_str(name)?)?
 }
 
-/// Sets `/TB [x y]` text box size on a 3DC measurement (`HPDF_3DC3DMeasure_SetTextBoxSize`).
+/// Establece el tamaño del cuadro de texto `/TB [x y]` en una medición 3DC (`HPDF_3DC3DMeasure_SetTextBoxSize`).
 priv fn Measure3D.set_text_box_size(mut m: Measure3D, x: i32, y: i32) fails { Error } {
     if !m.validate() {
         fail .InvalidObject
@@ -172,7 +172,7 @@ priv fn Measure3D.set_text_box_size(mut m: Measure3D, x: i32, y: i32) fails { Er
     core_pdf_dict_add(mut m.dict, "TB", .Array(move arr))?
 }
 
-/// Sets `/UT` annotation text on a 3DC measurement (`HPDF_3DC3DMeasure_SetText`).
+/// Establece el texto de anotación `/UT` en una medición 3DC (`HPDF_3DC3DMeasure_SetText`).
 priv fn Measure3D.set_text(
     mut m: Measure3D,
     text: str,
@@ -188,7 +188,7 @@ priv fn Measure3D.set_text(
     core_pdf_dict_add(mut m.dict, "UT", move s)?
 }
 
-/// Sets `/S` projection annotation reference (`HPDF_3DC3DMeasure_SetProjectionAnotation`).
+/// Establece la referencia a la anotación de proyección `/S` (`HPDF_3DC3DMeasure_SetProjectionAnotation`).
 priv fn Measure3D.set_projection_annotation(
     mut m: Measure3D,
     annot_ref: ObjRef
@@ -199,20 +199,20 @@ priv fn Measure3D.set_projection_annotation(
     core_pdf_dict_add_ref(mut m.dict, "S", annot_ref.id, annot_ref.gen)?
 }
 
-/// Writes `m` into `xref`.
+/// Escribe `m` en `xref` bajo `m.self_ref`.
 priv fn Measure3D.write_to_xref(m: Measure3D, mut xref: Xref) fails { Error } {
     core_xref_set_obj(mut xref, m.self_ref, .Dict(m.dict.clone()))?
 }
 
-// --- 3D View Node ---
+// --- Nodo de vista 3D ---
 
-/// PDF 3D view node dictionary (`/Type /3DNode`).
+/// Diccionario de nodo de vista 3D PDF (`/Type /3DNode`).
 priv struct Node3D {
     pub dict: PdfDict,
     pub valid: bool,
 }
 
-/// Creates a 3D node named `name` (`HPDF_3DView_CreateNode`).
+/// Crea un nodo 3D llamado `name` (`HPDF_3DView_CreateNode`).
 priv fn Node3D.new(name: str) -> Node3D fails { Error } {
     let dict = core_pdf_dict_new()
     core_pdf_dict_add_name(mut dict, "Type", "3DNode")?
@@ -223,7 +223,7 @@ priv fn Node3D.new(name: str) -> Node3D fails { Error } {
     }
 }
 
-/// Sets `/O` opacity on `node` (`HPDF_3DViewNode_SetOpacity`).
+/// Establece la opacidad `/O` en `node` (`HPDF_3DViewNode_SetOpacity`).
 priv fn Node3D.set_opacity(mut node: Node3D, opacity: f32) fails { Error } {
     if !node.valid {
         fail .InvalidU3dData
@@ -231,7 +231,7 @@ priv fn Node3D.set_opacity(mut node: Node3D, opacity: f32) fails { Error } {
     core_pdf_dict_add_real(mut node.dict, "O", opacity)?
 }
 
-/// Sets `/V` visibility on `node` (`HPDF_3DViewNode_SetVisibility`).
+/// Establece la visibilidad `/V` en `node` (`HPDF_3DViewNode_SetVisibility`).
 priv fn Node3D.set_visibility(mut node: Node3D, visible: bool) fails { Error } {
     if !node.valid {
         fail .InvalidU3dData
@@ -239,7 +239,7 @@ priv fn Node3D.set_visibility(mut node: Node3D, visible: bool) fails { Error } {
     core_pdf_dict_add_boolean(mut node.dict, "V", visible)?
 }
 
-/// Sets `/M` 12-element 3D transformation matrix on `node` (`HPDF_3DViewNode_SetMatrix`).
+/// Establece la matriz de transformación 3D de 12 elementos `/M` en `node` (`HPDF_3DViewNode_SetMatrix`).
 priv fn Node3D.set_matrix(mut node: Node3D, mat: Matrix3D) fails { Error } {
     if !node.valid {
         fail .InvalidU3dData
@@ -260,9 +260,9 @@ priv fn Node3D.set_matrix(mut node: Node3D, mat: Matrix3D) fails { Error } {
     core_pdf_dict_add(mut node.dict, "M", .Array(move arr))?
 }
 
-// --- 3D View ---
+// --- Vista 3D ---
 
-/// PDF `/3DView` dictionary (`HPDF_Create3DView` / `HPDF_3DView_New`).
+/// Diccionario PDF `/3DView` (`HPDF_Create3DView` / `HPDF_3DView_New`).
 priv struct View3D {
     pub self_ref: Option<ObjRef>,
     pub doc_id: u64,
@@ -270,8 +270,8 @@ priv struct View3D {
     pub valid: bool,
 }
 
-/// Builds the common `/3DView` dictionary. Uses the standard PDF key `/Type`
-/// (upstream 2.4.6 writes `/TYPE`, which is not the PDF-spec name).
+/// Construye el diccionario común `/3DView`. Usa la clave estándar PDF `/Type`
+/// (libharu 2.4.6 upstream escribe `/TYPE`, que no coincide con el nombre de la especificación PDF).
 priv fn build_3d_view_dict(name: str) -> PdfDict fails { Error } {
     if name.is_empty() {
         fail .InvalidU3dData
@@ -283,7 +283,7 @@ priv fn build_3d_view_dict(name: str) -> PdfDict fails { Error } {
     dict
 }
 
-/// Creates a direct 3D view dictionary (`HPDF_Create3DView`).
+/// Crea un diccionario de vista 3D directo (sin `self_ref`) (`HPDF_Create3DView`).
 priv fn View3D.create(name: str) -> View3D fails { Error } {
     View3D {
         self_ref: .None,
@@ -293,7 +293,7 @@ priv fn View3D.create(name: str) -> View3D fails { Error } {
     }
 }
 
-/// Creates an indirect 3D view dictionary bound to `self_ref` (`HPDF_3DView_New`).
+/// Crea un diccionario de vista 3D indirecto vinculado a `self_ref` (`HPDF_3DView_New`).
 priv fn View3D.new(self_ref: ObjRef, doc_id: u64, name: str) -> View3D fails { Error } {
     View3D {
         self_ref: .Some(self_ref),
@@ -303,12 +303,12 @@ priv fn View3D.new(self_ref: ObjRef, doc_id: u64, name: str) -> View3D fails { E
     }
 }
 
-/// Validates a `View3D`.
+/// Valida un objeto `View3D`.
 priv fn View3D.validate(v: View3D) -> bool {
     v.valid
 }
 
-/// Creates a `Node3D` associated with this view (`HPDF_3DView_CreateNode`).
+/// Crea un `Node3D` asociado a esta vista (`HPDF_3DView_CreateNode`).
 priv fn View3D.create_node(view: View3D, name: str) -> Node3D fails { Error } {
     if !view.valid {
         fail .InvalidU3dData
@@ -316,7 +316,7 @@ priv fn View3D.create_node(view: View3D, name: str) -> Node3D fails { Error } {
     Node3D.new(name)?
 }
 
-/// Appends `node` to `/NA` node array on `view` (`HPDF_3DView_AddNode`).
+/// Añade `node` al arreglo de nodos `/NA` en `view` (`HPDF_3DView_AddNode`).
 priv fn View3D.add_node(mut view: View3D, node: Node3D) fails { Error } {
     if !view.valid || !node.valid {
         fail .InvalidU3dData
@@ -351,7 +351,7 @@ priv fn valid_lighting_scheme(scheme: str) -> bool {
     }
 }
 
-/// Sets `/LS` lighting scheme on `view` (`HPDF_3DView_SetLighting`).
+/// Establece el esquema de iluminación `/LS` en `view` (`HPDF_3DView_SetLighting`).
 priv fn View3D.set_lighting(mut view: View3D, scheme: str) fails { Error } {
     if !view.valid || scheme.is_empty() || !valid_lighting_scheme(scheme) {
         fail .InvalidU3dData
@@ -362,7 +362,7 @@ priv fn View3D.set_lighting(mut view: View3D, scheme: str) fails { Error } {
     core_pdf_dict_add(mut view.dict, "LS", .Dict(move ls))?
 }
 
-/// Sets `/BG` background RGB color on `view` (`HPDF_3DView_SetBackgroundColor`).
+/// Establece el color RGB de fondo `/BG` en `view` con componentes en `[0.0, 1.0]` (`HPDF_3DView_SetBackgroundColor`).
 priv fn View3D.set_background_color(
     mut view: View3D,
     r: f32,
@@ -383,7 +383,7 @@ priv fn View3D.set_background_color(
     core_pdf_dict_add(mut view.dict, "BG", .Dict(move bg))?
 }
 
-/// Sets `/P` perspective projection with field-of-view `fov` in `[0, 180]` (`HPDF_3DView_SetPerspectiveProjection`).
+/// Establece la proyección en perspectiva `/P` (`/Subtype /P`) con campo de visión `fov` en `[0, 180]` (`HPDF_3DView_SetPerspectiveProjection`).
 priv fn View3D.set_perspective_projection(mut view: View3D, fov: f32) fails { Error } {
     if !view.valid || fov < 0.0 || fov > 180.0 {
         fail .InvalidU3dData
@@ -395,7 +395,7 @@ priv fn View3D.set_perspective_projection(mut view: View3D, fov: f32) fails { Er
     core_pdf_dict_add(mut view.dict, "P", .Dict(move proj))?
 }
 
-/// Sets `/P` orthogonal projection with magnification `mag > 0` (`HPDF_3DView_SetOrthogonalProjection`).
+/// Establece la proyección ortogonal `/P` (`/Subtype /O`) con factor de aumento `mag > 0` (`HPDF_3DView_SetOrthogonalProjection`).
 priv fn View3D.set_orthogonal_projection(mut view: View3D, mag: f32) fails { Error } {
     if !view.valid || mag <= 0.0 {
         fail .InvalidU3dData
@@ -415,7 +415,7 @@ priv fn normalize_vec3(x: f64, y: f64, z: f64) -> (f64, f64, f64) {
     }
 }
 
-/// Computes and sets `/MS /M`, `/C2W`, and `/CO` camera transformation (`HPDF_3DView_SetCamera`).
+/// Calcula y establece la transformación de cámara `/MS /M`, `/C2W` y `/CO` a partir de centro de órbita, dirección, distancia y alabeo (`HPDF_3DView_SetCamera`).
 priv fn View3D.set_camera(
     mut view: View3D,
     coox: f32,
@@ -501,7 +501,7 @@ priv fn View3D.set_camera(
     core_pdf_dict_add_real(mut view.dict, "CO", r_abs.to_f32())?
 }
 
-/// Sets `/MS /M`, `/C2W`, and `/CO` directly from `mat` (`HPDF_3DView_SetCameraByMatrix`).
+/// Establece `/MS /M`, `/C2W` y `/CO` directamente desde la matriz `mat` (`HPDF_3DView_SetCameraByMatrix`).
 priv fn View3D.set_camera_by_matrix(
     mut view: View3D,
     mat: Matrix3D,
@@ -529,7 +529,7 @@ priv fn View3D.set_camera_by_matrix(
     core_pdf_dict_add_real(mut view.dict, "CO", co)?
 }
 
-/// Enables a 3D cross-section plane in `/SA` (`HPDF_3DView_SetCrossSectionOn`).
+/// Activa un plano de sección transversal 3D en `/SA` (`HPDF_3DView_SetCrossSectionOn`).
 priv fn View3D.set_cross_section_on(
     mut view: View3D,
     center: Point3D,
@@ -571,7 +571,7 @@ priv fn View3D.set_cross_section_on(
     core_pdf_dict_add(mut view.dict, "SA", .Array(move sa))?
 }
 
-/// Clears cross-sections in `/SA` (`HPDF_3DView_SetCrossSectionOff`).
+/// Limpia los planos de sección transversal en `/SA` dejándolo como arreglo vacío (`HPDF_3DView_SetCrossSectionOff`).
 priv fn View3D.set_cross_section_off(mut view: View3D) fails { Error } {
     if !view.valid {
         fail .InvalidU3dData
@@ -579,7 +579,7 @@ priv fn View3D.set_cross_section_off(mut view: View3D) fails { Error } {
     core_pdf_dict_add(mut view.dict, "SA", .Array(core_pdf_array_new()))?
 }
 
-/// Appends a 3DC measurement reference to `/MA` on `view` (`HPDF_3DView_Add3DC3DMeasure`).
+/// Añade una referencia de medición 3DC al arreglo `/MA` en `view` (`HPDF_3DView_Add3DC3DMeasure`).
 priv fn View3D.add_3dc_3d_measure(mut view: View3D, measure_ref: ObjRef) fails { Error } {
     if !view.valid || measure_ref.id == 0 {
         fail .InvalidU3dData
@@ -606,16 +606,16 @@ priv fn View3D.add_3dc_3d_measure(mut view: View3D, measure_ref: ObjRef) fails {
     core_pdf_dict_add(mut view.dict, "MA", .Array(move ma))?
 }
 
-/// Writes an indirect `View3D` into `xref` (no-op for direct views without `self_ref`).
+/// Escribe un `View3D` indirecto en `xref` (sin efecto para vistas directas sin `self_ref`).
 priv fn View3D.write_to_xref(view: View3D, mut xref: Xref) fails { Error } {
     if view.self_ref is .Some(r) {
         core_xref_set_obj(mut xref, r, .Dict(view.dict.clone()))?
     }
 }
 
-// --- U3D / PRC 3D Stream (`hpdf_u3d.c`) ---
+// --- Flujo 3D U3D / PRC (`hpdf_u3d.c`) ---
 
-/// PDF `/Type /3D` stream object (`/Subtype /U3D` or `/PRC`, `HPDF_U3D`).
+/// Objeto de flujo PDF `/Type /3D` (`/Subtype /U3D` o `/PRC`, `HPDF_U3D`).
 priv struct U3D {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -623,6 +623,7 @@ priv struct U3D {
     pub valid: bool,
 }
 
+/// Detecta la firma mágica inicial (`"U3D\0"` o `"PRC"`) y devuelve el subtipo PDF correspondiente.
 priv fn get_3d_stream_type(data: [u8]) -> str fails { Error } {
     if data.len() >= 4 && data[0] == 0x55 && data[1] == 0x33 && data[2] == 0x44 && data[3] == 0x00 {
         return "U3D"
@@ -633,7 +634,7 @@ priv fn get_3d_stream_type(data: [u8]) -> str fails { Error } {
     fail .InvalidU3dData
 }
 
-/// Loads a U3D or PRC 3D model stream from `data` (`HPDF_U3D_LoadU3D` / `HPDF_LoadU3DFromMem`).
+/// Carga un flujo de modelo 3D U3D o PRC desde `data` (`HPDF_U3D_LoadU3D` / `HPDF_LoadU3DFromMem`).
 priv fn U3D.load_from_mem(
     self_ref: ObjRef,
     doc_id: u64,
@@ -653,7 +654,7 @@ priv fn U3D.load_from_mem(
     }
 }
 
-/// Loads a U3D or PRC 3D model stream from `filename` (`HPDF_LoadU3DFromFile`).
+/// Carga un flujo de modelo 3D U3D o PRC desde `filename` (`HPDF_LoadU3DFromFile`).
 priv fn U3D.load_from_file(
     self_ref: ObjRef,
     doc_id: u64,
@@ -663,12 +664,12 @@ priv fn U3D.load_from_file(
     U3D.load_from_mem(self_ref, doc_id, core_mem_stream_view_of(ms))?
 }
 
-/// Validates a `U3D` object.
+/// Valida un objeto `U3D`.
 priv fn U3D.validate(u: U3D) -> bool {
     u.valid && u.self_ref.id > 0
 }
 
-/// Appends `view` to `/VA` on `u` (initializing `/DV 0` if `/VA` did not exist) (`HPDF_U3D_Add3DView`).
+/// Añade `view` al arreglo `/VA` en `u` (inicializando `/DV 0` si `/VA` no existía aún) (`HPDF_U3D_Add3DView`).
 priv fn U3D.add_3d_view(mut u: U3D, view: View3D) fails { Error } {
     if !u.validate() || !view.valid {
         fail .InvalidU3dData
@@ -700,7 +701,7 @@ priv fn U3D.add_3d_view(mut u: U3D, view: View3D) fails { Error } {
     core_pdf_dict_add_number(mut u.dict, "DV", 0)?
 }
 
-/// Sets `/DV` default view name on `u` (`HPDF_U3D_SetDefault3DView`).
+/// Establece el nombre de vista predeterminada `/DV` en `u` (`HPDF_U3D_SetDefault3DView`).
 priv fn U3D.set_default_3d_view(mut u: U3D, name: str) fails { Error } {
     if !u.validate() || name.is_empty() {
         fail .InvalidU3dData
@@ -708,7 +709,7 @@ priv fn U3D.set_default_3d_view(mut u: U3D, name: str) fails { Error } {
     core_pdf_dict_add(mut u.dict, "DV", core_pdf_obj_string_from_str(name)?)?
 }
 
-/// Sets `/OnInstantiate` JavaScript reference on `u` (`HPDF_U3D_AddOnInstanciate`).
+/// Establece la referencia JavaScript `/OnInstantiate` en `u` (`HPDF_U3D_AddOnInstanciate`).
 priv fn U3D.add_on_instanciate(mut u: U3D, js_ref: ObjRef) fails { Error } {
     if !u.validate() || js_ref.id == 0 {
         fail .InvalidU3dData
@@ -716,7 +717,7 @@ priv fn U3D.add_on_instanciate(mut u: U3D, js_ref: ObjRef) fails { Error } {
     core_pdf_dict_add_ref(mut u.dict, "OnInstantiate", js_ref.id, js_ref.gen)?
 }
 
-/// Writes `u` stream dictionary into `xref`.
+/// Escribe el diccionario de flujo `u` en `xref` bajo `u.self_ref`.
 priv fn U3D.write_to_xref(u: U3D, mut xref: Xref) fails { Error } {
     core_xref_set_obj(mut xref, u.self_ref, .Dict(u.dict.clone()))?
 }
@@ -918,7 +919,7 @@ priv fn core_view_3d_new(self_ref: ObjRef, doc_id: u64, name: str) -> View3D fai
 
 test "u3d loading, PRC header, views, nodes, camera, cross-section and JS" {
     let xref = core_xref_new(0)
-    // Minimal synthetic U3D header ("U3D\0" + version + profile + block header)
+    // Cabecera U3D sintética mínima ("U3D\0" + versión + perfil + cabecera de bloque)
     let u3d_hdr: [u8; 24] = [
         0x55, 0x33, 0x44, 0x00, 0x18, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,

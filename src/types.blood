@@ -1,9 +1,10 @@
 namespace bpdf
 
-// Basic color and enum types ported from `include/hpdf_types.h`.
-// Public geometric types (`Point`, `Rect`, `Point3D`, `TransMatrix`, `Matrix3D`)
-// live in `src/facade_geometry.blood`.
+// Tipos básicos de color y enumeraciones portados de `include/hpdf_types.h`.
+// Los tipos geométricos públicos (`Point`, `Rect`, `Point3D`, `TransMatrix`, `Matrix3D`)
+// residen en `src/facade_geometry.blood`.
 
+/// Fecha y hora PDF con desplazamiento horario respecto a UTC (`HPDF_Date`).
 @derive(Copy, Eq, Show)
 priv struct Date {
     pub year: i32,
@@ -17,6 +18,7 @@ priv struct Date {
     pub off_minutes: i32,
 }
 
+/// Claves del diccionario `/Info` del documento (`HPDF_InfoType`).
 @derive(Copy, Eq, Show)
 priv enum InfoType {
     CreationDate,
@@ -31,6 +33,7 @@ priv enum InfoType {
     GtsPdfx,
 }
 
+/// Perfiles de conformidad PDF/A soportados (`HPDF_PDFAType`).
 @derive(Copy, Eq, Show)
 priv enum PdfAType {
     NonPdfA,
@@ -47,6 +50,7 @@ priv enum PdfAType {
     PdfA4f,
 }
 
+/// Versión del estándar PDF emitida en la cabecera `%PDF-X.Y` (`HPDF_PDFVer`).
 @derive(Copy, Eq, Show)
 priv enum PdfVer {
     V12,
@@ -58,6 +62,7 @@ priv enum PdfVer {
     V20,
 }
 
+/// Devuelve la línea de cabecera PDF terminada en `\n` correspondiente a `v`.
 priv fn PdfVer.header(v: PdfVer) -> str {
     match v {
         .V12 => "%PDF-1.2\n",
@@ -70,12 +75,14 @@ priv fn PdfVer.header(v: PdfVer) -> str {
     }
 }
 
+/// Modo de cifrado RC4 (`R2` de 40 bits o `R3` de 128 bits, `HPDF_EncryptMode`).
 @derive(Copy, Eq, Show)
 priv enum EncryptMode {
     R2,
     R3,
 }
 
+/// Resultado de medición de ancho de texto (`HPDF_TextWidth`).
 @derive(Copy, Eq, Show)
 priv struct TextWidth {
     pub numchars: u32,
@@ -84,6 +91,7 @@ priv struct TextWidth {
     pub numspace: u32,
 }
 
+/// Patrón de trazos discontinuos hasta 8 segmentos y fase inicial (`HPDF_DashMode`).
 @derive(Copy, Show)
 priv struct DashMode {
     pub ptn: [f32; 8],
@@ -91,6 +99,7 @@ priv struct DashMode {
     pub phase: f32,
 }
 
+/// Espacios de color PDF (`HPDF_ColorSpace`).
 @derive(Copy, Eq, Show)
 priv enum ColorSpace {
     DeviceGray,
@@ -106,6 +115,7 @@ priv enum ColorSpace {
     Pattern,
 }
 
+/// Color RGB con componentes normalizados en `0.0..=1.0` (`HPDF_RGBColor`).
 @derive(Copy, Show)
 priv struct RgbColor {
     pub r: f32,
@@ -117,6 +127,7 @@ priv fn RgbColor.new(r: f32, g: f32, b: f32) -> RgbColor {
     RgbColor { r: r, g: g, b: b }
 }
 
+/// Color CMYK con componentes normalizados en `0.0..=1.0` (`HPDF_CMYKColor`).
 @derive(Copy, Show)
 priv struct CmykColor {
     pub c: f32,
@@ -129,6 +140,7 @@ priv fn CmykColor.new(c: f32, m: f32, y: f32, k: f32) -> CmykColor {
     CmykColor { c: c, m: m, y: y, k: k }
 }
 
+/// Estilo de remate de extremos de línea (`HPDF_LineCap`).
 @derive(Copy, Eq, Show)
 priv enum LineCap {
     ButtEnd,
@@ -136,6 +148,7 @@ priv enum LineCap {
     ProjectingSquareEnd,
 }
 
+/// Estilo de unión entre segmentos de línea (`HPDF_LineJoin`).
 @derive(Copy, Eq, Show)
 priv enum LineJoin {
     MiterJoin,
@@ -143,6 +156,7 @@ priv enum LineJoin {
     BevelJoin,
 }
 
+/// Modo de renderizado de texto PDF (`HPDF_TextRenderingMode`).
 @derive(Copy, Eq, Show)
 priv enum TextRenderingMode {
     Fill,
@@ -155,12 +169,14 @@ priv enum TextRenderingMode {
     Clipping,
 }
 
+/// Dirección de escritura de texto horizontal o vertical (`HPDF_WritingMode`).
 @derive(Copy, Eq, Show)
 priv enum WritingMode {
     Horizontal,
     Vertical,
 }
 
+/// Disposición inicial de páginas en el visor (`HPDF_PageLayout`).
 @derive(Copy, Eq, Show)
 priv enum PageLayout {
     Single,
@@ -171,6 +187,7 @@ priv enum PageLayout {
     TwoPageRight,
 }
 
+/// Panel o modo inicial de visualización del visor (`HPDF_PageMode`).
 @derive(Copy, Eq, Show)
 priv enum PageMode {
     UseNone,
@@ -179,6 +196,7 @@ priv enum PageMode {
     FullScreen,
 }
 
+/// Estilo de numeración para etiquetas de página (`/PageLabels`, `HPDF_PageNumStyle`).
 @derive(Copy, Eq, Show)
 priv enum PageNumStyle {
     Decimal,
@@ -188,6 +206,7 @@ priv enum PageNumStyle {
     LowerLetters,
 }
 
+/// Tipo de ajuste de vista para destinos de navegación (`HPDF_DestinationType`).
 @derive(Copy, Eq, Show)
 priv enum DestinationType {
     Xyz,
@@ -200,6 +219,7 @@ priv enum DestinationType {
     FitBV,
 }
 
+/// Subtipos de anotación PDF (`HPDF_AnnotType`).
 @derive(Copy, Eq, Show)
 priv enum AnnotType {
     TextNotes,
@@ -222,7 +242,7 @@ priv enum AnnotType {
     Widget,
 }
 
-/// Annotation flags (`HPDF_AnnotFlgs`).
+/// Banderas de comportamiento de anotaciones (`HPDF_AnnotFlgs`).
 @derive(Copy, Eq, Show)
 priv enum AnnotFlgs {
     Invisible,
@@ -234,6 +254,7 @@ priv enum AnnotFlgs {
     ReadOnly,
 }
 
+/// Modo de resaltado al pulsar una anotación de enlace (`HPDF_AnnotHighlightMode`).
 @derive(Copy, Eq, Show)
 priv enum AnnotHighlightMode {
     NoHighlight,
@@ -242,6 +263,7 @@ priv enum AnnotHighlightMode {
     DownAppearance,
 }
 
+/// Iconos estándar para anotaciones de texto (`HPDF_AnnotIcon`).
 @derive(Copy, Eq, Show)
 priv enum AnnotIcon {
     Comment,
@@ -253,7 +275,7 @@ priv enum AnnotIcon {
     Insert,
 }
 
-/// Annotation intent (`HPDF_AnnotIntent`).
+/// Intención semántica de anotaciones de marcado (`HPDF_AnnotIntent`).
 @derive(Copy, Eq, Show)
 priv enum AnnotIntent {
     FreeTextCallout,
@@ -265,7 +287,7 @@ priv enum AnnotIntent {
     PolygonDimension,
 }
 
-/// Line annotation ending style (`HPDF_LineAnnotEndingStyle`).
+/// Estilo de extremos para anotaciones de línea (`HPDF_LineAnnotEndingStyle`).
 @derive(Copy, Eq, Show)
 priv enum LineAnnotEndingStyle {
     None,
@@ -280,14 +302,14 @@ priv enum LineAnnotEndingStyle {
     Slash,
 }
 
-/// Line annotation caption position (`HPDF_LineAnnotCapPosition`).
+/// Posición de la leyenda en anotaciones de línea (`HPDF_LineAnnotCapPosition`).
 @derive(Copy, Eq, Show)
 priv enum LineAnnotCapPosition {
     Inline,
     Top,
 }
 
-/// Stamp annotation name (`HPDF_StampAnnotName`).
+/// Nombre predefinido para anotaciones de sello (`HPDF_StampAnnotName`).
 @derive(Copy, Eq, Show)
 priv enum StampAnnotName {
     Approved,
@@ -306,6 +328,7 @@ priv enum StampAnnotName {
     ForPublicRelease,
 }
 
+/// Estilo de borde para anotaciones (`HPDF_BSSubtype`).
 @derive(Copy, Eq, Show)
 priv enum BSSubtype {
     Solid,
@@ -315,6 +338,7 @@ priv enum BSSubtype {
     Underlined,
 }
 
+/// Modos de fusión de transparencia en `ExtGState` (`HPDF_BlendMode`).
 @derive(Copy, Eq, Show)
 priv enum BlendMode {
     Normal,
@@ -331,6 +355,7 @@ priv enum BlendMode {
     Exclusion,
 }
 
+/// Efectos de transición entre páginas en modo presentación (`HPDF_TransitionStyle`).
 @derive(Copy, Eq, Show)
 priv enum TransitionStyle {
     WipeRight,
@@ -352,6 +377,7 @@ priv enum TransitionStyle {
     Replace,
 }
 
+/// Tamaños predefinidos de página (`HPDF_PageSizes`).
 @derive(Copy, Eq, Show)
 priv enum PageSize {
     Letter,
@@ -368,12 +394,14 @@ priv enum PageSize {
     Comm10,
 }
 
+/// Orientación de página vertical u horizontal (`HPDF_PageDirection`).
 @derive(Copy, Eq, Show)
 priv enum PageDirection {
     Portrait,
     Landscape,
 }
 
+/// Clasificación de codificador: un byte, doble byte o sin inicializar (`HPDF_EncoderType`).
 @derive(Copy, Eq, Show)
 priv enum EncoderType {
     SingleByte,
@@ -382,6 +410,7 @@ priv enum EncoderType {
     Unknown,
 }
 
+/// Rol de un byte dentro de una secuencia multibyte (`HPDF_ByteType`).
 @derive(Copy, Eq, Show)
 priv enum ByteType {
     Single,
@@ -390,6 +419,7 @@ priv enum ByteType {
     Unknown,
 }
 
+/// Alineación de texto en rectángulos (`HPDF_TextAlignment`).
 @derive(Copy, Eq, Show)
 priv enum TextAlignment {
     Left,
@@ -398,11 +428,13 @@ priv enum TextAlignment {
     Justify,
 }
 
+/// Claves soportadas en el diccionario `/Names` del catálogo (`HPDF_NameDictKey`).
 @derive(Copy, Eq, Show)
 priv enum NameDictKey {
     EmbeddedFiles,
 }
 
+/// Relación `/AFRelationship` para archivos adjuntos asociados en PDF/A-3 (`HPDF_AFRelationship`).
 @derive(Copy, Eq, Show)
 priv enum AFRelationship {
     Source,
@@ -415,6 +447,7 @@ priv enum AFRelationship {
     Unspecified,
 }
 
+/// Cajas de contorno de página PDF (`HPDF_PageBoundary`).
 @derive(Copy, Eq, Show)
 priv enum PageBoundary {
     MediaBox,
@@ -424,11 +457,13 @@ priv enum PageBoundary {
     ArtBox,
 }
 
+/// Tipo de sombreado PDF (`HPDF_ShadingType`).
 @derive(Copy, Eq, Show)
 priv enum ShadingType {
     FreeFormTriangleMesh,
 }
 
+/// Bandera de arista para mallas de triángulos de forma libre (`HPDF_Shading_FreeFormTriangleMeshEdgeFlag`).
 @derive(Copy, Eq, Show)
 priv enum ShadingEdgeFlag {
     NoConnection,
@@ -437,16 +472,17 @@ priv enum ShadingEdgeFlag {
 }
 
 
+/// Envoltorio interno para construir un `CmykColor`.
 priv fn core_cmyk_color_new(c: f32, m: f32, y: f32, k: f32) -> CmykColor {
     CmykColor.new(c, m, y, k)
 }
 
-
+/// Envoltorio interno para construir un `RgbColor`.
 priv fn core_rgb_color_new(r: f32, g: f32, b: f32) -> RgbColor {
     RgbColor.new(r, g, b)
 }
 
-
+/// Envoltorio interno para obtener la cabecera PDF de `PdfVer`.
 priv fn core_pdf_ver_header(v: PdfVer) -> str {
     PdfVer.header(v)
 }

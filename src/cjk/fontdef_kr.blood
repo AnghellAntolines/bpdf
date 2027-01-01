@@ -1,8 +1,12 @@
 namespace bpdf
 
-// Korean CID font definitions and width tables ported from
-// `src/hpdf_fontdef_kr.c` (`DotumChe`, `Dotum`, `BatangChe`, `Batang`;
-// `DotumChe` and `BatangChe` share the identical fixed-width table).
+// Definiciones de fuente CID para coreano y tablas de anchos.
+// Portado desde `src/hpdf_fontdef_kr.c` (`DotumChe`, `Dotum`, `BatangChe`,
+// `Batang`; `DotumChe` y `BatangChe` comparten la misma tabla de ancho fijo).
+//
+// Provee las tablas estáticas de anchos CID fijos y proporcionales, métricas
+// de fuente y el registro diferido de las 16 variantes (Bold/Italic) en
+// `Document` (`HPDF_UseKRFonts`).
 
 priv const FONT_DOTUMCHE: str = "DotumChe"
 priv const FONT_DOTUMCHE_BOLD: str = "DotumChe,Bold"
@@ -1083,7 +1087,7 @@ priv fn init_batang(mut fd: FontDef, style: CidFontStyle) fails { Error } {
     )?
 }
 
-/// Initializes a Korean CID `FontDef` if `fd.base_font` matches one.
+/// Inicializa un `FontDef` CID coreano si `fd.base_font` coincide con alguno.
 priv fn init_cjk_fontdef_kr(mut fd: FontDef) -> bool fails { Error } {
     match fd.base_font {
         "DotumChe" => { init_dotumche(mut fd, CidFontStyle { bold: false, italic: false })?; true }
@@ -1106,8 +1110,8 @@ priv fn init_cjk_fontdef_kr(mut fd: FontDef) -> bool fails { Error } {
     }
 }
 
-/// Registers the 16 Korean CID fonts (`DotumChe`, `Dotum`, `BatangChe`, `Batang`
-/// and Bold/Italic variants) in `doc` (`HPDF_UseKRFonts`).
+/// Registra las 16 fuentes CID coreanas (`DotumChe`, `Dotum`, `BatangChe`, `Batang`
+/// y variantes Bold/Italic) en `doc` (`HPDF_UseKRFonts`).
 priv fn core_document_use_kr_fonts(mut doc: Document) fails { Error } {
     let names: [str; 16] = [
         FONT_DOTUMCHE, FONT_DOTUMCHE_BOLD, FONT_DOTUMCHE_ITALIC, FONT_DOTUMCHE_BOLD_ITALIC,

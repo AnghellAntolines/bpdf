@@ -1,8 +1,10 @@
 namespace bpdf
 
-// Constants ported from `include/hpdf_consts.h` and `include/hpdf_conf.h`.
+// Constantes portadas de `include/hpdf_consts.h` e `include/hpdf_conf.h`.
+// Incluye límites de formato y del estándar PDF, valores por defecto del estado
+// gráfico, banderas de compresión/permisos/visor y códigos ISO de país e idioma.
 
-// Buffer and formatting sizes
+// Tamaños de búfer y formateo
 priv const TMP_BUF_SIZ: u64 = 512
 priv const SHORT_BUF_SIZ: u64 = 32
 priv const REAL_LEN: u64 = 64
@@ -11,12 +13,12 @@ priv const TEXT_DEFAULT_LEN: u64 = 256
 priv const UNICODE_HEADER_LEN: u64 = 2
 priv const DATE_TIME_STR_LEN: u64 = 23
 
-// PDF item formatting lengths
+// Longitudes de formateo para elementos PDF
 priv const BYTE_OFFSET_LEN: u64 = 10
 priv const OBJ_ID_LEN: u64 = 7
 priv const GEN_NO_LEN: u64 = 5
 
-// Default Graphic State values
+// Valores por defecto del estado gráfico (Graphic State)
 priv const DEF_FONT: str = "Helvetica"
 priv const DEF_PAGE_LAYOUT: PageLayout = .Single
 priv const DEF_PAGE_MODE: PageMode = .UseNone
@@ -35,11 +37,11 @@ priv const DEF_FLATNESS: f32 = 1.0
 priv const DEF_PAGE_NUM: u32 = 1
 priv const BS_DEF_WIDTH: f32 = 1.0
 
-// Default page size (A4 in points)
+// Tamaño de página por defecto (A4 en puntos)
 priv const DEF_PAGE_WIDTH: f32 = 595.276
 priv const DEF_PAGE_HEIGHT: f32 = 841.89
 
-// Compression modes
+// Modos de compresión (máscaras combinables)
 priv const COMP_NONE: u32 = 0x00
 priv const COMP_TEXT: u32 = 0x01
 priv const COMP_IMAGE: u32 = 0x02
@@ -47,14 +49,14 @@ priv const COMP_METADATA: u32 = 0x04
 priv const COMP_ALL: u32 = 0x0F
 priv const COMP_MASK: u32 = 0xFF
 
-// Permission flags (Revision 2)
+// Banderas de permisos de cifrado (Revisión 2)
 priv const ENABLE_READ: u32 = 0
 priv const ENABLE_PRINT: u32 = 4
 priv const ENABLE_EDIT_ALL: u32 = 8
 priv const ENABLE_COPY: u32 = 16
 priv const ENABLE_EDIT: u32 = 32
 
-// Viewer preferences
+// Preferencias del visor PDF
 priv const HIDE_TOOLBAR: u32 = 1
 priv const HIDE_MENUBAR: u32 = 2
 priv const HIDE_WINDOW_UI: u32 = 4
@@ -62,7 +64,7 @@ priv const FIT_WINDOW: u32 = 8
 priv const CENTER_WINDOW: u32 = 16
 priv const PRINT_SCALING_NONE: u32 = 32
 
-// Object implementation limits (PDF 1.4 / 1.7)
+// Límites de implementación de objetos (PDF 1.4 / 1.7)
 priv const LIMIT_MAX_INT: i32 = 2147483647
 priv const LIMIT_MIN_INT: i32 = -2147483647
 priv const LIMIT_MAX_REAL: f32 = 3.4e38
@@ -85,7 +87,7 @@ priv const MAX_PAGE_WIDTH: f32 = 14400.0
 priv const MIN_MAGNIFICATION_FACTOR: u32 = 8
 priv const MAX_MAGNIFICATION_FACTOR: u32 = 3200
 
-// Property limits
+// Límites de propiedades
 priv const MIN_PAGE_SIZE: f32 = 3.0
 priv const MAX_PAGE_SIZE: f32 = 14400.0
 priv const MIN_HORIZONTALSCALING: f32 = 10.0
@@ -101,7 +103,7 @@ priv const MAX_LINEWIDTH: f32 = 100.0
 priv const MAX_DASH_PATTERN: u32 = 100
 priv const MAX_JWW_NUM: u32 = 128
 
-// Graphics mode bitflags
+// Banderas de bits de modo gráfico (`GMODE_*`)
 priv const GMODE_PAGE_DESCRIPTION: u32 = 0x0001
 priv const GMODE_PATH_OBJECT: u32 = 0x0002
 priv const GMODE_TEXT_OBJECT: u32 = 0x0004
@@ -110,7 +112,7 @@ priv const GMODE_SHADING: u32 = 0x0010
 priv const GMODE_INLINE_IMAGE: u32 = 0x0020
 priv const GMODE_EXTERNAL_OBJECT: u32 = 0x0040
 
-// Performance & buffer configuration (from hpdf_conf.h)
+// Configuración de rendimiento y búferes (de `hpdf_conf.h`)
 priv const STREAM_BUF_SIZ: u64 = 4096
 priv const DEF_ITEMS_PER_BLOCK: u64 = 20
 priv const DEFAULT_XREF_ENTRY_NUM: u64 = 1024
@@ -121,18 +123,18 @@ priv const MPOOL_BUF_SIZ: u64 = 8192
 priv const MIN_MPOOL_BUF_SIZ: u64 = 256
 priv const MAX_MPOOL_BUF_SIZ: u64 = 1048576
 
-// PDF booleans / status values from hpdf_consts.h
+// Booleanos PDF y valores de estado de `hpdf_consts.h`
 priv const TRUE: i32 = 1
 priv const FALSE: i32 = 0
 priv const OK: i32 = 0
 priv const NOERROR: i32 = 0
 priv const DEF_RAISE: f32 = DEF_RISE
-// Upstream alias `HPDF_DEFALUT_XREF_ENTRY_NUM` (typo retained as an alias)
+// Alias heredado de `HPDF_DEFALUT_XREF_ENTRY_NUM` (errata conservada como alias)
 priv const DEFALUT_XREF_ENTRY_NUM: u64 = DEFAULT_XREF_ENTRY_NUM
-// Alignment used by the C memory pool (`sizeof(int)`); informational only in Blood.
+// Alineación usada por el pool de memoria en C (`sizeof(int)`); solo informativa en Blood.
 priv const ALIGNMENT_SIZE: u64 = 4
 
-// ISO country codes (HPDF_COUNTRY_* from hpdf_consts.h)
+// Códigos ISO de país (`HPDF_COUNTRY_*` de `hpdf_consts.h`)
 priv const COUNTRY_AF: str = "AF"
 priv const COUNTRY_AL: str = "AL"
 priv const COUNTRY_DZ: str = "DZ"
@@ -371,6 +373,8 @@ priv const COUNTRY_YU: str = "YU"
 priv const COUNTRY_ZR: str = "ZR"
 priv const COUNTRY_ZM: str = "ZM"
 priv const COUNTRY_ZW: str = "ZW"
+
+// Códigos ISO de idioma (`HPDF_LANG_*` de `hpdf_consts.h`)
 priv const LANG_AA: str = "aa"
 priv const LANG_AB: str = "ab"
 priv const LANG_AF: str = "af"

@@ -1,8 +1,13 @@
 namespace bpdf
 
-// Korean CMap encoders (`KSCms-UHC-H`, `KSCms-UHC-HW-H`, `KSCms-UHC-HW-V`,
-// `KSC-EUC-H`, `KSC-EUC-V`) and Unicode tables ported from `src/hpdf_encoder_kr.c`
-// (`CMAP_ARRAY_KSCms_UHC_HW_V` and `CMAP_ARRAY_KSC_EUC_V` share the identical table).
+// Codificadores CMap para coreano (`KSCms-UHC-H`, `KSCms-UHC-HW-H`,
+// `KSCms-UHC-HW-V`, `KSC-EUC-H`, `KSC-EUC-V`) y tablas Unicode CP949 y KSC-EUC.
+// Portado desde `src/hpdf_encoder_kr.c`
+// (`CMAP_ARRAY_KSCms_UHC_HW_V` y `CMAP_ARRAY_KSC_EUC_V` comparten la misma tabla).
+//
+// Provee predicados de byte inicial y final para KSCms-UHC y KSC-EUC, consulta
+// binaria de CID y Unicode, emisión de secciones CMap y registro diferido en
+// `Document` bajo la ordenación `Adobe-Korea1`.
 
 priv const ENCODING_KSCMS_UHC_H: str = "KSCms-UHC-H"
 priv const ENCODING_KSCMS_UHC_HW_H: str = "KSCms-UHC-HW-H"
@@ -27558,22 +27563,22 @@ priv const KSC_EUC_CSR: [CidRange; 2] = [
     CidRange { from: 0xA1A1, to: 0xFEFE, cid: 0 },
 ]
 
-/// KSCms-UHC (CP949) lead-byte predicate (`KSCms_UHC_IsLeadByte`).
+/// Predicado de byte inicial para KSCms-UHC (CP949) (`KSCms_UHC_IsLeadByte`).
 priv fn ksc_ms_uhc_is_lead_byte(b: u8) -> bool {
     b >= 0x81 && b <= 0xFE
 }
 
-/// KSCms-UHC (CP949) trail-byte predicate (`KSCms_UHC_IsTrialByte`).
+/// Predicado de byte final para KSCms-UHC (CP949) (`KSCms_UHC_IsTrialByte`).
 priv fn ksc_ms_uhc_is_trail_byte(b: u8) -> bool {
     b >= 0x41 && b <= 0xFE
 }
 
-/// KSC-EUC lead-byte predicate (`KSC_EUC_IsLeadByte`).
+/// Predicado de byte inicial para KSC-EUC (`KSC_EUC_IsLeadByte`).
 priv fn ksc_euc_is_lead_byte(b: u8) -> bool {
     b >= 0xA1 && b <= 0xFE
 }
 
-/// KSC-EUC trail-byte predicate (`KSC_EUC_IsTrialByte`).
+/// Predicado de byte final para KSC-EUC (`KSC_EUC_IsTrialByte`).
 priv fn ksc_euc_is_trail_byte(b: u8) -> bool {
     b >= 0xA0 && b <= 0xFE
 }
@@ -27651,7 +27656,7 @@ priv fn kr_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
     }
 }
 
-/// Initializes a Korean CMap `Encoder` if `e.name` matches one.
+/// Inicializa un `Encoder` CMap coreano si `e.name` coincide con alguno.
 priv fn init_cjk_encoder_kr(mut e: Encoder) -> bool fails { Error } {
     match e.name {
         "KSCms-UHC-H" => {
@@ -27678,8 +27683,8 @@ priv fn init_cjk_encoder_kr(mut e: Encoder) -> bool fails { Error } {
     }
 }
 
-/// Registers the 5 Korean CMap encoders (`KSCms-UHC-H`, `KSCms-UHC-HW-H`,
-/// `KSCms-UHC-HW-V`, `KSC-EUC-H`, `KSC-EUC-V`) in `doc` (`HPDF_UseKREncodings`).
+/// Registra los 5 codificadores CMap coreanos (`KSCms-UHC-H`, `KSCms-UHC-HW-H`,
+/// `KSCms-UHC-HW-V`, `KSC-EUC-H`, `KSC-EUC-V`) en `doc` (`HPDF_UseKREncodings`).
 priv fn core_document_use_kr_encodings(mut doc: Document) fails { Error } {
     let names: [str; 5] = [
         ENCODING_KSCMS_UHC_H, ENCODING_KSCMS_UHC_HW_H, ENCODING_KSCMS_UHC_HW_V,
@@ -27697,7 +27702,7 @@ test "encoder_kr all 5 KR CMap encoders, to_cid, to_unicode, byte_type and verti
     let uhc = core_document_get_encoder(mut doc, ENCODING_KSCMS_UHC_H)?
     assert core_encoder_get_type(uhc) == .DoubleByte && core_encoder_get_writing_mode(uhc) == .Horizontal
     assert core_encoder_to_cid(uhc, 0x0041) == 34
-    assert core_encoder_to_unicode(uhc, 0xB0A1) == 0xAC00 // Hangul Ga
+    assert core_encoder_to_unicode(uhc, 0xB0A1) == 0xAC00 // Sílaba Hangul Ga
     let uhc_bytes: [u8; 3] = [0x81, 0x41, 0x41]
     assert core_encoder_get_byte_type(uhc, uhc_bytes, 0) == .Lead
     assert core_encoder_get_byte_type(uhc, uhc_bytes, 1) == .Trail

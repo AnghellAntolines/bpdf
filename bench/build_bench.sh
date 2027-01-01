@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Build the two PDF benchmark executables:
-#   $WORK/libharu_bench : C + upstream libharu (Release -O3)
+# Compila los dos ejecutables de referencia (benchmark):
+#   $WORK/libharu_bench : C + libharu original (Release -O3)
 #   $WORK/bpdf_bench    : Blood + bpdf (release --opt 3)
-# Usage: bash bench/build_bench.sh [WORK_DIR]
+# Uso: bash bench/build_bench.sh [DIR_TRABAJO]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

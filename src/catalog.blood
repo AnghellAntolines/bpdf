@@ -1,8 +1,8 @@
 namespace bpdf
 
-// Root PDF catalog ported from `src/hpdf_catalog.c` and `include/hpdf_catalog.h`.
+// Catálogo raíz PDF portado de `src/hpdf_catalog.c` e `include/hpdf_catalog.h`.
 
-/// PDF document `/Catalog` root dictionary.
+/// Diccionario raíz `/Catalog` del documento PDF.
 priv struct Catalog {
     pub self_ref: ObjRef,
     pub root_pages_ref: ObjRef,
@@ -50,7 +50,7 @@ priv fn page_mode_from_name(name: str) -> PageMode {
     }
 }
 
-/// Creates a new `/Catalog` dictionary referencing `root_pages_ref`.
+/// Crea un nuevo diccionario `/Catalog` con `/Type /Catalog` y referencia a `root_pages_ref`.
 priv fn Catalog.new(self_ref: ObjRef, root_pages_ref: ObjRef) -> Catalog fails { Error } {
     let dict = core_pdf_dict_new()
     core_pdf_dict_add_name(mut dict, "Type", "Catalog")?
@@ -62,7 +62,7 @@ priv fn Catalog.new(self_ref: ObjRef, root_pages_ref: ObjRef) -> Catalog fails {
     }
 }
 
-/// Validates that the catalog dictionary contains `/Type /Catalog` and `/Pages`.
+/// Valida que el diccionario del catálogo contenga `/Type /Catalog` y una referencia `/Pages`.
 priv fn Catalog.validate(c: Catalog) -> bool {
     let is_catalog = if core_pdf_dict_get_view(c.dict, "Type") is .Some(t) {
         if t is .Name(s) { s == "Catalog" } else { false }
@@ -79,7 +79,7 @@ priv fn Catalog.validate(c: Catalog) -> bool {
     }
 }
 
-/// Returns the indirect reference to the root `/Pages` tree node.
+/// Devuelve la referencia indirecta al nodo raíz `/Pages` del árbol de páginas.
 priv fn Catalog.get_root(c: Catalog) -> ObjRef fails { Error } {
     if core_pdf_dict_get_view(c.dict, "Pages") is .Some(p) {
         if p is .Ref(r) {
@@ -89,7 +89,7 @@ priv fn Catalog.get_root(c: Catalog) -> ObjRef fails { Error } {
     fail .PageCannotGetRootPages
 }
 
-/// Returns the `/Names` dictionary reference if set (F5 `NameDict`).
+/// Devuelve la referencia al diccionario `/Names` si está definida (`NameDict` de F5).
 priv fn Catalog.get_names(c: Catalog) -> Option<ObjRef> {
     if core_pdf_dict_get_view(c.dict, "Names") is .Some(v) {
         if v is .Ref(r) {
@@ -99,17 +99,17 @@ priv fn Catalog.get_names(c: Catalog) -> Option<ObjRef> {
     .None
 }
 
-/// Sets the `/Names` dictionary reference (F5 `NameDict`).
+/// Fija la referencia al diccionario `/Names` (`NameDict` de F5).
 priv fn Catalog.set_names(mut c: Catalog, names_ref: ObjRef) fails { Error } {
     core_pdf_dict_add_ref(mut c.dict, "Names", names_ref.id, names_ref.gen)?
 }
 
-/// Sets the `/Outlines` root reference (F5 `Outline`).
+/// Fija la referencia a la raíz `/Outlines` (marcadores de F5).
 priv fn Catalog.set_outlines(mut c: Catalog, outlines_ref: ObjRef) fails { Error } {
     core_pdf_dict_add_ref(mut c.dict, "Outlines", outlines_ref.id, outlines_ref.gen)?
 }
 
-/// Gets `/PageLayout` if configured.
+/// Obtiene `/PageLayout` si está configurado.
 priv fn Catalog.get_page_layout(c: Catalog) -> Option<PageLayout> {
     if core_pdf_dict_get_view(c.dict, "PageLayout") is .Some(v) {
         if v is .Name(s) {
@@ -119,12 +119,12 @@ priv fn Catalog.get_page_layout(c: Catalog) -> Option<PageLayout> {
     .None
 }
 
-/// Sets `/PageLayout`.
+/// Fija `/PageLayout`.
 priv fn Catalog.set_page_layout(mut c: Catalog, layout: PageLayout) fails { Error } {
     core_pdf_dict_add_name(mut c.dict, "PageLayout", page_layout_name(layout))?
 }
 
-/// Gets `/PageMode` (defaults to `.UseNone`).
+/// Obtiene `/PageMode` (por defecto `.UseNone`).
 priv fn Catalog.get_page_mode(c: Catalog) -> PageMode {
     if core_pdf_dict_get_view(c.dict, "PageMode") is .Some(v) {
         if v is .Name(s) {
@@ -134,12 +134,12 @@ priv fn Catalog.get_page_mode(c: Catalog) -> PageMode {
     .UseNone
 }
 
-/// Sets `/PageMode`.
+/// Fija `/PageMode`.
 priv fn Catalog.set_page_mode(mut c: Catalog, mode: PageMode) fails { Error } {
     core_pdf_dict_add_name(mut c.dict, "PageMode", page_mode_name(mode))?
 }
 
-/// Sets or clears `/OpenAction` (F5 `Destination` indirect reference).
+/// Fija o limpia `/OpenAction` (referencia indirecta a un `Destination` de F5).
 priv fn Catalog.set_open_action(mut c: Catalog, open_action: Option<ObjRef>) fails { Error } {
     match open_action {
         .None => {
@@ -149,7 +149,7 @@ priv fn Catalog.set_open_action(mut c: Catalog, open_action: Option<ObjRef>) fai
     }
 }
 
-/// Appends a `/PageLabels` entry (`Nums` number tree array) for `page_num`.
+/// Añade una entrada `/PageLabels` (arreglo `Nums` del árbol numérico) para `page_num`.
 priv fn Catalog.add_page_label(mut c: Catalog, page_num: u32, move page_label: PdfDict) fails { Error } {
     if core_pdf_dict_find_index(c.dict, "PageLabels") is .Some(pl_idx) {
         let taken_pl = std.mem.replace(mut c.dict.entries[pl_idx].value, .Null)
@@ -190,8 +190,8 @@ priv fn Catalog.add_page_label(mut c: Catalog, page_num: u32, move page_label: P
     core_pdf_dict_add(mut c.dict, "PageLabels", .Dict(move labels))?
 }
 
-/// Sets `/ViewerPreferences` flags (`HIDE_TOOLBAR`, `HIDE_MENUBAR`, etc.).
-/// Passing `0` removes the `/ViewerPreferences` entry.
+/// Fija las banderas de `/ViewerPreferences` (`HIDE_TOOLBAR`, `HIDE_MENUBAR`, etc.).
+/// Pasar `0` elimina la entrada `/ViewerPreferences`.
 priv fn Catalog.set_viewer_preference(mut c: Catalog, value: u32) fails { Error } {
     if value == 0 {
         let _ = core_pdf_dict_remove(mut c.dict, "ViewerPreferences")
@@ -228,7 +228,7 @@ priv fn read_pref_bool(prefs: PdfDict, key: str) -> bool {
     false
 }
 
-/// Returns the currently configured viewer preference bitmask.
+/// Devuelve la máscara de bits de preferencias del visor configurada actualmente.
 priv fn Catalog.get_viewer_preference(c: Catalog) -> u32 {
     let value: u32 = 0
     if core_pdf_dict_get_view(c.dict, "ViewerPreferences") is .Some(vp) {
@@ -248,7 +248,7 @@ priv fn Catalog.get_viewer_preference(c: Catalog) -> u32 {
     value
 }
 
-/// Appends an associated file reference to `/AF` on the catalog (`HPDF_AttachFile`).
+/// Añade una referencia de archivo asociado a `/AF` en el catálogo (`HPDF_AttachFile`).
 priv fn Catalog.add_af_ref(mut c: Catalog, file_ref: ObjRef) fails { Error } {
     if core_pdf_dict_find_index(c.dict, "AF") is .Some(idx) {
         let taken = std.mem.replace(mut c.dict.entries[idx].value, .Null)
@@ -271,8 +271,8 @@ priv fn Catalog.add_af_ref(mut c: Catalog, file_ref: ObjRef) fails { Error } {
     core_pdf_dict_add(mut c.dict, "AF", .Array(move arr))?
 }
 
-/// Adds `/MarkInfo << /Marked true >>` and `/StructTreeRoot << /Type /StructTreeRoot /K [] >>`
-/// to the catalog for PDF/A compliance (`HPDF_PDFA_AddXmpMetadata`).
+/// Añade `/MarkInfo << /Marked true >>` y `/StructTreeRoot << /Type /StructTreeRoot /K [] >>`
+/// al catálogo para conformidad PDF/A (`HPDF_PDFA_AddXmpMetadata`).
 priv fn Catalog.set_pdfa_structure(mut c: Catalog) fails { Error } {
     let mark_info = core_pdf_dict_new()
     core_pdf_dict_add_boolean(mut mark_info, "Marked", true)?
@@ -284,12 +284,12 @@ priv fn Catalog.set_pdfa_structure(mut c: Catalog) fails { Error } {
     core_pdf_dict_add(mut c.dict, "StructTreeRoot", .Dict(move struct_root))?
 }
 
-/// Sets `/Metadata` indirect stream reference on the catalog.
+/// Fija la referencia indirecta al flujo `/Metadata` en el catálogo.
 priv fn Catalog.set_metadata(mut c: Catalog, metadata_ref: ObjRef) fails { Error } {
     core_pdf_dict_add_ref(mut c.dict, "Metadata", metadata_ref.id, metadata_ref.gen)?
 }
 
-/// Appends an `OutputIntent` indirect reference to `/OutputIntents` on the catalog.
+/// Añade una referencia indirecta `OutputIntent` a `/OutputIntents` en el catálogo.
 priv fn Catalog.append_output_intent_ref(mut c: Catalog, intent_ref: ObjRef) fails { Error } {
     if core_pdf_dict_find_index(c.dict, "OutputIntents") is .Some(idx) {
         let taken = std.mem.replace(mut c.dict.entries[idx].value, .Null)
@@ -312,7 +312,7 @@ priv fn Catalog.append_output_intent_ref(mut c: Catalog, intent_ref: ObjRef) fai
     core_pdf_dict_add(mut c.dict, "OutputIntents", .Array(move arr))?
 }
 
-/// Registers the catalog dictionary into `xref` at `c.self_ref`.
+/// Registra el diccionario del catálogo en `xref` bajo `c.self_ref`.
 priv fn Catalog.write_to_xref(c: Catalog, mut xref: Xref) fails { Error } {
     core_xref_set_obj(mut xref, c.self_ref, .Dict(c.dict.clone()))?
 }

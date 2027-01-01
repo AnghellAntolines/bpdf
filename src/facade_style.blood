@@ -1,14 +1,16 @@
 namespace bpdf
 
-// High-level styling, units, metadata, and option types for the friendly facade.
+// Tipos de alto nivel para estilo, unidades, metadatos y opciones de la fachada pública.
 
-// --- Colors ---
+// --- Colores ---
 
-/// Device color accepted by the friendly drawing and text API.
+/// Color dependiente de dispositivo aceptado por la API de dibujo y texto.
+///
+/// Las componentes están normalizadas en el rango `0.0..=1.0`.
 ///
 /// ```
-/// let red = Color.rgb(1.0, 0.0, 0.0)
-/// let black = Color.black()
+/// let rojo = Color.rgb(1.0, 0.0, 0.0)
+/// let negro = Color.black()
 /// ```
 @derive(Copy, Show)
 pub enum Color {
@@ -17,34 +19,34 @@ pub enum Color {
     Gray(f32),
 }
 
-/// Creates a DeviceRGB color from components in `0.0..=1.0`.
+/// Crea un color DeviceRGB a partir de componentes en `0.0..=1.0`.
 pub fn Color.rgb(r: f32, g: f32, b: f32) -> Color {
     .Rgb { r: r, g: g, b: b }
 }
 
-/// Creates a DeviceCMYK color from components in `0.0..=1.0`.
+/// Crea un color DeviceCMYK a partir de componentes en `0.0..=1.0`.
 pub fn Color.cmyk(c: f32, m: f32, y: f32, k: f32) -> Color {
     .Cmyk { c: c, m: m, y: y, k: k }
 }
 
-/// Creates a DeviceGray color in `0.0..=1.0` (`0` black, `1` white).
+/// Crea un color en escala de grises DeviceGray en `0.0..=1.0` (`0.0` negro, `1.0` blanco).
 pub fn Color.gray(value: f32) -> Color {
     .Gray(value)
 }
 
-/// Pure black (`Color.gray(0.0)`).
+/// Negro puro (`Color.gray(0.0)`).
 pub fn Color.black() -> Color {
     .Gray(0.0)
 }
 
-/// Pure white (`Color.gray(1.0)`).
+/// Blanco puro (`Color.gray(1.0)`).
 pub fn Color.white() -> Color {
     .Gray(1.0)
 }
 
-// --- Text alignment and rendering mode ---
+// --- Alineación y modo de renderizado de texto ---
 
-/// Horizontal text alignment inside a rectangle.
+/// Alineación horizontal de texto dentro de un rectángulo o celda.
 @derive(Copy, Eq, Show)
 pub enum TextAlign {
     Left,
@@ -53,7 +55,7 @@ pub enum TextAlign {
     Justify,
 }
 
-/// PDF text rendering mode (`Tr`) exposed without core enums.
+/// Modo de renderizado de texto en PDF (`Tr`), expuesto sin acoplar enums internos.
 @derive(Copy, Eq, Show)
 pub enum RenderMode {
     Fill,
@@ -66,9 +68,9 @@ pub enum RenderMode {
     Clipping,
 }
 
-// --- Fonts ---
+// --- Fuentes ---
 
-/// Language family for CJK CID fonts.
+/// Familia de idioma para fuentes CID CJK (registro perezoso en el documento).
 @derive(Copy, Eq, Show)
 pub enum CjkLanguage {
     Jp,
@@ -77,7 +79,10 @@ pub enum CjkLanguage {
     Cnt,
 }
 
-/// Font selection for the friendly facade.
+/// Selección de fuente para la fachada amigable.
+///
+/// Las fuentes se resuelven una sola vez por documento y se almacenan en caché
+/// con su tabla inversa de codificación.
 ///
 /// ```
 /// let helv = FontSpec.helvetica()
@@ -114,102 +119,102 @@ pub enum FontSpec {
     Named { name: str, encoding: Option<str> },
 }
 
-/// Standard Helvetica (Base14).
+/// Helvetica estándar (Base14, WinAnsiEncoding).
 pub fn FontSpec.helvetica() -> FontSpec { .Helvetica }
 
-/// Bold Helvetica (Base14).
+/// Helvetica negrita (Base14).
 pub fn FontSpec.helvetica_bold() -> FontSpec { .HelveticaBold }
 
-/// Oblique Helvetica (Base14).
+/// Helvetica cursiva/oblicua (Base14).
 pub fn FontSpec.helvetica_oblique() -> FontSpec { .HelveticaOblique }
 
-/// Bold oblique Helvetica (Base14).
+/// Helvetica negrita oblicua (Base14).
 pub fn FontSpec.helvetica_bold_oblique() -> FontSpec { .HelveticaBoldOblique }
 
-/// Standard Times Roman (Base14).
+/// Times Roman estándar (Base14).
 pub fn FontSpec.times_roman() -> FontSpec { .TimesRoman }
 
-/// Bold Times (Base14).
+/// Times negrita (Base14).
 pub fn FontSpec.times_bold() -> FontSpec { .TimesBold }
 
-/// Italic Times (Base14).
+/// Times cursiva (Base14).
 pub fn FontSpec.times_italic() -> FontSpec { .TimesItalic }
 
-/// Bold italic Times (Base14).
+/// Times negrita cursiva (Base14).
 pub fn FontSpec.times_bold_italic() -> FontSpec { .TimesBoldItalic }
 
-/// Standard Courier (Base14).
+/// Courier estándar monoespaciada (Base14).
 pub fn FontSpec.courier() -> FontSpec { .Courier }
 
-/// Bold Courier (Base14).
+/// Courier negrita (Base14).
 pub fn FontSpec.courier_bold() -> FontSpec { .CourierBold }
 
-/// Oblique Courier (Base14).
+/// Courier oblicua (Base14).
 pub fn FontSpec.courier_oblique() -> FontSpec { .CourierOblique }
 
-/// Bold oblique Courier (Base14).
+/// Courier negrita oblicua (Base14).
 pub fn FontSpec.courier_bold_oblique() -> FontSpec { .CourierBoldOblique }
 
-/// Symbol font (Base14).
+/// Fuente Symbol (Base14).
 pub fn FontSpec.symbol() -> FontSpec { .Symbol }
 
-/// ZapfDingbats font (Base14).
+/// Fuente ZapfDingbats (Base14).
 pub fn FontSpec.zapf_dingbats() -> FontSpec { .ZapfDingbats }
 
-/// Japanese CID font (`MS-Gothic` + `90ms-RKSJ-H`, lazy registration).
+/// Fuente CID japonesa (`MS-Gothic` + `90ms-RKSJ-H`, registro perezoso).
 pub fn FontSpec.jp() -> FontSpec { .CjkJp }
 
-/// Japanese Gothic CID font (`MS-Gothic` + `90ms-RKSJ-H`).
+/// Fuente CID japonesa gótica (`MS-Gothic` + `90ms-RKSJ-H`).
 pub fn FontSpec.jp_gothic() -> FontSpec { .CjkJpGothic }
 
-/// Korean CID font (`Batang` + `KSCms-UHC-H`, lazy registration).
+/// Fuente CID coreana (`Batang` + `KSCms-UHC-H`, registro perezoso).
 pub fn FontSpec.kr() -> FontSpec { .CjkKr }
 
-/// Simplified Chinese CID font (`SimSun` + `GBK-EUC-H`, lazy registration).
+/// Fuente CID chino simplificado (`SimSun` + `GBK-EUC-H`, registro perezoso).
 pub fn FontSpec.cns() -> FontSpec { .CjkCns }
 
-/// Traditional Chinese CID font (`MingLiU` + `ETen-B5-H`, lazy registration).
+/// Fuente CID chino tradicional (`MingLiU` + `ETen-B5-H`, registro perezoso).
 pub fn FontSpec.cnt() -> FontSpec { .CjkCnt }
 
-/// Advanced CJK selection with explicit font name and CMap encoding.
+/// Selección CJK avanzada indicando idioma, nombre de fuente y codificación CMap.
 pub fn FontSpec.cjk(lang: CjkLanguage, font_name: str, encoding: str) -> FontSpec {
     .CjkCustom { lang: lang, font_name: font_name.clone(), encoding: encoding.clone() }
 }
 
-/// Loads a TrueType/OpenType font from disk; `embedding` enables subsetting.
+/// Carga una fuente TrueType/OpenType desde disco; `embedding` activa el subconjunto incrustado.
 pub fn FontSpec.from_file(path: str, embedding: bool) -> FontSpec {
     .TtfFile { path: path.clone(), embedding: embedding }
 }
 
-/// Embeeded-by-default TrueType font from disk.
+/// Carga una fuente TrueType desde disco incrustada por defecto.
 pub fn FontSpec.ttf(path: str) -> FontSpec {
     .TtfFile { path: path.clone(), embedding: true }
 }
 
-/// Loads a face from a TrueType collection (`.ttc`) at `index`.
+/// Carga una tipografía desde una colección TrueType (`.ttc`) en el índice `index`.
 pub fn FontSpec.from_file2(path: str, index: u32, embedding: bool) -> FontSpec {
     .TtfFile2 { path: path.clone(), index: index, embedding: embedding }
 }
 
-/// Loads a TrueType font from disk with an explicit PDF encoding (for example
-/// `WinAnsiEncoding` when single-byte metrics are desired instead of UTF-8).
+/// Carga una fuente TrueType desde disco con una codificación PDF explícita
+/// (por ejemplo `WinAnsiEncoding` si se desean métricas monobyte en lugar de UTF-8).
 pub fn FontSpec.from_file_encoded(path: str, embedding: bool, encoding: str) -> FontSpec {
     .TtfFileEncoded { path: path.clone(), embedding: embedding, encoding: encoding.clone() }
 }
 
-/// Loads a TrueType font from an in-memory buffer.
+/// Carga una fuente TrueType desde un búfer de bytes en memoria.
 pub fn FontSpec.from_memory(bytes: [u8], embedding: bool) -> FontSpec {
     .TtfMemory { data: bytes.to_vec(), embedding: embedding }
 }
 
-/// Loads a TrueType font from memory with an explicit PDF encoding.
+/// Carga una fuente TrueType desde memoria con una codificación PDF explícita.
 pub fn FontSpec.from_memory_encoded(bytes: [u8], embedding: bool, encoding: str) -> FontSpec {
     .TtfMemoryEncoded {
         data: bytes.to_vec(), embedding: embedding, encoding: encoding.clone()
     }
 }
 
-/// Loads a Type1 font from an `.afm` file and optional `.pfb` file.
+/// Carga una fuente PostScript Type1 desde un archivo `.afm` y un `.pfb` opcional.
 pub fn FontSpec.type1(afm: str, pfb: Option<str>) -> FontSpec {
     let data: Option<str> = match pfb {
         .Some(p) => .Some(p.clone()),
@@ -218,7 +223,7 @@ pub fn FontSpec.type1(afm: str, pfb: Option<str>) -> FontSpec {
     .Type1File { afm: afm.clone(), pfb: data }
 }
 
-/// Uses any font/encoding name already known by the document (`get_font`).
+/// Usa cualquier nombre de fuente/codificación ya conocido por el documento (`get_font`).
 pub fn FontSpec.named(name: str, encoding: Option<str>) -> FontSpec {
     let enc: Option<str> = match encoding {
         .Some(e) => .Some(e.clone()),
@@ -236,7 +241,7 @@ priv fn bytes_checksum(data: [u8]) -> u64 {
     h
 }
 
-/// Fast integer slot for the fixed Base14/CJK presets (0 for parameterized specs).
+/// Índice entero rápido O(1) para variantes fijas Base14/CJK (0 para variantes parametrizadas).
 priv fn FontSpec.simple_slot(spec: FontSpec) -> u64 {
     match spec {
         .Helvetica => 1,
@@ -261,7 +266,7 @@ priv fn FontSpec.simple_slot(spec: FontSpec) -> u64 {
     }
 }
 
-/// Stable cache key for a `FontSpec`.
+/// Clave estable de caché para identificar un `FontSpec`.
 pub fn FontSpec.key(spec: FontSpec) -> str {
     match spec {
         .Helvetica => "std:Helvetica:WinAnsi",
@@ -316,14 +321,14 @@ pub fn FontSpec.key(spec: FontSpec) -> str {
     }
 }
 
-/// Unicode entry used by the cached single-byte reverse lookup table.
+/// Par `(unicode, code)` usado en la tabla inversa ordenada de codificación monobyte.
 @derive(Copy, Show)
 priv struct EncodePair {
     pub unicode: u16,
     pub code: u16,
 }
 
-/// Which conversion strategy a cached font uses for facade `str` input.
+/// Estrategia de conversión aplicada por una fuente en caché al recibir `str` UTF-8.
 @derive(Copy, Eq, Show)
 priv enum EncodeMode {
     Raw,
@@ -331,20 +336,20 @@ priv enum EncodeMode {
     Cjk,
 }
 
-/// Per-font reverse encoding cache (Unicode scalar -> encoder byte code).
-/// Built once when the font is resolved so hot text paths avoid scanning the
-/// 256-entry basic tables or the multi-thousand-entry CJK tables per glyph.
+/// Caché de codificación inversa por fuente (escalar Unicode -> byte/código de destino).
+/// Se construye una única vez al resolver la fuente para evitar recorridos lineales
+/// sobre las 256 entradas básicas o miles de entradas CJK por cada glifo.
 priv struct FontEncodeCache {
     pub mode: EncodeMode,
     pub ascii: Vec<u16>,
     pub pairs: Vec<EncodePair>,
     pub cjk: Vec<u16>,
-    /// True when printable ASCII bytes map 1:1 so raw `str` bytes can be
-    /// passed straight to the core text operators without a copy.
+    /// `true` cuando ASCII imprimible mapea 1:1, permitiendo pasar los bytes del
+    /// `str` directamente a los operadores de texto del núcleo sin copiar el búfer.
     pub ascii_identity: bool,
 }
 
-/// Single-byte reverse entry already present in `pairs`.
+/// Comprueba si un código Unicode ya está presente en `pairs`.
 priv fn encode_pairs_contains(pairs: Vec<EncodePair>, unicode: u16) -> bool {
     for i in 0..pairs.len() {
         if pairs[i].unicode == unicode {
@@ -354,7 +359,7 @@ priv fn encode_pairs_contains(pairs: Vec<EncodePair>, unicode: u16) -> bool {
     false
 }
 
-/// Builds the cached encoder tables for `font`.
+/// Construye las tablas inversas de codificación en caché para `font`.
 priv fn font_encode_cache_build(font: Font) -> FontEncodeCache {
     if font.font_type is .Type0Tt | .Type0Cid {
         if font.encoder.is_utf8 {
@@ -402,7 +407,7 @@ priv fn font_encode_cache_build(font: Font) -> FontEncodeCache {
             }
             i += 1
         }
-        // Insertion sort (<= 255 entries) by Unicode scalar for binary search.
+        // Ordenación por inserción (<= 255 entradas) por escalar Unicode para búsqueda binaria.
         let k = 1
         while k < pairs.len() {
             let cur = pairs[k]
@@ -432,7 +437,7 @@ priv fn font_encode_cache_build(font: Font) -> FontEncodeCache {
     }
 }
 
-/// Looks up a non-ASCII scalar in the sorted single-byte reverse table.
+/// Busca un escalar no-ASCII mediante búsqueda binaria en la tabla inversa monobyte.
 priv fn encode_pairs_lookup(pairs: Vec<EncodePair>, unicode: u16) -> Option<u16> {
     let lo: u64 = 0
     let hi = pairs.len()
@@ -450,8 +455,8 @@ priv fn encode_pairs_lookup(pairs: Vec<EncodePair>, unicode: u16) -> Option<u16>
     .None
 }
 
-/// Encodes UTF-8 `text` into the byte sequence expected by `font`, using its
-/// precomputed `cache` tables.
+/// Codifica `text` UTF-8 a la secuencia de bytes esperada por `font` usando sus
+/// tablas `cache` precomputadas.
 priv fn encode_text_with_cache(
     font: Font,
     cache: FontEncodeCache,
@@ -490,7 +495,7 @@ priv fn encode_text_with_cache(
         }
         return std.bytes.Bytes.into_vec(move out)
     }
-    // Basic single-byte encoding with cached Unicode -> code tables.
+    // Codificación básica monobyte mediante las tablas cacheadas Unicode -> código.
     let out = std.bytes.Bytes.with_capacity(text.len())
     let at: u64 = 0
     while at < raw_bytes.len() {
@@ -521,7 +526,7 @@ priv fn encode_text_with_cache(
     std.bytes.Bytes.into_vec(move out)
 }
 
-/// Cached resolved font registered inside a `Pdf`/`PdfPage` state.
+/// Entrada de fuente resuelta en caché dentro del estado de `Pdf`/`PdfPage`.
 priv struct FontCacheEntry {
     pub spec: FontSpec,
     pub mem_len: u64,
@@ -531,7 +536,7 @@ priv struct FontCacheEntry {
     pub slot: u64,
 }
 
-/// Per-document font cache and lazy CJK/UTF-8 registration flags.
+/// Caché de fuentes por documento y banderas de registro perezoso CJK/UTF-8.
 priv struct FontRegistry {
     pub entries: Vec<FontCacheEntry>,
     pub slot_to_idx: [u64; 19],
@@ -543,7 +548,7 @@ priv struct FontRegistry {
     pub cnt_ready: bool,
 }
 
-/// Creates an empty font registry.
+/// Crea un registro de fuentes vacío.
 priv fn font_registry_new() -> FontRegistry {
     FontRegistry {
         entries: Vec.new(),
@@ -824,7 +829,7 @@ priv fn font_cache_entry_matches(entry: FontCacheEntry, spec: FontSpec, mem_len:
     }
 }
 
-/// Resolves `spec` to a cached `Font` index, loading/registering it on first use.
+/// Resuelve `spec` a un índice de fuente en caché, cargándola y registrándola al primer uso.
 @inline
 priv fn font_registry_resolve(
     mut reg: FontRegistry,
@@ -883,7 +888,7 @@ priv fn font_registry_resolve_slow(
     idx
 }
 
-/// Encodes `text` using the registry entry matching `font_ref`, if cached.
+/// Codifica `text` usando la entrada de caché coincidente con `font_ref`, si existe.
 priv fn font_registry_encode_by_ref(reg: FontRegistry, font_ref: ObjRef, text: str) -> Option<Vec<u8>> {
     for i in 0..reg.entries.len() {
         if reg.entries[i].font.self_ref == font_ref {
@@ -893,20 +898,20 @@ priv fn font_registry_encode_by_ref(reg: FontRegistry, font_ref: ObjRef, text: s
     .None
 }
 
-/// Encodes `text` for cached registry font `font_idx`.
+/// Codifica `text` para la fuente cacheada en el índice `font_idx`.
 priv fn font_registry_encode(reg: FontRegistry, font_idx: u64, text: str) -> Vec<u8> {
     encode_text_with_cache(reg.entries[font_idx].font, reg.entries[font_idx].encode, text)
 }
 
-/// Encodes `text` for an active page font, reusing the registry cache when the
-/// font was resolved through the facade (fallback keeps core callers working).
+/// Codifica `text` para una fuente de página activa, reutilizando la caché de la fachada
+/// cuando fue resuelta por ella (el respaldo mantiene compatibilidad con llamadas directas del núcleo).
 priv fn font_registry_encode_font(reg: FontRegistry, font: Font, text: str) -> Vec<u8> {
     for i in 0..reg.entries.len() {
         if reg.entries[i].font.self_ref == font.self_ref {
             return encode_text_with_cache(reg.entries[i].font, reg.entries[i].encode, text)
         }
     }
-    // Fallback for fonts registered directly through the core API.
+    // Respaldo para fuentes registradas directamente mediante el núcleo.
     if (font.font_type is .Type0Tt | .Type0Cid) && font.encoder.is_utf8 {
         return std.bytes.of_str(text)
     }
@@ -939,9 +944,9 @@ priv fn font_registry_encode_font(reg: FontRegistry, font: Font, text: str) -> V
     std.bytes.of_str(text)
 }
 
-// --- Text style ---
+// --- Estilo de texto ---
 
-/// Text configuration used by `PdfPage.text`, `paragraph`, `title`, tables, etc.
+/// Configuración de texto utilizada por `PdfPage.text`, `paragraph`, `title`, tablas, etc.
 ///
 /// ```
 /// let style = TextStyle.default().size(11.0).color(Color.rgb(0.1, 0.1, 0.1))
@@ -958,7 +963,7 @@ pub struct TextStyle {
     pub render_mode: RenderMode,
 }
 
-/// Default text style: Helvetica 12 pt, black, left aligned, auto leading.
+/// Estilo de texto por defecto: Helvetica 12 pt, negro, alineado a la izquierda, interlineado automático.
 pub fn TextStyle.default() -> TextStyle {
     TextStyle {
         font: FontSpec.helvetica(),
@@ -973,79 +978,79 @@ pub fn TextStyle.default() -> TextStyle {
     }
 }
 
-/// Creates a style with the default font and the given point size.
+/// Crea un estilo con la fuente por defecto y el tamaño en puntos indicado.
 pub fn TextStyle.new(size: f32) -> TextStyle {
     let s = TextStyle.default()
     s.size = size
     s
 }
 
-/// Returns a copy of `style` with another font.
+/// Devuelve una copia de `style` con otra fuente.
 pub fn TextStyle.font(move style: TextStyle, move font: FontSpec) -> TextStyle {
     let out = style
     out.font = font
     out
 }
 
-/// Returns a copy of `style` with another point size.
+/// Devuelve una copia de `style` con otro tamaño en puntos.
 pub fn TextStyle.size(move style: TextStyle, size: f32) -> TextStyle {
     let out = style
     out.size = size
     out
 }
 
-/// Returns a copy of `style` with another color.
+/// Devuelve una copia de `style` con otro color.
 pub fn TextStyle.color(move style: TextStyle, color: Color) -> TextStyle {
     let out = style
     out.color = color
     out
 }
 
-/// Returns a copy of `style` with another alignment.
+/// Devuelve una copia de `style` con otra alineación.
 pub fn TextStyle.align(move style: TextStyle, align: TextAlign) -> TextStyle {
     let out = style
     out.align = align
     out
 }
 
-/// Returns a copy of `style` with explicit line leading (0 means auto).
+/// Devuelve una copia de `style` con interlineado explícito (`0.0` usa automático `size * 1.2`).
 pub fn TextStyle.leading(move style: TextStyle, leading: f32) -> TextStyle {
     let out = style
     out.leading = leading
     out
 }
 
-/// Returns a copy of `style` with extra character spacing.
+/// Devuelve una copia de `style` con espaciado adicional entre caracteres (`Tc`).
 pub fn TextStyle.char_space(move style: TextStyle, value: f32) -> TextStyle {
     let out = style
     out.char_space = value
     out
 }
 
-/// Returns a copy of `style` with extra word spacing.
+/// Devuelve una copia de `style` con espaciado adicional entre palabras (`Tw`).
 pub fn TextStyle.word_space(move style: TextStyle, value: f32) -> TextStyle {
     let out = style
     out.word_space = value
     out
 }
 
-/// Enables or disables word wrapping in paragraphs.
+/// Activa o desactiva el ajuste automático de línea (`wordwrap`) en párrafos.
 pub fn TextStyle.wordwrap(move style: TextStyle, enabled: bool) -> TextStyle {
     let out = style
     out.wordwrap = enabled
     out
 }
 
-/// Returns a copy of `style` with another text rendering mode.
+/// Devuelve una copia de `style` con otro modo de renderizado de texto.
 pub fn TextStyle.render_mode(move style: TextStyle, mode: RenderMode) -> TextStyle {
     let out = style
     out.render_mode = mode
     out
 }
 
-// --- Document metadata ---
+// --- Metadatos del documento ---
 
-/// Simple date/time for `Metadata`.
+/// Fecha y hora en formato PDF para usar en `Metadata` o anotaciones.
 @derive(Copy, Eq, Show)
 pub struct PdfDate {
     pub year: i32,
@@ -1059,7 +1064,7 @@ pub struct PdfDate {
     pub off_minutes: i32,
 }
 
-/// Creates a PDF date (defaults to UTC marker `Z`).
+/// Crea una fecha PDF (por defecto con indicador UTC `Z`).
 pub fn PdfDate.new(year: i32, month: i32, day: i32) -> PdfDate {
     PdfDate {
         year: year,
@@ -1074,7 +1079,7 @@ pub fn PdfDate.new(year: i32, month: i32, day: i32) -> PdfDate {
     }
 }
 
-/// Creates a PDF date with hour/minute/second fields (UTC).
+/// Crea una fecha PDF con hora, minuto y segundo (marcador UTC `Z`).
 pub fn PdfDate.at(year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32) -> PdfDate {
     PdfDate {
         year: year,
@@ -1089,7 +1094,7 @@ pub fn PdfDate.at(year: i32, month: i32, day: i32, hour: i32, minute: i32, secon
     }
 }
 
-/// Document `/Info` metadata. Empty strings are skipped when applying.
+/// Metadatos `/Info` del documento. Las cadenas vacías se omiten al aplicar.
 ///
 /// ```
 /// let meta = Metadata { title: "Reporte", author: "Equipo", ..Metadata.default() }
@@ -1105,7 +1110,7 @@ pub struct Metadata {
     pub mod_date: Option<PdfDate>,
 }
 
-/// Empty metadata defaults.
+/// Valores vacíos por defecto para `Metadata`.
 pub fn Metadata.default() -> Metadata {
     Metadata {
         title: "",
@@ -1119,7 +1124,7 @@ pub fn Metadata.default() -> Metadata {
     }
 }
 
-/// Creates metadata with title and author filled in.
+/// Crea metadatos con título y autor rellenados.
 pub fn Metadata.new(title: str, author: str) -> Metadata {
     let m = Metadata.default()
     m.title = title.clone()
@@ -1127,9 +1132,9 @@ pub fn Metadata.new(title: str, author: str) -> Metadata {
     m
 }
 
-// --- Page size and margins ---
+// --- Tamaños de papel y márgenes ---
 
-/// Paper size for the friendly API. Coordinates are in PDF points.
+/// Tamaño de papel para la API pública (medidas en puntos PDF).
 ///
 /// ```
 /// let a4 = PaperSize.A4
@@ -1152,21 +1157,21 @@ pub enum PaperSize {
     Custom { width: f32, height: f32 },
 }
 
-/// Convenience constants matching the common `PaperSize` variants.
+/// Constantes de conveniencia equivalentes a las variantes comunes de `PaperSize`.
 pub const A4: PaperSize = .A4
 pub const A3: PaperSize = .A3
 pub const A5: PaperSize = .A5
 pub const LETTER: PaperSize = .Letter
 pub const LEGAL: PaperSize = .Legal
 
-/// Page orientation for `PaperSize.dimensions`.
+/// Orientación de página para `PaperSize.dimensions` y `begin_page_oriented`.
 @derive(Copy, Eq, Show)
 pub enum PageOrientation {
     Portrait,
     Landscape,
 }
 
-/// Returns `(width, height)` in points for a `PaperSize` and orientation.
+/// Devuelve `(ancho, alto)` en puntos PDF para un `PaperSize` y orientación dados.
 pub fn PaperSize.dimensions(size: PaperSize, orientation: PageOrientation) -> (f32, f32) {
     let base: (f32, f32) = match size {
         .Letter => (612.0, 792.0),
@@ -1189,7 +1194,7 @@ pub fn PaperSize.dimensions(size: PaperSize, orientation: PageOrientation) -> (f
     }
 }
 
-/// Page margins in points.
+/// Márgenes de página en puntos PDF.
 @derive(Copy, Show)
 pub struct Margins {
     pub left: f32,
@@ -1198,24 +1203,24 @@ pub struct Margins {
     pub top: f32,
 }
 
-/// Creates margins from each side.
+/// Crea márgenes indicando cada lado `(izquierdo, inferior, derecho, superior)`.
 pub fn Margins.new(left: f32, bottom: f32, right: f32, top: f32) -> Margins {
     Margins { left: left, bottom: bottom, right: right, top: top }
 }
 
-/// Uniform margins on all four sides.
+/// Crea márgenes uniformes en los cuatro lados.
 pub fn Margins.all(value: f32) -> Margins {
     Margins { left: value, bottom: value, right: value, top: value }
 }
 
-/// Default 36 pt (0.5 inch) margins.
+/// Márgenes por defecto de 36 pt (0.5 pulgadas).
 pub fn Margins.default() -> Margins {
     Margins.all(36.0)
 }
 
-// --- Images ---
+// --- Imágenes ---
 
-/// How an image is fitted inside its destination rectangle.
+/// Modo de ajuste de una imagen dentro de su rectángulo destino.
 @derive(Copy, Eq, Show)
 pub enum ImageFit {
     Contain,
@@ -1224,7 +1229,7 @@ pub enum ImageFit {
     Center,
 }
 
-/// Image payload format accepted from memory.
+/// Formato de imagen aceptado al cargar desde memoria.
 @derive(Copy, Eq, Show)
 pub enum ImageFormat {
     Auto,
@@ -1232,7 +1237,7 @@ pub enum ImageFormat {
     Jpeg,
 }
 
-/// Raw image color space facade.
+/// Espacio de color de imágenes en crudo (`PdfPage.image_raw`).
 @derive(Copy, Eq, Show)
 pub enum RawColorSpace {
     Gray,
@@ -1240,9 +1245,9 @@ pub enum RawColorSpace {
     Cmyk,
 }
 
-// --- Encryption ---
+// --- Cifrado ---
 
-/// Permission flags for `EncryptionSpec`.
+/// Banderas de permisos para `EncryptionSpec`.
 @derive(Copy, Eq, Show)
 pub struct Permissions {
     pub print: bool,
@@ -1251,29 +1256,29 @@ pub struct Permissions {
     pub edit_all: bool,
 }
 
-/// Allows every permission.
+/// Permite todas las operaciones soportadas.
 pub fn Permissions.all() -> Permissions {
     Permissions { print: true, copy: true, edit: true, edit_all: true }
 }
 
-/// Denies print/copy/edit while keeping the document readable.
+/// Deniega impresión, copia y edición manteniendo legible el documento.
 pub fn Permissions.none() -> Permissions {
     Permissions { print: false, copy: false, edit: false, edit_all: false }
 }
 
-/// Default permissions: print and copy enabled.
+/// Permisos por defecto: impresión y copia habilitadas, edición deshabilitada.
 pub fn Permissions.default() -> Permissions {
     Permissions { print: true, copy: true, edit: false, edit_all: false }
 }
 
-/// RC4 revision used by encryption.
+/// Revisión RC4 empleada para cifrado PDF.
 @derive(Copy, Eq, Show)
 pub enum EncryptionMode {
     Rc4_40,
     Rc4_128,
 }
 
-/// High-level encryption configuration for `Pdf.encrypt`.
+/// Configuración de cifrado de alto nivel para `Pdf.encrypt`.
 ///
 /// ```
 /// let spec = EncryptionSpec {
@@ -1289,7 +1294,7 @@ pub struct EncryptionSpec {
     pub mode: EncryptionMode,
 }
 
-/// Default encryption spec: empty passwords, print+copy, 128-bit RC4.
+/// Cifrado por defecto: contraseñas vacías, permisos de lectura/copia/impresión y RC4 de 128 bits.
 pub fn EncryptionSpec.default() -> EncryptionSpec {
     EncryptionSpec {
         owner: "",
@@ -1299,9 +1304,9 @@ pub fn EncryptionSpec.default() -> EncryptionSpec {
     }
 }
 
-// --- Compression ---
+// --- Compresión ---
 
-/// High-level compression selection for `Pdf.compression`.
+/// Selección de compresión de alto nivel para `Pdf.compression`.
 @derive(Copy, Eq, Show)
 pub enum Compression {
     None,
@@ -1310,7 +1315,7 @@ pub enum Compression {
     All,
 }
 
-/// Converts a facade compression option into internal `COMP_*` bits.
+/// Convierte una opción de compresión de la fachada en la máscara interna `COMP_*`.
 priv fn compression_bits(mode: Compression) -> u32 {
     match mode {
         .None => COMP_NONE,
@@ -1320,9 +1325,9 @@ priv fn compression_bits(mode: Compression) -> u32 {
     }
 }
 
-// --- Advanced document specs ---
+// --- Especificaciones avanzadas de documento ---
 
-/// Bookmark/outline entry for `Pdf.outline`.
+/// Entrada de marcador (esquema/outline) para `Pdf.outline`.
 pub struct OutlineSpec {
     pub title: str,
     pub page: PageId,
@@ -1330,12 +1335,12 @@ pub struct OutlineSpec {
     pub parent: Option<u64>,
 }
 
-/// Default outline entry targeting `page` with an open state enabled.
+/// Crea un marcador apuntando a `page`, abierto por defecto.
 pub fn OutlineSpec.new(title: str, page: PageId) -> OutlineSpec {
     OutlineSpec { title: title.clone(), page: page, opened: true, parent: .None }
 }
 
-/// Link target for `Pdf.link_spec` and `PdfPage.link_spec`.
+/// Especificación de enlace para `Pdf.link_spec` y `PdfPage.link_spec`.
 pub struct LinkSpec {
     pub rect: Rect,
     pub uri: Option<str>,
@@ -1343,7 +1348,7 @@ pub struct LinkSpec {
     pub text: Option<str>,
 }
 
-/// PDF/A conformance level.
+/// Nivel de conformidad PDF/A.
 @derive(Copy, Eq, Show)
 pub enum PdfAConformance {
     None,

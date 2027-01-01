@@ -1,16 +1,21 @@
 namespace bpdf
 
-// UTF-8 CMap encoder ported from `src/hpdf_encoder_utf.c`.
+// Codificador CMap UTF-8 para fuentes TrueType Unicode.
+// Portado desde `src/hpdf_encoder_utf.c`.
+//
+// Decodifica secuencias UTF-8 multibyte (1 a 4 bytes) manteniendo el acumulador
+// en `ParseTextRec` sin mutar el `Encoder`, mapea escalares BMP a UCS-2 (y los
+// puntos fuera del BMP a `0x0020`) y codifica en UTF-16BE bajo `Identity-H`.
 
 priv const UTF8_NOTDEF_RANGE: CidRange = CidRange { from: 0x0000, to: 0x001F, cid: 1 }
 priv const UTF8_SPACE_RANGE: CidRange = CidRange { from: 0x0000, to: 0xFFFF, cid: 0 }
 
-/// Creates an uninitialized `"UTF-8"` CMap encoder (for registration via `use_utf_encodings`).
+/// Crea un codificador CMap `"UTF-8"` sin inicializar (para su registro mediante `use_utf_encodings`).
 priv fn new_utf8_encoder() -> Encoder {
     core_encoder_new_cmap(ENCODING_UTF8, true)
 }
 
-/// Initializes an `Encoder` as a `"UTF-8"` CMap encoder (`UTF8_Init`).
+/// Inicializa un `Encoder` como codificador CMap `"UTF-8"` (`UTF8_Init`).
 priv fn init_utf8_encoder(mut e: Encoder) fails { Error } {
     core_encoder_init_cmap_attr(mut e)?
     let cid_ranges: [CidRange; 2] = [
@@ -35,8 +40,8 @@ priv fn init_utf8_encoder(mut e: Encoder) fails { Error } {
     e.encoder_type = .DoubleByte
 }
 
-/// Advances UTF-8 byte classification inside `state` (`UTF8_Encoder_ByteType_Func`).
-/// Stores decoded UTF-8 byte accumulator in `state` instead of mutating the `Encoder`.
+/// Avanza la clasificación de bytes UTF-8 dentro de `state` (`UTF8_Encoder_ByteType_Func`).
+/// Almacena el acumulador de bytes UTF-8 decodificados en `state` en lugar de mutar el `Encoder`.
 priv fn utf8_byte_type_step(text: [u8], mut state: ParseTextRec) -> ByteType {
     if state.index == 0 {
         state.utf8_current_byte = 0
@@ -84,8 +89,8 @@ priv fn utf8_byte_type_step(text: [u8], mut state: ParseTextRec) -> ByteType {
     .Trail
 }
 
-/// Decodes the UTF-8 byte sequence accumulated in `state` to UCS-2 (`UTF8_Encoder_ToUnicode_Func`).
-/// Code points outside the BMP (`> 0xFFFF`) map to ASCII space (`0x0020`).
+/// Decodifica la secuencia de bytes UTF-8 acumulada en `state` a UCS-2 (`UTF8_Encoder_ToUnicode_Func`).
+/// Los puntos de código fuera del BMP (`> 0xFFFF`) se mapean a espacio ASCII (`0x0020`).
 priv fn utf8_state_to_unicode(state: ParseTextRec) -> u16 {
     let b0 = state.utf8_bytes[0].to_u32()
     let b1 = state.utf8_bytes[1].to_u32()
@@ -105,10 +110,10 @@ priv fn utf8_state_to_unicode(state: ParseTextRec) -> u16 {
     val.to_u16()
 }
 
-/// Encodes a UTF-8 byte slice to big-endian UTF-16 bytes (`UTF8_Encoder_EncodeText_Func`).
+/// Codifica un slice de bytes UTF-8 a bytes UTF-16 big-endian (`UTF8_Encoder_EncodeText_Func`).
 priv fn utf8_encode_text(e: Encoder, text: [u8]) -> Vec<u8> {
     let out = std.bytes.Bytes.with_capacity(text.len() * 2)
-    // Fast path: pure ASCII maps 1:1 to UTF-16BE scalars.
+    // Ruta rápida: ASCII puro se mapea 1:1 a escalares UTF-16BE.
     let ascii_only = for i in 0..text.len() {
         if text[i] >= 0x80 {
             break false
@@ -148,14 +153,14 @@ test "encoder_utf UTF-8 decoding, byte types and UTF-16BE encoding" {
     assert b.len() == 10
 
     assert core_encoder_get_byte_type(enc, b, 0) == .Single // 'A'
-    assert core_encoder_get_byte_type(enc, b, 1) == .Trail  // lead of 'á'
-    assert core_encoder_get_byte_type(enc, b, 2) == .Single // end of 'á'
-    assert core_encoder_get_byte_type(enc, b, 3) == .Trail  // byte 0 of '€'
-    assert core_encoder_get_byte_type(enc, b, 4) == .Trail  // byte 1 of '€'
-    assert core_encoder_get_byte_type(enc, b, 5) == .Single // byte 2 of '€'
+    assert core_encoder_get_byte_type(enc, b, 1) == .Trail  // byte inicial de 'á'
+    assert core_encoder_get_byte_type(enc, b, 2) == .Single // fin de 'á'
+    assert core_encoder_get_byte_type(enc, b, 3) == .Trail  // byte 0 de '€'
+    assert core_encoder_get_byte_type(enc, b, 4) == .Trail  // byte 1 de '€'
+    assert core_encoder_get_byte_type(enc, b, 5) == .Single // byte 2 de '€'
 
     let encoded = core_encoder_encode_text(enc, b)
-    // 4 scalars -> 8 bytes UTF-16BE: 00 41, 00 E1, 20 AC, 00 20
+    // 4 escalares -> 8 bytes UTF-16BE: 00 41, 00 E1, 20 AC, 00 20
     assert encoded.len() == 8
     assert encoded[0] == 0x00 && encoded[1] == 0x41
     assert encoded[2] == 0x00 && encoded[3] == 0xE1

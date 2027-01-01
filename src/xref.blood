@@ -1,13 +1,17 @@
 namespace bpdf
 
-// Cross-reference table and trailer ported from `src/hpdf_xref.c` and `include/hpdf_objects.h`.
+// Tabla de referencias cruzadas (xref) y tráiler portados de `src/hpdf_xref.c` e `include/hpdf_objects.h`.
+// Mantiene los objetos indirectos numerados secuencialmente a partir de `start_offset`
+// y opcionalmente una lista de secciones previas para actualizaciones incrementales (`/Prev`).
 
+/// Estado de una entrada en la tabla `xref`: libre (`f`) o en uso (`n`).
 @derive(Copy, Eq, Show)
 priv enum XrefEntryType {
     Free,
     InUse,
 }
 
+/// Entrada individual de la tabla `xref` que asocia desplazamiento, generación y objeto PDF.
 priv struct XrefEntry {
     pub entry_type: XrefEntryType,
     pub byte_offset: u64,
@@ -15,16 +19,19 @@ priv struct XrefEntry {
     pub obj: PdfObj,
 }
 
+/// Sección de tabla de referencias cruzadas (`HPDF_Xref_Rec`) y diccionario `trailer`.
 priv struct Xref {
     pub start_offset: u32,
     pub entries: Vec<XrefEntry>,
     pub addr: u64,
     pub trailer: PdfDict,
-    /// Flat history of previous xref sections (nearest first), used for
-    /// incremental updates (`/Prev`) as in `HPDF_Xref_Rec::prev`.
+    /// Historial plano de secciones xref previas (la más cercana primero), usado para
+    /// actualizaciones incrementales (`/Prev`) como en `HPDF_Xref_Rec::prev`.
     pub prev: Vec<Xref>,
 }
 
+/// Crea una tabla `xref` vacía a partir de `start_offset`.
+/// Si `start_offset == 0`, inicializa la entrada 0 como cabeza de la lista libre (`65535 f`).
 priv fn Xref.new(start_offset: u32) -> Xref {
     let entries: Vec<XrefEntry> = Vec.with_capacity(DEFAULT_XREF_ENTRY_NUM)
     if start_offset == 0 {
@@ -44,7 +51,7 @@ priv fn Xref.new(start_offset: u32) -> Xref {
     }
 }
 
-/// Creates an xref section linked to a previous one (incremental update).
+/// Crea una sección xref enlazada a una previa (actualización incremental).
 priv fn Xref.new_with_prev(start_offset: u32, move prev: Xref) -> Xref {
     let x = Xref.new(start_offset)
     x.prev.push(move prev)
@@ -59,8 +66,8 @@ priv fn find_local(x: Xref, obj_id: u32) -> Option<view XrefEntry> {
     if obj_id < x.start_offset {
         return .None
     }
-    // Object id 0 with start_offset 0 is the free-list head, not a lookupable
-    // indirect object (upstream `HPDF_Xref_GetEntryByObjectId` returns NULL).
+    // El identificador de objeto 0 con start_offset 0 es la cabeza de la lista libre,
+    // no un objeto indirecto consultable (en upstream `HPDF_Xref_GetEntryByObjectId` devuelve NULL).
     if x.start_offset == 0 && obj_id == 0 {
         return .None
     }
@@ -71,7 +78,7 @@ priv fn find_local(x: Xref, obj_id: u32) -> Option<view XrefEntry> {
     x.entries.get_view(idx)
 }
 
-/// Adds an indirect object to `xref` and returns its `ObjRef` (`id 0 R`).
+/// Añade un objeto indirecto a `xref` y devuelve su referencia `ObjRef` (`id 0 R`).
 priv fn Xref.add(mut x: Xref, move obj: PdfObj) -> ObjRef fails { Error } {
     if x.entries.len() >= LIMIT_MAX_XREF_ELEMENT {
         fail .XrefCountErr
@@ -87,12 +94,12 @@ priv fn Xref.add(mut x: Xref, move obj: PdfObj) -> ObjRef fails { Error } {
     core_obj_ref_new(id, 0)
 }
 
-/// Reserves an indirect object slot in `xref` (initially `.Null`) and returns its `ObjRef`.
+/// Reserva una ranura de objeto indirecto en `xref` (inicialmente `.Null`) y devuelve su `ObjRef`.
 priv fn Xref.reserve(mut x: Xref) -> ObjRef fails { Error } {
     x.add(.Null)?
 }
 
-/// Replaces the indirect object stored at `target` in the current `xref` section.
+/// Reemplaza el objeto indirecto almacenado en `target` dentro de la sección `xref` actual.
 priv fn Xref.set_obj(mut x: Xref, target: ObjRef, move obj: PdfObj) fails { Error } {
     if target.id < x.start_offset || (x.start_offset == 0 && target.id == 0) {
         fail .InvalidObjId
@@ -110,6 +117,7 @@ priv fn Xref.get_entry_view(x: Xref, index: u64) -> Option<view XrefEntry> {
     x.entries.get_view(index)
 }
 
+/// Busca la entrada de `obj_id` en la sección actual o en el historial `prev`.
 priv fn Xref.get_entry_by_id(x: Xref, obj_id: u32) -> Option<view XrefEntry> {
     if find_local(x, obj_id) is .Some(e) {
         return .Some(e)
@@ -122,6 +130,7 @@ priv fn Xref.get_entry_by_id(x: Xref, obj_id: u32) -> Option<view XrefEntry> {
     .None
 }
 
+/// Registra la referencia `/Root` (catálogo) en el diccionario `trailer`.
 priv fn Xref.set_root(mut x: Xref, root: ObjRef) fails { Error } {
     core_pdf_dict_add_ref(mut x.trailer, "Root", root.id, root.gen)?
 }
@@ -156,6 +165,7 @@ priv fn write_objects_with_scratch(
     }
 }
 
+/// Emite la tabla `xref\n...` de una sección en `stream` y guarda su offset en `xr.addr`.
 priv fn write_table(mut xr: Xref, mut stream: MemStream) {
     xr.addr = core_mem_stream_len(stream)
     let count = xr.entries.len()
@@ -176,8 +186,8 @@ priv fn write_table(mut xr: Xref, mut stream: MemStream) {
     }
 }
 
-/// Writes all indirect objects, the `xref` table(s), `trailer`, `startxref`,
-/// and `%%EOF` to `stream`, encrypting strings/binaries/streams when `enc` is `.Some`.
+/// Escribe todos los objetos indirectos, la(s) tabla(s) `xref`, `trailer`, `startxref`
+/// y `%%EOF` en `stream`, cifrando cadenas/binarios/flujos cuando `enc` es `.Some`.
 priv fn Xref.write_to_stream_encrypted(
     mut x: Xref,
     mut stream: MemStream,
@@ -187,7 +197,7 @@ priv fn Xref.write_to_stream_encrypted(
     x.write_to_stream_encrypted_with_scratch(mut stream, mut enc, mut ws)?
 }
 
-/// Writes `x` to `stream` reusing `ws` for Flate compression across all objects.
+/// Escribe `x` en `stream` reutilizando `ws` para la compresión Flate en todos los objetos.
 priv fn Xref.write_to_stream_encrypted_with_scratch(
     mut x: Xref,
     mut stream: MemStream,
@@ -219,9 +229,9 @@ priv fn Xref.write_to_stream_encrypted_with_scratch(
     core_mem_stream_write_str(mut stream, "\n%%EOF\n")
 }
 
-/// Writes all indirect objects, the `xref` table(s), `trailer`, `startxref`,
-/// and `%%EOF` to `stream`. Supports a flat previous-xref history (`/Prev`)
-/// like `HPDF_Xref_WriteToStream`.
+/// Escribe todos los objetos indirectos, la(s) tabla(s) `xref`, `trailer`, `startxref`
+/// y `%%EOF` en `stream`. Soporta un historial plano de secciones xref previas (`/Prev`)
+/// equivalente a `HPDF_Xref_WriteToStream`.
 priv fn Xref.write_to_stream(mut x: Xref, mut stream: MemStream) fails { Error } {
     let no_enc: Option<Encrypt> = .None
     x.write_to_stream_encrypted(mut stream, mut no_enc)?
@@ -325,7 +335,7 @@ test "xref incremental update with prev and trailer Prev" {
     assert text.contains("\ntrailer\n")
     assert text.contains("/Prev ")
     assert text.contains("/Size 5")
-    // Previous object 1 and new object 4 are both still resolvable.
+    // Tanto el objeto previo 1 como el nuevo objeto 4 siguen siendo resolubles.
     assert upd.get_entry_by_id(1).is_some()
     assert upd.get_entry_by_id(4).is_some()
 }
@@ -336,13 +346,13 @@ test "milestone 1 minimal valid blank PDF" {
 
     let xref = Xref.new(0)
 
-    // Object 1: /Catalog
+    // Objeto 1: /Catalog
     let catalog = core_pdf_dict_new()
     core_pdf_dict_add_name(mut catalog, "Type", "Catalog")?
     core_pdf_dict_add_ref(mut catalog, "Pages", 2, 0)?
     let catalog_ref = xref.add(.Dict(move catalog))?
 
-    // Object 2: /Pages
+    // Objeto 2: /Pages
     let kids = core_pdf_array_new()
     core_pdf_array_add_ref(mut kids, 3, 0)?
     let pages = core_pdf_dict_new()
@@ -351,7 +361,7 @@ test "milestone 1 minimal valid blank PDF" {
     core_pdf_dict_add_number(mut pages, "Count", 1)?
     let pages_ref = xref.add(.Dict(move pages))?
 
-    // Object 3: /Page (blank A4 page)
+    // Objeto 3: /Page (página A4 en blanco)
     let media_box = core_pdf_array_from_box(Rect.new(0.0, 0.0, DEF_PAGE_WIDTH, DEF_PAGE_HEIGHT))?
     let page = core_pdf_dict_new()
     core_pdf_dict_add_name(mut page, "Type", "Page")?
@@ -364,7 +374,7 @@ test "milestone 1 minimal valid blank PDF" {
 
     let pdf_str = out.buf.to_str()?
 
-    // Verify header, xref, trailer, /Root, startxref, and %%EOF
+    // Verifica cabecera, xref, trailer, /Root, startxref y %%EOF
     assert pdf_str.starts_with("%PDF-1.4\n")
     assert pdf_str.contains("\n1 0 obj\n")
     assert pdf_str.contains("/Type /Catalog")
@@ -375,7 +385,7 @@ test "milestone 1 minimal valid blank PDF" {
     assert pdf_str.contains("\ntrailer\n<<\n/Root 1 0 R\n/Size 4\n>>\n")
     assert pdf_str.ends_with("\n%%EOF\n")
 
-    // Verify startxref offset points to the exact position of "xref\n"
+    // Verifica que el desplazamiento de startxref apunte a la posición exacta de "xref\n"
     let xref_needle = std.bytes.of_str("xref\n")
     let v = core_mem_stream_view_of(out)
     let xref_pos = std.bytes.find(v, 0, v.len(), xref_needle.view_of())

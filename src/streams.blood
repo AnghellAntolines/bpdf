@@ -1,16 +1,15 @@
 namespace bpdf
 
-// Streams and compression ported from `src/hpdf_streams.c` and `include/hpdf_streams.h`.
-// Backed directly by `std.bytes.Bytes` and `std.compress.deflate`.
+// Flujos y compresión portados de `src/hpdf_streams.c` e `include/hpdf_streams.h`.
+// Respaldados directamente por `std.bytes.Bytes` y `std.compress.deflate`.
 //
-// Modeled scope:
-// - Memory streams are ported directly (read/write/seek/tell/rewrite/escape helpers).
-// - File reader/writer and callback streams from libharu are modeled as whole-file
-//   `load_from_file` / `save_to_file` using `std.sys.Fs` (Blood has no streaming
-//   callback stream abstraction in F1); callback streams are not needed by the
-//   writer path.
-// - Encryption hooks (`HPDF_Encrypt`) belong to F5 (`src/encrypt.blood`) and are
-//   intentionally absent until that phase.
+// Alcance modelado:
+// - Los flujos en memoria se portan directamente (lectura/escritura/seek/tell/rewrite/auxiliares de escape).
+// - Los lectores/escritores de archivo y flujos por callback de libharu se modelan como
+//   operaciones sobre archivo completo (`load_from_file` / `save_to_file`) usando `std.sys.Fs`
+//   (no se requiere abstracción de callback en streaming en la ruta de escritura).
+// - El soporte de cifrado RC4 (`Encrypt`, `src/encrypt.blood`) se integra mediante
+//   `write_binary_encrypted` y `write_to_stream_encrypted`.
 
 priv const STREAM_SIG_BYTES: u32 = 0x5354524D
 priv const STREAM_FILTER_NONE: u32 = 0x0000
@@ -20,6 +19,7 @@ priv const STREAM_FILTER_FLATE_DECODE: u32 = 0x0400
 priv const STREAM_FILTER_DCT_DECODE: u32 = 0x0800
 priv const STREAM_FILTER_CCITT_DECODE: u32 = 0x1000
 
+/// Tipo de origen/destino de flujo (`HPDF_StreamType`).
 @derive(Copy, Eq, Show)
 priv enum StreamType {
     Unknown,
@@ -28,6 +28,7 @@ priv enum StreamType {
     Memory,
 }
 
+/// Modo de posicionamiento para `MemStream.seek` (`HPDF_WhenceMode`).
 @derive(Copy, Eq, Show)
 priv enum WhenceMode {
     SeekSet,
@@ -35,12 +36,13 @@ priv enum WhenceMode {
     SeekEnd,
 }
 
-/// High-performance in-memory PDF stream backed by `std.bytes.Bytes`.
+/// Flujo PDF en memoria de alto rendimiento respaldado por `std.bytes.Bytes`.
 priv struct MemStream {
     pub buf: std.bytes.Bytes,
     pub r_pos: u64,
 }
 
+/// Crea un `MemStream` vacío con la capacidad inicial por defecto (`STREAM_BUF_SIZ`).
 priv fn MemStream.new() -> MemStream {
     MemStream {
         buf: std.bytes.Bytes.with_capacity(STREAM_BUF_SIZ),
@@ -66,37 +68,37 @@ priv fn MemStream.len(s: MemStream) -> u64 {
     s.buf.len()
 }
 
-/// Stream kind (only `.Memory` is implemented in F1).
+/// Tipo de flujo (en el núcleo actual solo se instancia `.Memory`).
 priv fn MemStream.stream_type(_s: MemStream) -> StreamType {
     .Memory
 }
 
-/// `HPDF_MemStream_GetBufPtr`: returns the contiguous buffer view.
+/// `HPDF_MemStream_GetBufPtr`: devuelve una vista contigua del búfer.
 priv fn MemStream.get_buf_ptr(s: MemStream) -> [u8] {
     s.buf.view_of()
 }
 
-/// `HPDF_MemStream_GetBufCount`: number of bytes currently stored.
+/// `HPDF_MemStream_GetBufCount`: número de bytes almacenados actualmente.
 priv fn MemStream.get_buf_count(s: MemStream) -> u64 {
     s.buf.len()
 }
 
-/// `HPDF_MemStream_GetBufSize`: configured block size for new memory streams.
+/// `HPDF_MemStream_GetBufSize`: tamaño de bloque configurado para nuevos flujos en memoria.
 priv fn MemStream.get_buf_size(_s: MemStream) -> u64 {
     STREAM_BUF_SIZ
 }
 
-/// `HPDF_MemStream_FreeData`: drops buffered bytes, keeping the stream usable.
+/// `HPDF_MemStream_FreeData`: descarta los bytes almacenados manteniendo el flujo utilizable.
 priv fn MemStream.free_data(mut s: MemStream) {
     s.clear()
 }
 
-/// `HPDF_Stream_Validate`: a memory stream is always structurally valid.
+/// `HPDF_Stream_Validate`: un flujo en memoria es estructuralmente válido mientras `r_pos <= len`.
 priv fn MemStream.validate(s: MemStream) -> bool {
     s.r_pos <= s.buf.len()
 }
 
-/// `HPDF_Stream_Flush`: no-op for an in-memory stream.
+/// `HPDF_Stream_Flush`: operación vacía para un flujo en memoria.
 priv fn MemStream.flush(_s: MemStream) {
 }
 
@@ -129,6 +131,7 @@ priv fn MemStream.rewrite(mut s: MemStream, data: [u8]) {
     s.r_pos = 0
 }
 
+/// Mueve el cursor de lectura `r_pos` según `offset` y `mode` (`HPDF_Stream_Seek`).
 priv fn MemStream.seek(mut s: MemStream, offset: i64, mode: WhenceMode) fails { Error } {
     let total = s.buf.len().to_i64()
     let target = match mode {
@@ -142,6 +145,7 @@ priv fn MemStream.seek(mut s: MemStream, offset: i64, mode: WhenceMode) fails { 
     s.r_pos = target.to_u64()
 }
 
+/// Lee hasta `out.len()` bytes desde `r_pos` avanzando el cursor; devuelve los bytes leídos.
 priv fn MemStream.read(mut s: MemStream, mut out: [u8]) -> u64 {
     let avail = if s.r_pos < s.buf.len() { s.buf.len() - s.r_pos } else { 0 }
     let to_read = if out.len() < avail { out.len() } else { avail }
@@ -153,6 +157,7 @@ priv fn MemStream.read(mut s: MemStream, mut out: [u8]) -> u64 {
     to_read
 }
 
+/// Lee una línea terminada en `\n`, `\r` o `\r\n` (`HPDF_Stream_ReadLn`), o `.None` en EOF.
 priv fn MemStream.read_ln(mut s: MemStream) -> Option<Vec<u8>> {
     if s.eof() {
         return .None
@@ -221,7 +226,7 @@ priv fn hex_upper(nibble: u8) -> u8 {
     HEX_UPPER_TABLE[(nibble & 0x0F).to_u64()]
 }
 
-/// Writes a PDF name (`/Name`), escaping special bytes as `#XX` (up to `LIMIT_MAX_NAME_LEN`).
+/// Escribe un nombre PDF (`/Nombre`), escapando bytes especiales como `#XX` (hasta `LIMIT_MAX_NAME_LEN`).
 @inline
 priv fn MemStream.write_escape_name(mut s: MemStream, name: str) {
     let bytes: [u8] = name
@@ -245,7 +250,7 @@ priv fn MemStream.write_escape_name(mut s: MemStream, name: str) {
     }
 }
 
-/// Writes a PDF literal string `(...)`, escaping special bytes as `\OOO` octal.
+/// Escribe una cadena literal PDF `(...)`, escapando bytes especiales en octal `\OOO`.
 @inline
 priv fn MemStream.write_escape_text(mut s: MemStream, text: [u8]) {
     s.buf.push_byte(0x28) // '('
@@ -275,7 +280,7 @@ priv fn MemStream.write_escape_str(mut s: MemStream, text: str) {
     s.write_escape_text(bytes)
 }
 
-/// Writes raw bytes as uppercase hexadecimal pairs (without `<` / `>` delimiters).
+/// Escribe bytes en bruto como pares hexadecimales en mayúsculas (sin delimitadores `<` / `>`).
 priv fn MemStream.write_binary(mut s: MemStream, data: [u8]) {
     let n = data.len()
     if n == 0 {
@@ -297,8 +302,8 @@ priv fn MemStream.write_binary(mut s: MemStream, data: [u8]) {
     }
 }
 
-/// Writes raw bytes as uppercase hexadecimal pairs (without `<` / `>` delimiters),
-/// encrypting bytes first when `enc` is `.Some`.
+/// Escribe bytes en bruto como pares hexadecimales en mayúsculas (sin delimitadores `<` / `>`),
+/// cifrando primero los bytes cuando `enc` es `.Some`.
 priv fn MemStream.write_binary_encrypted(
     mut s: MemStream,
     data: [u8],
@@ -309,8 +314,8 @@ priv fn MemStream.write_binary_encrypted(
     }
 }
 
-/// Writes `src` contents into `dst`, applying `filter` (e.g. `STREAM_FILTER_FLATE_DECODE`)
-/// and encrypting the resulting payload when `enc` is `.Some`.
+/// Escribe el contenido de `src` en `dst`, aplicando `filter` (p. ej. `STREAM_FILTER_FLATE_DECODE`)
+/// y cifrando la carga resultante cuando `enc` es `.Some`.
 priv fn MemStream.write_to_stream_encrypted(
     src: MemStream,
     mut dst: MemStream,
@@ -333,30 +338,29 @@ priv fn MemStream.write_to_stream_encrypted(
     }
 }
 
-/// Writes `src` contents into `dst`, applying `filter` (e.g. `STREAM_FILTER_FLATE_DECODE`).
-/// Matches libharu: only `/FlateDecode` transforms the bytes; any other filter
-/// (DCTDecode, CCITTFaxDecode, etc.) is written verbatim, since those streams
-/// are already encoded by the caller.
+/// Escribe el contenido de `src` en `dst`, aplicando `filter` (p. ej. `STREAM_FILTER_FLATE_DECODE`).
+/// Coincide con libharu: solo `/FlateDecode` transforma los bytes; cualquier otro filtro
+/// (`DCTDecode`, `CCITTFaxDecode`, etc.) se copia tal cual, ya que el llamador los aporta codificados.
 priv fn MemStream.write_to_stream(src: MemStream, mut dst: MemStream, filter: u32) {
     let no_enc: Option<Encrypt> = .None
     src.write_to_stream_encrypted(mut dst, filter, mut no_enc)
 }
 
-/// Decompresses zlib-wrapped deflate bytes (PDF `/FlateDecode`).
+/// Descomprime bytes deflate envueltos en zlib (filtro PDF `/FlateDecode`).
 priv fn inflate_zlib(data: [u8]) -> Vec<u8> fails { Error } {
     std.compress.deflate.inflate_zlib(data, std.compress.deflate.Options.default()) catch {
         _ => fail .ZlibError
     }
 }
 
-/// Writes the stream contents to a file on disk (or MemFs in tests).
+/// Escribe el contenido del flujo en un archivo en disco (o `MemFs` en pruebas).
 priv fn MemStream.save_to_file(s: MemStream, path: str) needs { std.sys.Fs } fails { Error } {
     std.sys.Fs.write(path, s.buf.view_of().to_vec()) catch {
         std.sys.IoError { .. } => fail .FileIoError
     }
 }
 
-/// Loads a file from disk (or MemFs in tests) into a `MemStream`.
+/// Carga un archivo desde disco (o `MemFs` en pruebas) en un `MemStream`.
 priv fn MemStream.load_from_file(path: str) -> MemStream needs { std.sys.Fs } fails { Error } {
     let data = std.sys.Fs.read(path) catch {
         std.sys.IoError { .. } => fail .FileOpenError

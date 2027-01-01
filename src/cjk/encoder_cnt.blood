@@ -1,7 +1,12 @@
 namespace bpdf
 
-// Traditional Chinese (CNT) CMap encoders (`ETen-B5-H`, `ETen-B5-V`) and
-// CP950 Big5 Unicode table ported from `src/hpdf_encoder_cnt.c`.
+// Codificadores CMap para chino tradicional (CNT): `ETen-B5-H` y `ETen-B5-V`,
+// junto con la tabla Unicode CP950 Big5.
+// Portado desde `src/hpdf_encoder_cnt.c`.
+//
+// Provee predicados de byte inicial y final para ETen-B5, búsqueda binaria de
+// CID y Unicode, emisión de secciones CMap y registro diferido en `Document`
+// bajo la ordenación `Adobe-CNS1`.
 
 priv const ENCODING_ETEN_B5_H: str = "ETen-B5-H"
 priv const ENCODING_ETEN_B5_V: str = "ETen-B5-V"
@@ -15114,12 +15119,12 @@ priv const ETEN_B5_CSR: [CidRange; 2] = [
     CidRange { from: 0xA140, to: 0xFEFE, cid: 0 },
 ]
 
-/// ETen-B5 (CP950 Big5) lead-byte predicate (`ETen_B5_IsLeadByte`).
+/// Predicado de byte inicial para ETen-B5 (CP950 Big5) (`ETen_B5_IsLeadByte`).
 priv fn eten_b5_is_lead_byte(b: u8) -> bool {
     b >= 0x81 && b <= 0xFE
 }
 
-/// ETen-B5 (CP950 Big5) trail-byte predicate (`ETen_B5_IsTrialByte`).
+/// Predicado de byte final para ETen-B5 (CP950 Big5) (`ETen_B5_IsTrialByte`).
 priv fn eten_b5_is_trail_byte(b: u8) -> bool {
     b >= 0x40 && b <= 0xFE
 }
@@ -15171,7 +15176,7 @@ priv fn cnt_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
     }
 }
 
-/// Initializes a Traditional Chinese CMap `Encoder` if `e.name` matches one.
+/// Inicializa un `Encoder` CMap de chino tradicional si `e.name` coincide con alguno.
 priv fn init_cjk_encoder_cnt(mut e: Encoder) -> bool fails { Error } {
     match e.name {
         "ETen-B5-H" => {
@@ -15186,8 +15191,8 @@ priv fn init_cjk_encoder_cnt(mut e: Encoder) -> bool fails { Error } {
     }
 }
 
-/// Registers the 2 Traditional Chinese CMap encoders (`ETen-B5-H`, `ETen-B5-V`)
-/// in `doc` (`HPDF_UseCNTEncodings`).
+/// Registra los 2 codificadores CMap de chino tradicional (`ETen-B5-H`, `ETen-B5-V`)
+/// en `doc` (`HPDF_UseCNTEncodings`).
 priv fn core_document_use_cnt_encodings(mut doc: Document) fails { Error } {
     let names: [str; 2] = [ENCODING_ETEN_B5_H, ENCODING_ETEN_B5_V]
     register_cmap_encoder_names(mut doc, names)?
@@ -15203,7 +15208,7 @@ test "encoder_cnt ETen-B5-H and ETen-B5-V, to_cid, to_unicode, byte_type and ver
     assert core_encoder_get_type(b5_h) == .DoubleByte && core_encoder_get_writing_mode(b5_h) == .Horizontal
     assert core_encoder_to_cid(b5_h, 0x0041) == 13681 // 13648 + (0x41 - 0x20)
     assert core_encoder_to_cid(b5_h, 0xA440) == 595
-    assert core_encoder_to_unicode(b5_h, 0xA440) == 0x4E00 // CJK 'yi'
+    assert core_encoder_to_unicode(b5_h, 0xA440) == 0x4E00 // ideograma CJK 'yi'
     let b5_sample: [u8; 3] = [0x81, 0x40, 0x41]
     assert core_encoder_get_byte_type(b5_h, b5_sample, 0) == .Lead
     assert core_encoder_get_byte_type(b5_h, b5_sample, 1) == .Trail

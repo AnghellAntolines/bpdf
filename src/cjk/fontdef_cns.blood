@@ -1,7 +1,12 @@
 namespace bpdf
 
-// Simplified Chinese (CNS) CID font definitions and width tables ported from
-// `src/hpdf_fontdef_cns.c` (`SimSun` and `SimHei` sharing identical width table).
+// Definiciones de fuente CID para chino simplificado (CNS) y tablas de anchos.
+// Portado desde `src/hpdf_fontdef_cns.c` (`SimSun` y `SimHei` comparten la misma
+// tabla de anchos).
+//
+// Provee la tabla estática de anchos `SIMSUN_W_ARRAY`, las métricas base y
+// el registro diferido de las 8 variantes (`SimSun`, `SimHei` y variantes
+// Bold/Italic) en `Document` (`HPDF_UseCNSFonts`).
 
 priv const FONT_SIMSUN: str = "SimSun"
 priv const FONT_SIMSUN_BOLD: str = "SimSun,Bold"
@@ -176,7 +181,7 @@ priv fn init_simhei(mut fd: FontDef, style: CidFontStyle) fails { Error } {
     )?
 }
 
-/// Initializes a Simplified Chinese CID `FontDef` if `fd.base_font` matches one.
+/// Inicializa un `FontDef` CID de chino simplificado si `fd.base_font` coincide con alguno.
 priv fn init_cjk_fontdef_cns(mut fd: FontDef) -> bool fails { Error } {
     match fd.base_font {
         "SimSun" => { init_simsun(mut fd, CidFontStyle { bold: false, italic: false })?; true }
@@ -191,8 +196,8 @@ priv fn init_cjk_fontdef_cns(mut fd: FontDef) -> bool fails { Error } {
     }
 }
 
-/// Registers the 8 Simplified Chinese CID fonts (`SimSun`, `SimHei` and Bold/Italic
-/// variants) in `doc` (`HPDF_UseCNSFonts`).
+/// Registra las 8 fuentes CID de chino simplificado (`SimSun`, `SimHei` y variantes
+/// Bold/Italic) en `doc` (`HPDF_UseCNSFonts`).
 priv fn core_document_use_cns_fonts(mut doc: Document) fails { Error } {
     let names: [str; 8] = [
         FONT_SIMSUN, FONT_SIMSUN_BOLD, FONT_SIMSUN_ITALIC, FONT_SIMSUN_BOLD_ITALIC,
@@ -223,7 +228,7 @@ test "fontdef_cns SimSun and SimHei initialization, widths and styles" {
     assert hei_bi.cap_height == 769 && hei_bi.stemv == 156 && hei_bi.italic_angle == -11
     assert (hei_bi.flags & (FONT_FOURCE_BOLD | FONT_ITALIC)) == (FONT_FOURCE_BOLD | FONT_ITALIC)
 
-    // Base font remains unmodified after styled variant initialization
+    // La fuente base permanece sin modificar tras inicializar variantes con estilo
     let hei = core_document_get_font_def(mut doc, FONT_SIMHEI)?
     assert hei.stemv == 78 && hei.italic_angle == 0 && (hei.flags & FONT_SERIF) == 0
 }

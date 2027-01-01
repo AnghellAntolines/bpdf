@@ -1,8 +1,13 @@
 namespace bpdf
 
-// Simplified Chinese (CNS) CMap encoders (`GBK-EUC-H`, `GBK-EUC-V`, `GB-EUC-H`,
-// `GB-EUC-V`) and Unicode tables ported from `src/hpdf_encoder_cns.c`
-// (`CMAP_ARRAY_GBK_EUC_V` and `CMAP_ARRAY_GB_EUC_V` share the identical table).
+// Codificadores CMap para chino simplificado (CNS): `GBK-EUC-H`, `GBK-EUC-V`,
+// `GB-EUC-H` y `GB-EUC-V`, junto con las tablas Unicode CP936 y EUC-CN.
+// Portado desde `src/hpdf_encoder_cns.c`
+// (`CMAP_ARRAY_GBK_EUC_V` y `CMAP_ARRAY_GB_EUC_V` comparten la misma tabla).
+//
+// Implementa predicados de byte inicial y final (GBK-EUC / GB-EUC), búsqueda
+// binaria de CID y Unicode, emisión de secciones CMap y registro diferido en
+// `Document` bajo la ordenación `Adobe-GB1`.
 
 priv const ENCODING_GBK_EUC_H: str = "GBK-EUC-H"
 priv const ENCODING_GBK_EUC_V: str = "GBK-EUC-V"
@@ -35991,22 +35996,22 @@ priv const GB_EUC_CSR: [CidRange; 2] = [
     CidRange { from: 0xA1A1, to: 0xFEFE, cid: 0 },
 ]
 
-/// GBK-EUC (CP936) lead-byte predicate (`GBK_EUC_IsLeadByte`).
+/// Predicado de byte inicial para GBK-EUC (CP936) (`GBK_EUC_IsLeadByte`).
 priv fn gbk_euc_is_lead_byte(b: u8) -> bool {
     b >= 0x81 && b <= 0xFE
 }
 
-/// GBK-EUC (CP936) trail-byte predicate (`GBK_EUC_IsTrialByte`).
+/// Predicado de byte final para GBK-EUC (CP936) (`GBK_EUC_IsTrialByte`).
 priv fn gbk_euc_is_trail_byte(b: u8) -> bool {
     b >= 0x40 && b <= 0xFE
 }
 
-/// GB-EUC lead-byte predicate (`GB_EUC_IsLeadByte`).
+/// Predicado de byte inicial para GB-EUC (`GB_EUC_IsLeadByte`).
 priv fn gb_euc_is_lead_byte(b: u8) -> bool {
     b >= 0xA1 && b <= 0xFE
 }
 
-/// GB-EUC trail-byte predicate (`GB_EUC_IsTrialByte`).
+/// Predicado de byte final para GB-EUC (`GB_EUC_IsTrialByte`).
 priv fn gb_euc_is_trail_byte(b: u8) -> bool {
     b >= 0xA1 && b <= 0xFE
 }
@@ -36079,7 +36084,7 @@ priv fn cns_cjk_materialize(builtin: CjkBuiltinCmap, mut cm: CMapEncoderAttr) {
     }
 }
 
-/// Initializes a Simplified Chinese CMap `Encoder` if `e.name` matches one.
+/// Inicializa un `Encoder` CMap de chino simplificado si `e.name` coincide con alguno.
 priv fn init_cjk_encoder_cns(mut e: Encoder) -> bool fails { Error } {
     match e.name {
         "GBK-EUC-H" => {
@@ -36102,8 +36107,8 @@ priv fn init_cjk_encoder_cns(mut e: Encoder) -> bool fails { Error } {
     }
 }
 
-/// Registers the 4 Simplified Chinese CMap encoders (`GBK-EUC-H`, `GBK-EUC-V`,
-/// `GB-EUC-H`, `GB-EUC-V`) in `doc` (`HPDF_UseCNSEncodings`).
+/// Registra los 4 codificadores CMap de chino simplificado (`GBK-EUC-H`, `GBK-EUC-V`,
+/// `GB-EUC-H`, `GB-EUC-V`) en `doc` (`HPDF_UseCNSEncodings`).
 priv fn core_document_use_cns_encodings(mut doc: Document) fails { Error } {
     let names: [str; 4] = [
         ENCODING_GBK_EUC_H, ENCODING_GBK_EUC_V, ENCODING_GB_EUC_H, ENCODING_GB_EUC_V,
@@ -36120,8 +36125,8 @@ test "encoder_cns all 4 CNS CMap encoders, to_cid, to_unicode, byte_type and ver
     let gbk_h = core_document_get_encoder(mut doc, ENCODING_GBK_EUC_H)?
     assert core_encoder_get_type(gbk_h) == .DoubleByte && core_encoder_get_writing_mode(gbk_h) == .Horizontal
     assert core_encoder_to_cid(gbk_h, 0x0020) == 7716
-    assert core_encoder_to_unicode(gbk_h, 0xC4E3) == 0x4F60 // 'ni' in GBK
-    assert core_encoder_to_unicode(gbk_h, 0xBAC3) == 0x597D // 'hao' in GBK
+    assert core_encoder_to_unicode(gbk_h, 0xC4E3) == 0x4F60 // 'ni' en GBK
+    assert core_encoder_to_unicode(gbk_h, 0xBAC3) == 0x597D // 'hao' en GBK
     let gbk_sample: [u8; 3] = [0xC4, 0xE3, 0x41]
     assert core_encoder_get_byte_type(gbk_h, gbk_sample, 0) == .Lead
     assert core_encoder_get_byte_type(gbk_h, gbk_sample, 1) == .Trail

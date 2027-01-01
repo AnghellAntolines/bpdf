@@ -1,7 +1,8 @@
 namespace bpdf
 
-// Integration tests for the friendly facade, scenario by scenario.
-// External PDF tools are used when present (gs, pdfinfo, pdftotext).
+// Pruebas de integración de la fachada amigable, escenario por escenario.
+// Cuando están disponibles en el sistema, se validan los PDF generados con
+// herramientas externas (`gs`, `pdfinfo`, `pdftotext`).
 
 priv fn facade_test_has_bytes(hay: [u8], needle: str) -> bool {
     let nb = std.bytes.of_str(needle)
@@ -44,14 +45,14 @@ test "facade F1 lifecycle page sizes metadata bytes and errors" {
         let dir = std.r#test.TempDir.with_prefix("bpdf-facade-f1-")?
         defer dir.close_quiet()
 
-        // Empty document and metadata/dates.
+        // Documento vacío y metadatos/fechas.
         let empty = Pdf.new()
         assert empty.page_count() == 0
         let bytes = empty.to_bytes()?
         assert facade_test_has_bytes(bytes.view_of(), "%PDF-")
         empty.close()
 
-        // Custom size, landscape, margins and metadata.
+        // Tamaño personalizado, horizontal (landscape), márgenes y metadatos.
         let meta = Metadata {
             title: "Informe F1",
             author: "Equipo bpdf",
@@ -78,7 +79,7 @@ test "facade F1 lifecycle page sizes metadata bytes and errors" {
         let path = dir.join("f1.pdf")?
         pdf.save_to_file(path)?
 
-        // to_bytes and save_to_stream produce valid output too.
+        // `to_bytes` y `save_to_stream` también producen salida PDF válida.
         let pdf2 = Pdf.new().compression(.Text)
         let p2 = pdf2.begin_page(.Letter)?
         p2.text(72.0, 720.0, "Stream test", TextStyle.default())?
@@ -97,7 +98,7 @@ test "facade F1 lifecycle page sizes metadata bytes and errors" {
         }
         assert facade_test_gs_ok(path)
 
-        // Readable errors.
+        // Errores legibles en español.
         let bad_page = Pdf.new()
         let res: Result<PdfPage, PdfError> = try bad_page.begin_page(.Custom {
             width: 1.0, height: 50.0
@@ -146,7 +147,7 @@ test "facade F2 Base14 accents alignment wrapping and measurements" {
         assert w > 15.0
         let measured = p.measure_text(long_text, TextStyle.default().size(11.0), 100.0, true)?
         assert measured.0 > 0
-        // Paragraph overflow should return LayoutOverflow.
+        // El desbordamiento de párrafo debe devolver `LayoutOverflow`.
         let tiny = Rect.new(60.0, 60.0, 120.0, 80.0)
         let over: Result<u64, PdfError> = try p.paragraph(tiny, long_text, TextStyle.default().size(12.0))
         assert over.is_err()
@@ -176,7 +177,7 @@ test "facade F2 TTF embedded memory Type1 and CJK" {
         let dir = std.r#test.TempDir.with_prefix("bpdf-facade-f2b-")?
         defer dir.close_quiet()
 
-        // TTF from disk and from memory + Type1.
+        // TTF desde disco y desde memoria + Type1.
         let pdf = Pdf.new().compression(.All)
         let p = pdf.begin_page(.A4)?
         p.text(50.0, 780.0, "Base14 Helvetica Check", TextStyle.default().size(12.0))?
@@ -202,7 +203,7 @@ test "facade F2 TTF embedded memory Type1 and CJK" {
         }
         assert facade_test_gs_ok(path)
 
-        // CJK JP / KR / CNS / CNT from UTF-8 strings.
+        // CJK JP / KR / CNS / CNT directamente desde cadenas UTF-8.
         let pdfc = Pdf.new().compression(.All)
         let pj = pdfc.begin_page(.A4)?
         pj.text(50.0, 760.0, "日本語テスト こんにちは世界", TextStyle.default().font(FontSpec.jp()).size(16.0))?
@@ -379,7 +380,7 @@ test "facade F6 bookmarks links attachments encryption and PDF/A" {
         let dir = std.r#test.TempDir.with_prefix("bpdf-facade-f6-")?
         defer dir.close_quiet()
 
-        // Bookmarks, links, attachments.
+        // Marcadores, enlaces internos/URI y archivos adjuntos.
         let pdf = Pdf.new().compression(.All)
         let p1 = pdf.begin_page(.A4)?
         let id1 = p1.id()
@@ -415,7 +416,7 @@ test "facade F6 bookmarks links attachments encryption and PDF/A" {
             assert info.contains("2")
         }
 
-        // Encrypted document.
+        // Documento cifrado con RC4.
         let epdf = Pdf.new().compression(.All)
         let ep = epdf.begin_page(.A4)?
         ep.text(72.0, 720.0, "Texto secreto de fachada", TextStyle.default().size(12.0))?
@@ -463,7 +464,7 @@ test "facade F6 bookmarks links attachments encryption and PDF/A" {
             assert gs_out.stderr.is_empty()
         }
 
-        // PDF/A-3b with ICC profile and XMP extension.
+        // PDF/A-3b con perfil ICC y extensión XMP.
         let apdf = Pdf.new()
             .compression(.All)
             .metadata(Metadata {
@@ -496,7 +497,7 @@ test "facade equivalence core vs friendly output text and structure" {
         let dir = std.r#test.TempDir.with_prefix("bpdf-facade-eq-")?
         defer dir.close_quiet()
 
-        // Core API reference.
+        // Referencia mediante la API interna del núcleo.
         let doc = new_document_with_compression(COMP_ALL)?
         set_info_attr(mut doc, .Title, "Equivalencia")?
         let f = get_font(mut doc, FONT_HELVETICA, .Some(ENCODING_WIN_ANSI))?
@@ -510,7 +511,7 @@ test "facade equivalence core vs friendly output text and structure" {
         save_to_file(mut doc, core_path)?
         core_document_free_doc(mut doc)?
 
-        // Facade version.
+        // Versión equivalente mediante la fachada amigable.
         let pdf = Pdf.new().compression(.All).metadata(Metadata {
             title: "Equivalencia", ..Metadata.default()
         })?
@@ -695,7 +696,7 @@ test "facade advanced settings page state images and encoders" {
         p.clip_even_odd()?
         p.end_path()?
 
-        // Advanced text object.
+        // Objeto de texto explícito (`BT`/`ET`).
         p.begin_text(TextStyle.default().size(12.0))?
         p.show_text("Hola ")?
         p.show_text_next_line_ex(0.0, 0.0, "mundo")?
@@ -724,7 +725,7 @@ test "facade advanced settings page state images and encoders" {
         let _ = p.measure_text_bytes(std.bytes.of_str("Hola mundo"), TextStyle.default().size(11.0), 100.0, true)?
         let _ = p.paragraph_bytes(Rect.new(60.0, 100.0, 300.0, 160.0), std.bytes.of_str("Paragraph bytes"), TextStyle.default().size(10.0), .Left)?
 
-        // Content streams and XObjects.
+        // Streams de contenido y XObjects.
         let _stream = p.new_content_stream()?
         p.set_stream_filter(.Flate)
         p.insert_shared_content_stream(_stream)?
@@ -734,7 +735,7 @@ test "facade advanced settings page state images and encoders" {
         assert fm.name == "Helvetica" && fm.valid
         assert p.font_advance(FontSpec.helvetica(), 0x0041)? == 667
 
-        // Images advanced.
+        // Opciones avanzadas de imágenes y máscaras.
         let png = p.load_image_file("upstream/libharu/demo/pngsuite/basn2c08.png")?
         let info = p.image_info(png)?
         assert info.valid && info.width > 0 && info.height > 0
@@ -780,7 +781,7 @@ test "facade advanced settings page state images and encoders" {
         assert pdf.encoder_byte_type("WinAnsiEncoding", std.bytes.of_str("A").view_of(), 0)? == .Single
         assert !pdf.encoder_is_jww_head("WinAnsiEncoding", 0x41)?
 
-        // Document-level page management and stream roundtrip.
+        // Gestión de páginas a nivel de documento y ida/vuelta por stream.
         let new_page = pdf.insert_page_before(page_id, .Letter, .Portrait)?
         assert pdf.page_count() >= 2
         pdf.set_current_page(page_id)?
@@ -862,7 +863,7 @@ test "facade complete annotations encryption icc and pdfa helpers" {
         let circle = p.add_circle(Rect.new(430.0, 590.0, 500.0, 630.0), "Círculo")?
         let pdf = p.finish()
 
-        // Validate handles.
+        // Validar identificadores de anotaciones.
         assert pdf.annotation_is_valid(note)
         assert pdf.annotation_is_valid(note_bytes)
         assert pdf.annotation_is_valid(free)
@@ -881,7 +882,7 @@ test "facade complete annotations encryption icc and pdfa helpers" {
         assert pdf.annotation_is_valid(square)
         assert pdf.annotation_is_valid(circle)
 
-        // Configure all annotation families.
+        // Configurar todas las familias de anotaciones.
         pdf.annotation_set_flags(note, AnnotationFlags.default())?
         pdf.annotation_set_flags(square, AnnotationFlags.all())?
         pdf.annotation_set_border(link, .Dashed, 1.5, 3, 2, 0)?
@@ -915,14 +916,14 @@ test "facade complete annotations encryption icc and pdfa helpers" {
         pdf.annotation_line_set_caption(line, true, .Top, 0, 2)?
         pdf.annotation_markup_set_popup(note, pop)?
 
-        // Encryption granular.
+        // Cifrado granular.
         pdf.set_passwords("owner_adv", "user_adv")?
         pdf.set_encryption_mode(.Rc4_40)?
         pdf.set_permissions(Permissions { print: true, copy: false, edit: false, edit_all: false })?
         pdf.disable_encryption()?
         pdf.enable_encryption()?
 
-        // ICC + PDF/A helpers.
+        // Auxiliares ICC y PDF/A.
         pdf.set_pdfa(.A3b)?
         pdf.add_pdfa_xmp_extension("<rdf:Description xmlns:fx='urn:test' fx:a='b'/>")?
         pdf.clear_pdfa_xmp_extensions()
@@ -960,7 +961,7 @@ test "facade complete annotations encryption icc and pdfa helpers" {
             assert out.stdout.contains("yes")
         }
 
-        // Unencrypted PDF/A with all ICC/output-intent helpers for raw/XMP checks.
+        // PDF/A sin cifrado con todos los auxiliares ICC/OutputIntent para verificar XML/XMP en bruto.
         let pdfa = Pdf.new().compression(.All).metadata(Metadata {
             title: "PDFA helpers", ..Metadata.default()
         })?
@@ -1030,7 +1031,7 @@ test "facade complete U3D 3D views measurements and javascript" {
         pdf.u3d_add_on_instantiate(u2, js2)?
         pdf.u3d_set_default_view(u1, "IsoView")?
 
-        // Font helpers.
+        // Auxiliares de fuentes.
         assert pdf.check_ttf_file("upstream/libharu/demo/ttfont/PenguinAttack.ttf", true)?
         let fm = pdf.font_metrics(FontSpec.helvetica())?
         assert fm.name == "Helvetica" && fm.valid
@@ -1199,8 +1200,8 @@ test "facade advanced text encoding and deferred footer idempotence" {
         let dir = std.r#test.TempDir.with_prefix("bpdf-facade-regress-")?
         defer dir.close_quiet()
 
-        // show_text_array / show_text_with_advance must encode with the active
-        // font (WinAnsi accents + UTF-8 CJK) and record glyph usage.
+        // `show_text_array` y `show_text_with_advance` deben codificar con la fuente
+        // activa (acentos WinAnsi + UTF-8 CJK) y registrar el uso de glifos.
         let pdf = Pdf.new().compression(.None)
         let p = pdf.begin_page(.A4)?
         p.begin_text(TextStyle.default().font(FontSpec.helvetica()).size(12.0))?
@@ -1230,8 +1231,8 @@ test "facade advanced text encoding and deferred footer idempotence" {
             assert txt.contains("世界")
         }
 
-        // Explicit single-byte TTF encoding (feature parity with libharu's
-        // LoadTTFontFromFile + GetFont(name, "WinAnsiEncoding")).
+        // Codificación monobyte explícita en TTF (paridad con LoadTTFontFromFile +
+        // GetFont(name, "WinAnsiEncoding") de libharu).
         let pdf_ttf = Pdf.new().compression(.All)
         let pttf = pdf_ttf.begin_page(.A4)?
         let ttf_bytes = std.sys.Fs.read("upstream/libharu/demo/ttfont/PenguinAttack.ttf")?
@@ -1252,8 +1253,8 @@ test "facade advanced text encoding and deferred footer idempotence" {
             assert txt_ttf.contains("TTF Memory Encoded")
         }
 
-        // Deferred page-number footer must not duplicate already-footed pages
-        // when a new page is appended and the document is saved again.
+        // El pie diferido "Página X de Y" no debe duplicarse en páginas ya
+        // procesadas al añadir una nueva página y volver a guardar el documento.
         let pdf2 = Pdf.new().compression(.None)
         let p2 = pdf2.begin_page(.A4)?
         p2.footer_page_numbers(TextStyle.default().size(9.0))
@@ -1358,7 +1359,7 @@ test "facade optimization paths roundtrip, fallback, repeated save and encryptio
         let dir = std.r#test.TempDir.with_prefix("bpdf-opt-reg-")?
         defer dir.close_quiet()
 
-        // 1. Mixed text (ASCII fast path + WinAnsi fallback + TT single-byte fallback + shapes + q/Q + images)
+        // 1. Texto mixto (ruta rápida ASCII + respaldo WinAnsi + respaldo TT monobyte + formas + q/Q + imágenes)
         let pdf = Pdf.new().compression(.All).metadata(Metadata {
             title: "Opt Regresión UTF-8",
             author: "bpdf",
@@ -1375,16 +1376,16 @@ test "facade optimization paths roundtrip, fallback, repeated save and encryptio
 
         let st_helv = TextStyle.default().size(11.0).color(Color.rgb(0.1, 0.2, 0.3))
         p.text(40.0, 560.0, "ASCII fast path ()%#/<>[]{} \\ ok!", st_helv)?
-        // Control char + non-ASCII WinAnsi triggers rollback & fallback encoding cleanly
+        // Carácter de control + WinAnsi no ASCII activa reversión y codificación de respaldo limpiamente.
         p.text(40.0, 540.0, "Caf\u{00E9} \u{00D1}a\nline", st_helv)?
         p.text(40.0, 520.0, "", st_helv)?
 
-        // Interleaved gstate save/restore + rect closes implicit text safely
+        // Guardar/restaurar estado gráfico intercalado + rectángulo cierra el texto implícito con seguridad.
         p.save()?
         p.rect(Rect.new(40.0, 440.0, 200.0, 500.0), ShapeStyle.both(Color.gray(0.92), Color.black(), 1.5))?
         p.restore()?
 
-        // TrueType single-byte encoded: hit ASCII fast path then fallback to non-ASCII WinAnsi
+        // TrueType con codificación monobyte: ruta rápida ASCII y luego respaldo WinAnsi no ASCII.
         let st_tt = st_helv.clone().font(FontSpec.from_file_encoded(
             "upstream/libharu/demo/ttfont/PenguinAttack.ttf",
             true,
@@ -1404,7 +1405,7 @@ test "facade optimization paths roundtrip, fallback, repeated save and encryptio
             assert false
         }
 
-        // Explicit begin_text / show_text / end_text session
+        // Sesión explícita `begin_text` / `show_text` / `end_text`.
         p.begin_text(st_helv)?
         p.move_text_pos(40.0, 360.0)?
         p.show_text("Explicit BT/ET block")?
@@ -1419,7 +1420,7 @@ test "facade optimization paths roundtrip, fallback, repeated save and encryptio
         let pdf = p.finish()
         let _oi = pdf.outline(OutlineSpec.new("Outline Root", p_id))?
 
-        // Direct save must be byte-identical across repeated to_bytes calls
+        // El guardado directo debe ser idéntico byte a byte entre llamadas repetidas a `to_bytes`.
         let b1 = pdf.to_bytes()?
         let b2 = pdf.to_bytes()?
         assert b1.len() > 500
@@ -1435,7 +1436,7 @@ test "facade optimization paths roundtrip, fallback, repeated save and encryptio
             assert txt.contains("Explicit BT/ET block")
         }
 
-        // 2. Encrypted document direct save + repeated save validity
+        // 2. Guardado directo de documento cifrado y validez tras guardado repetido.
         let enc_pdf = Pdf.new().compression(.All)
         enc_pdf.encrypt(EncryptionSpec {
             owner: "ownerpw",

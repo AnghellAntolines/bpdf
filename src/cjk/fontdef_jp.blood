@@ -1,8 +1,13 @@
 namespace bpdf
 
-// Japanese CID font definitions and width tables ported from
-// `src/hpdf_fontdef_jp.c` (`MS-Gothic`, `MS-PGothic`, `MS-Mincho`, `MS-PMincho`;
-// `MS-Gothic` and `MS-Mincho` share the identical fixed-width table).
+// Definiciones de fuente CID para japonés y tablas de anchos.
+// Portado desde `src/hpdf_fontdef_jp.c` (`MS-Gothic`, `MS-PGothic`,
+// `MS-Mincho`, `MS-PMincho`; `MS-Gothic` y `MS-Mincho` comparten la misma
+// tabla de ancho fijo).
+//
+// Provee las tablas estáticas de anchos CID fijos y proporcionales, métricas
+// de fuente y el registro diferido de las 16 variantes (Bold/Italic) en
+// `Document` (`HPDF_UseJPFonts`).
 
 priv const FONT_MS_GOTHIC: str = "MS-Gothic"
 priv const FONT_MS_GOTHIC_BOLD: str = "MS-Gothic,Bold"
@@ -1352,7 +1357,7 @@ priv fn init_ms_pmincho(mut fd: FontDef, style: CidFontStyle) fails { Error } {
     )?
 }
 
-/// Initializes a Japanese CID `FontDef` if `fd.base_font` matches one.
+/// Inicializa un `FontDef` CID japonés si `fd.base_font` coincide con alguno.
 priv fn init_cjk_fontdef_jp(mut fd: FontDef) -> bool fails { Error } {
     match fd.base_font {
         "MS-Gothic" => { init_ms_gothic(mut fd, CidFontStyle { bold: false, italic: false })?; true }
@@ -1375,8 +1380,8 @@ priv fn init_cjk_fontdef_jp(mut fd: FontDef) -> bool fails { Error } {
     }
 }
 
-/// Registers the 16 Japanese CID fonts (`MS-Gothic`, `MS-PGothic`, `MS-Mincho`,
-/// `MS-PMincho` and Bold/Italic variants) in `doc` (`HPDF_UseJPFonts`).
+/// Registra las 16 fuentes CID japonesas (`MS-Gothic`, `MS-PGothic`, `MS-Mincho`,
+/// `MS-PMincho` y variantes Bold/Italic) en `doc` (`HPDF_UseJPFonts`).
 priv fn core_document_use_jp_fonts(mut doc: Document) fails { Error } {
     let names: [str; 16] = [
         FONT_MS_GOTHIC, FONT_MS_GOTHIC_BOLD, FONT_MS_GOTHIC_ITALIC, FONT_MS_GOTHIC_BOLD_ITALIC,

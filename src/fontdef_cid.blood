@@ -1,8 +1,13 @@
 namespace bpdf
 
-// CID font definition base ported from `src/hpdf_fontdef_cid.c`.
+// Base para definiciones de fuente CID (Character Identifier).
+// Portado desde `src/hpdf_fontdef_cid.c`.
+//
+// Gestiona el ciclo de inicialización diferida de fuentes CJK integradas, la
+// búsqueda binaria en tablas estáticas `.rodata` de anchos (`CidWidth`), la
+// emisión de entradas `/W` de PDF y el estilizado sintético en negrita y cursiva.
 
-/// Creates a new CID `FontDef` (`HPDF_CIDFontDef_New`), initially `.Uninitialized`.
+/// Crea un nuevo `FontDef` CID (`HPDF_CIDFontDef_New`), inicialmente `.Uninitialized`.
 priv fn core_font_def_new_cid(name: str) -> FontDef {
     FontDef {
         sig_bytes: FONTDEF_SIG_BYTES,
@@ -33,7 +38,7 @@ priv fn core_font_def_new_cid(name: str) -> FontDef {
     }
 }
 
-/// Appends CID width entries (`HPDF_CIDFontDef_AddWidth`, stops at `cid == 0xFFFF`).
+/// Añade entradas de ancho CID (`HPDF_CIDFontDef_AddWidth`, se detiene en `cid == 0xFFFF`).
 priv fn core_font_def_cid_add_widths(mut fd: FontDef, widths: [CidWidth]) fails { Error } {
     let taken = std.mem.replace(mut fd.cid, .None)
     match move taken {
@@ -50,7 +55,7 @@ priv fn core_font_def_cid_add_widths(mut fd: FontDef, widths: [CidWidth]) fails 
     }
 }
 
-/// Binary-searches a sorted `[CidWidth]` table (ending in sentinel `0xFFFF`) for `cid`.
+/// Realiza una búsqueda binaria de `cid` en una tabla `[CidWidth]` ordenada (terminada en centinela `0xFFFF`).
 priv fn bsearch_cid_width(arr: [CidWidth], cid: u16, dw: i16) -> i16 {
     let n = arr.len()
     if n > 0 && arr[n - 1].cid == 0xFFFF {
@@ -75,7 +80,7 @@ priv fn bsearch_cid_width(arr: [CidWidth], cid: u16, dw: i16) -> i16 {
     dw
 }
 
-/// Dispatches builtin CJK CID width lookup directly on `.rodata` tables (zero heap alloc).
+/// Despacha la consulta de ancho CID CJK integrada directamente sobre tablas `.rodata` (sin asignaciones en el heap).
 priv fn cid_builtin_get_width(builtin: CidBuiltinWidths, cid: u16, dw: i16) -> i16 {
     match builtin {
         .MsGothic | .MsPGothic | .MsPMincho => jp_cid_get_width(builtin, cid, dw),
@@ -86,7 +91,7 @@ priv fn cid_builtin_get_width(builtin: CidBuiltinWidths, cid: u16, dw: i16) -> i
     }
 }
 
-/// Writes PDF `/W` array entries from a `[CidWidth]` slice (stopping at sentinel `0xFFFF` if any).
+/// Escribe entradas del arreglo PDF `/W` desde un slice `[CidWidth]` (deteniéndose en el centinela `0xFFFF` si existe).
 priv fn cid_write_w_from_slice(widths: [CidWidth], mut w_arr: PdfArray) fails { Error } {
     let has_sub = false
     let sub_arr = core_pdf_array_new()
@@ -112,7 +117,7 @@ priv fn cid_write_w_from_slice(widths: [CidWidth], mut w_arr: PdfArray) fails { 
     }
 }
 
-/// Appends PDF `/W` array entries for a builtin CJK CID width table.
+/// Añade entradas del arreglo PDF `/W` para una tabla de anchos CID CJK integrada.
 priv fn cid_builtin_write_w(builtin: CidBuiltinWidths, mut w_arr: PdfArray) fails { Error } {
     match builtin {
         .MsGothic | .MsPGothic | .MsPMincho => jp_cid_write_w(builtin, mut w_arr)?,
@@ -123,7 +128,7 @@ priv fn cid_builtin_write_w(builtin: CidBuiltinWidths, mut w_arr: PdfArray) fail
     }
 }
 
-/// Looks up the advance width of `cid`, returning `DW` (`1000` by default) if absent.
+/// Busca el ancho de avance de `cid`, devolviendo `DW` (`1000` por defecto) si está ausente.
 priv fn core_font_def_cid_get_width(fd: FontDef, cid: u16) -> i16 {
     if fd.cid is .Some(c) {
         if c.builtin != .Custom {
@@ -139,14 +144,14 @@ priv fn core_font_def_cid_get_width(fd: FontDef, cid: u16) -> i16 {
     0
 }
 
-/// Style flags for CID font synthetic bold/italic styling.
+/// Banderas de estilo para estilizado sintético en negrita y cursiva de fuentes CID.
 @derive(Copy, Eq, Show)
 priv struct CidFontStyle {
     pub bold: bool,
     pub italic: bool,
 }
 
-/// Applies synthetic bold/italic flags to a CID font definition (`HPDF_CIDFontDef_ChangeStyle`).
+/// Aplica banderas sintéticas de negrita/cursiva a una definición de fuente CID (`HPDF_CIDFontDef_ChangeStyle`).
 priv fn core_font_def_cid_change_style(mut fd: FontDef, style: CidFontStyle) fails { Error } {
     if !core_font_def_validate(fd) || fd.cid.is_none() {
         fail .InvalidFontdefData
@@ -161,7 +166,7 @@ priv fn core_font_def_cid_change_style(mut fd: FontDef, style: CidFontStyle) fai
     }
 }
 
-/// Initializes a builtin CJK CID `FontDef` referencing its static `.rodata` width table.
+/// Inicializa un `FontDef` CID CJK integrado referenciando su tabla estática de anchos en `.rodata`.
 priv fn core_font_def_init_cid_builtin(
     mut fd: FontDef,
     builtin: CidBuiltinWidths,
@@ -196,7 +201,7 @@ priv fn core_font_def_init_cid_builtin(
     }
 }
 
-/// Initializes a CID `FontDef` with metrics, width table, and optional Bold/Italic style.
+/// Inicializa un `FontDef` CID con métricas, tabla de anchos y estilo Bold/Italic opcional.
 priv fn core_font_def_init_cid_with_widths(
     mut fd: FontDef,
     widths: [CidWidth],
@@ -223,7 +228,7 @@ priv fn core_font_def_init_cid_with_widths(
     }
 }
 
-/// Runs deferred initialization on an `.Uninitialized` CID `FontDef` (`init_fn` equivalent).
+/// Ejecuta la inicialización diferida sobre un `FontDef` CID `.Uninitialized` (equivalente a `init_fn`).
 priv fn core_font_def_ensure_initialized(mut fd: FontDef) fails { Error } {
     if fd.def_type != .Uninitialized {
         return
@@ -243,7 +248,7 @@ priv fn core_font_def_ensure_initialized(mut fd: FontDef) fails { Error } {
     fail .InvalidFontdefData
 }
 
-/// Registers a list of uninitialized CJK CID font names in `doc`.
+/// Registra una lista de nombres de fuentes CID CJK sin inicializar en `doc`.
 priv fn register_cid_font_names(mut doc: Document, names: [str]) fails { Error } {
     if !core_document_has_doc(doc) {
         fail .InvalidDocument

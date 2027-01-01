@@ -1,7 +1,13 @@
 namespace bpdf
 
-// Font encodings and Unicode/glyph-name tables ported from
-// `src/hpdf_encoder.c` and `include/hpdf_encoder.h`.
+// Codificadores de fuentes (encodings) y tablas Unicode/nombres de glifos.
+// Portado desde `src/hpdf_encoder.c` y `include/hpdf_encoder.h`.
+//
+// Implementa los 28 codificadores integrados de un byte (`WinAnsiEncoding`,
+// `StandardEncoding`, `MacRomanEncoding`, `FontSpecific`, ISO-8859, CP125x y
+// `KOI8-R`), la lista de nombres de glifos de Adobe (`UNICODE_GLYPH_NAME_MAP`),
+// la infraestructura CMap de doble byte (con materialización perezosa desde
+// tablas `.rodata`), reglas JWW y codificación de cadenas UTF-16BE para PDF.
 
 priv const ENCODER_SIG_BYTES: u32 = 0x454E4344
 priv const CHAR_NOTDEF: str = ".notdef"
@@ -2092,7 +2098,7 @@ priv const UNICODE_MAP_KOI8_R: [u16; 224] = [
     0x042C, 0x042B, 0x0417, 0x0428, 0x042D, 0x0429, 0x0427, 0x042A,
 ]
 
-/// Converts a UCS-2 Unicode codepoint to its Adobe Glyph List name (`.notdef` if absent).
+/// Convierte un punto de código Unicode UCS-2 a su nombre en la Adobe Glyph List (`.notdef` si está ausente).
 priv fn unicode_to_glyph_name(unicode: u16) -> str {
     let lo: u64 = 0
     let hi: u64 = UNICODE_GLYPH_NAME_MAP.len()
@@ -2100,7 +2106,7 @@ priv fn unicode_to_glyph_name(unicode: u16) -> str {
         let mid = lo + (hi - lo) / 2
         let u = UNICODE_GLYPH_NAME_MAP[mid].unicode
         if u == unicode {
-            // Return first match if duplicates existed (matching linear forward scan).
+            // Devuelve la primera coincidencia si existieran duplicados (equivalente al recorrido lineal hacia adelante).
             let idx = mid
             while idx > 0 && UNICODE_GLYPH_NAME_MAP[idx - 1].unicode == unicode {
                 idx -= 1
@@ -2115,7 +2121,7 @@ priv fn unicode_to_glyph_name(unicode: u16) -> str {
     CHAR_NOTDEF
 }
 
-/// Converts an Adobe glyph name to its UCS-2 Unicode codepoint (`0` if unknown).
+/// Convierte un nombre de glifo de Adobe a su punto de código Unicode UCS-2 (`0` si es desconocido).
 priv fn glyph_name_to_unicode(glyph_name: str) -> u16 {
     for i in 0..UNICODE_GLYPH_NAME_MAP.len() {
         if UNICODE_GLYPH_NAME_MAP[i].glyph_name == glyph_name {
@@ -2197,7 +2203,7 @@ priv fn find_builtin_encoding(encoding_name: str) -> Option<(BasicEncId, str, bo
     }
 }
 
-/// Creates a built-in single-byte `Encoder` (`HPDF_BasicEncoder_New`).
+/// Crea un `Encoder` integrado de un solo byte (`HPDF_BasicEncoder_New`).
 priv fn Encoder.new_basic(encoding_name: str) -> Encoder fails { Error } {
     let (enc_id, base_name, has_diffs) = find_builtin_encoding(encoding_name) ?? fail .InvalidEncodingName
 
@@ -2221,7 +2227,7 @@ priv fn Encoder.new_basic(encoding_name: str) -> Encoder fails { Error } {
     }
 }
 
-/// Creates an uninitialized CMap `Encoder` (`HPDF_CMapEncoder_New`).
+/// Crea un `Encoder` CMap sin inicializar (`HPDF_CMapEncoder_New`).
 priv fn Encoder.new_cmap(name: str, is_utf8: bool) -> Encoder {
     Encoder {
         sig_bytes: ENCODER_SIG_BYTES,
@@ -2233,7 +2239,7 @@ priv fn Encoder.new_cmap(name: str, is_utf8: bool) -> Encoder {
     }
 }
 
-/// Initializes CMap attribute storage (`HPDF_CMapEncoder_InitAttr`).
+/// Inicializa el almacenamiento de atributos CMap (`HPDF_CMapEncoder_InitAttr`).
 priv fn Encoder.init_cmap_attr(mut e: Encoder) fails { Error } {
     if e.cmap.is_some() {
         fail .InvalidEncoder
@@ -2267,7 +2273,7 @@ priv fn Encoder.init_cmap_attr(mut e: Encoder) fails { Error } {
     })
 }
 
-/// Initializes a builtin CJK CMap `Encoder` backed by static `.rodata` tables.
+/// Inicializa un `Encoder` CMap CJK integrado respaldado por tablas estáticas en `.rodata`.
 priv fn Encoder.init_cjk_builtin(
     mut e: Encoder,
     builtin: CjkBuiltinCmap,
@@ -2413,10 +2419,10 @@ priv fn cjk_builtin_find_code_by_unicode(builtin: CjkBuiltinCmap, unicode: u16) 
     }
 }
 
-/// Fills a 65536-entry reverse Unicode->code map (`0xFFFF` means unassigned)
-/// from a sorted-by-code CJK Unicode table. When several codes map to the same
-/// Unicode scalar it keeps the same tie-break as `find_code_by_unicode`
-/// (smallest little-endian flattened code).
+/// Rellena un mapa inverso Unicode->código de 65536 entradas (`0xFFFF` indica no asignado)
+/// a partir de una tabla Unicode CJK ordenada por código. Cuando varios códigos apuntan al
+/// mismo escalar Unicode, conserva el mismo desempate que `find_code_by_unicode`
+/// (el menor código aplanado en little-endian).
 priv fn fill_reverse_map_from_entries(entries: [UnicodeMapEntry], mut map: Vec<u16>) {
     for i in 0..entries.len() {
         let ent = entries[i]
@@ -2439,7 +2445,7 @@ priv fn fill_reverse_map_from_entries(entries: [UnicodeMapEntry], mut map: Vec<u
     }
 }
 
-/// Builds the reverse Unicode->code table for a built-in CJK CMap.
+/// Construye la tabla inversa Unicode->código para un CMap CJK integrado.
 priv fn cjk_builtin_fill_reverse_map(builtin: CjkBuiltinCmap, mut map: Vec<u16>) {
     match builtin {
         .Rksj90msH | .Rksj90msV | .Rksj90mspH => fill_reverse_map_from_entries(CP932_UNICODE_ARRAY, mut map),
@@ -2480,8 +2486,8 @@ priv fn cjk_builtin_fill_cid_to_gid(builtin: CjkBuiltinCmap, fontdef: FontDef, m
     }
 }
 
-/// Materializes a builtin CJK CMap into the classic dense maps/ranges so that
-/// runtime customization (`add_cmap`, `set_unicode_array`, etc.) keeps working.
+/// Materializa un CMap CJK integrado en los mapas/rangos densos clásicos para que
+/// la personalización en tiempo de ejecución (`add_cmap`, `set_unicode_array`, etc.) siga funcionando.
 priv fn materialize_builtin_cmap(
     mut cm: CMapEncoderAttr,
     csr: [CidRange],
@@ -2562,7 +2568,7 @@ priv fn materialize_builtin_cmap(
     }
 }
 
-/// Converts a builtin static-table CMap encoder into a mutable custom CMap.
+/// Convierte un codificador CMap integrado de tablas estáticas en un CMap personalizado mutable.
 priv fn Encoder.materialize_cjk_builtin(mut e: Encoder) {
     let taken = std.mem.replace(mut e.cmap, .None)
     match move taken {
@@ -2591,8 +2597,8 @@ priv fn Encoder.prepare_custom_cmap(mut e: Encoder) {
     }
 }
 
-/// Initializes a CJK CMap `Encoder` with horizontal/vertical CID ranges, code space
-/// ranges, notdef range, Unicode mapping entries, optional JWW line heads, and metadata.
+/// Inicializa un `Encoder` CMap CJK con rangos CID horizontales/verticales, rangos de espacio
+/// de código, rango notdef, entradas de mapeo Unicode, inicios de línea JWW opcionales y metadatos.
 priv fn Encoder.init_cjk_cmap(
     mut e: Encoder,
     cmap_h: [CidRange],
@@ -2633,7 +2639,7 @@ priv fn Encoder.init_cjk_cmap(
     }
 }
 
-/// Registers a list of uninitialized CJK CMap encoder names in `doc`.
+/// Registra una lista de nombres de codificadores CMap CJK sin inicializar en `doc`.
 priv fn register_cmap_encoder_names(mut doc: Document, names: [str]) fails { Error } {
     if !core_document_has_doc(doc) {
         fail .InvalidDocument
@@ -2644,7 +2650,7 @@ priv fn register_cmap_encoder_names(mut doc: Document, names: [str]) fails { Err
     }
 }
 
-/// Runs deferred initialization when an uninitialized encoder is retrieved.
+/// Ejecuta la inicialización diferida al recuperar un codificador sin inicializar.
 priv fn Encoder.ensure_initialized(mut e: Encoder) fails { Error } {
     if e.encoder_type != .Uninitialized {
         return
@@ -2717,7 +2723,7 @@ priv fn Encoder.byte_type_step(e: Encoder, text: [u8], mut state: ParseTextRec) 
     if state.index >= state.len || state.index >= text.len() {
         return .Unknown
     }
-    // Generic CMap single/double-byte classification via code_space_range
+    // Clasificación genérica CMap de byte simple/doble mediante code_space_range
     let b = text[state.index]
     if state.byte_type == .Lead {
         if e.cmap_is_trail_byte(b) {
@@ -2804,7 +2810,7 @@ priv fn Encoder.cmap_is_trail_byte(e: Encoder, b: u8) -> bool {
     false
 }
 
-/// Returns the byte classification at byte `index` (`HPDF_Encoder_GetByteType`).
+/// Devuelve la clasificación de byte en la posición `index` (`HPDF_Encoder_GetByteType`).
 priv fn Encoder.get_byte_type(e: Encoder, text: [u8], index: u64) -> ByteType {
     if !e.validate() {
         return .Unknown
@@ -2824,13 +2830,13 @@ priv fn Encoder.get_byte_type(e: Encoder, text: [u8], index: u64) -> ByteType {
 }
 
 priv fn cmap_flat_index(code: u16) -> u64 {
-    // Matches C's `unicode_map[l][h]` / `cid_map[l][h]` layout
+    // Coincide con la disposición `unicode_map[l][h]` / `cid_map[l][h]` de C
     let l = (code & 0x00FF).to_u64()
     let h = ((code >> 8) & 0x00FF).to_u64()
     l * 256 + h
 }
 
-/// Converts a 1- or 2-byte character code to UCS-2 Unicode (`HPDF_Encoder_ToUnicode`).
+/// Convierte un código de carácter de 1 o 2 bytes a Unicode UCS-2 (`HPDF_Encoder_ToUnicode`).
 priv fn Encoder.to_unicode(e: Encoder, code: u16) -> u16 {
     if !e.validate() {
         return 0
@@ -2862,7 +2868,7 @@ priv fn Encoder.to_unicode(e: Encoder, code: u16) -> u16 {
     0
 }
 
-/// Converts the active character in `state` (supporting UTF-8 multi-byte scalars) to UCS-2 Unicode.
+/// Convierte el carácter activo en `state` (soportando escalares UTF-8 multibyte) a Unicode UCS-2.
 priv fn Encoder.to_unicode_with_state(e: Encoder, code: u16, state: ParseTextRec) -> u16 {
     if !e.validate() {
         return 0
@@ -2877,7 +2883,7 @@ priv fn Encoder.get_unicode(e: Encoder, code: u16) -> u16 {
     e.to_unicode(code)
 }
 
-/// Maps a 1- or 2-byte code to a CID (`HPDF_CMapEncoder_ToCID`).
+/// Mapea un código de 1 o 2 bytes a un CID (`HPDF_CMapEncoder_ToCID`).
 priv fn Encoder.to_cid(e: Encoder, code: u16) -> u16 {
     if e.cmap is .Some(cm) {
         if cm.builtin != .Custom {
@@ -2891,7 +2897,7 @@ priv fn Encoder.to_cid(e: Encoder, code: u16) -> u16 {
     0
 }
 
-/// Encodes `text` to big-endian UTF-16 bytes when the encoder transforms text (e.g. UTF-8).
+/// Codifica `text` a bytes UTF-16 big-endian cuando el codificador transforma texto (p. ej. UTF-8).
 priv fn Encoder.encode_text(e: Encoder, text: [u8]) -> Vec<u8> {
     if e.is_utf8 {
         return utf8_encode_text(e, text)
@@ -2899,8 +2905,8 @@ priv fn Encoder.encode_text(e: Encoder, text: [u8]) -> Vec<u8> {
     text.to_vec()
 }
 
-/// Encodes `text` as a PDF UTF-16BE string payload starting with BOM `0xFE 0xFF`
-/// (matching `HPDF_String_Write` when an encoder is present).
+/// Codifica `text` como carga útil de cadena PDF UTF-16BE comenzando con el BOM `0xFE 0xFF`
+/// (equivalente a `HPDF_String_Write` cuando hay un codificador presente).
 priv fn Encoder.encode_pdf_string(e: Encoder, text: [u8]) -> Vec<u8> {
     let out = std.bytes.Bytes.with_capacity(2 + text.len() * 2)
     out.push_byte(0xFE)
@@ -2924,12 +2930,12 @@ priv fn Encoder.encode_pdf_string(e: Encoder, text: [u8]) -> Vec<u8> {
     std.bytes.Bytes.into_vec(move out)
 }
 
-/// Encodes a Blood UTF-8 `str` as a PDF UTF-16BE string payload using `e`.
+/// Codifica una cadena UTF-8 `str` de Blood como carga útil PDF UTF-16BE usando `e`.
 ///
-/// For single-byte encoders each UTF-8 scalar is mapped to its code-page byte first
-/// (the byte-oriented equivalent of libharu's `HPDF_String_Write`), falling back to
-/// `?` when the encoding cannot represent the scalar. UTF-8/CMap encoders consume
-/// the UTF-8 bytes directly through their decoder.
+/// Para codificadores de un solo byte cada escalar UTF-8 se mapea primero a su byte de página
+/// de código (equivalente orientado a bytes de `HPDF_String_Write` en libharu), recurriendo
+/// a `?` cuando la codificación no puede representar el escalar. Los codificadores UTF-8/CMap
+/// consumen directamente los bytes UTF-8 mediante su decodificador.
 priv fn Encoder.encode_pdf_string_text(e: Encoder, text: str) -> Vec<u8> {
     if e.encoder_type == .SingleByte {
         if e.basic is .Some(basic) {
@@ -3098,7 +3104,7 @@ priv fn basic_attr_unicode_and_diff(b: BasicEncoderAttr, code: u8) -> (u16, bool
     (u, is_diff)
 }
 
-/// Applies `/Encoding` entry onto a font `PdfDict` (`HPDF_BasicEncoder_Write` equivalent).
+/// Aplica la entrada `/Encoding` sobre un `PdfDict` de fuente (equivalente a `HPDF_BasicEncoder_Write`).
 priv fn Encoder.write_to_dict(e: Encoder, mut font_dict: PdfDict) fails { Error } {
     if e.encoder_type != .SingleByte {
         return
@@ -3127,7 +3133,7 @@ priv fn Encoder.write_to_dict(e: Encoder, mut font_dict: PdfDict) fails { Error 
     core_pdf_dict_add(mut font_dict, "Encoding", .Dict(move enc_dict))?
 }
 
-/// Serializes the `/Encoding` entry directly to `out` (`HPDF_BasicEncoder_Write`).
+/// Serializa la entrada `/Encoding` directamente en `out` (`HPDF_BasicEncoder_Write`).
 priv fn Encoder.write(e: Encoder, mut out: MemStream) {
     if e.encoder_type != .SingleByte {
         return
@@ -3283,9 +3289,9 @@ test "encoder basic WinAnsi, Standard, MacRoman, FontSpecific and ISO/CP differe
     assert win.get_type() == .SingleByte
     assert win.get_writing_mode() == .Horizontal
     assert win.to_unicode(0x41) == 0x0041
-    assert win.to_unicode(0x80) == 0x20AC // Euro in WinAnsi
-    assert win.to_unicode(0xE1) == 0x00E1 // a-acute
-    assert win.to_unicode(0x10) == 0x0000 // control char < 32
+    assert win.to_unicode(0x80) == 0x20AC // Euro en WinAnsi
+    assert win.to_unicode(0xE1) == 0x00E1 // a con acento agudo
+    assert win.to_unicode(0x10) == 0x0000 // carácter de control < 32
     assert win.to_unicode(300) == 0x0000  // > 255
 
     let ms_win = core_mem_stream_new()
@@ -3294,11 +3300,11 @@ test "encoder basic WinAnsi, Standard, MacRoman, FontSpecific and ISO/CP differe
 "
 
     let std_enc = Encoder.new_basic(ENCODING_STANDARD)?
-    assert std_enc.to_unicode(0x27) == 0x2019 // quoteright in StandardEncoding
+    assert std_enc.to_unicode(0x27) == 0x2019 // quoteright en StandardEncoding
     assert std_enc.to_unicode(0x60) == 0x2018 // quoteleft
 
     let mac = Encoder.new_basic(ENCODING_MAC_ROMAN)?
-    assert mac.to_unicode(0x80) == 0x00C4 // Adieresis in MacRoman
+    assert mac.to_unicode(0x80) == 0x00C4 // Adieresis en MacRoman
 
     let fs = Encoder.new_basic(ENCODING_FONT_SPECIFIC)?
     assert fs.to_unicode(0xFF) == 0x00FF
@@ -3316,10 +3322,10 @@ test "encoder basic WinAnsi, Standard, MacRoman, FontSpecific and ISO/CP differe
     assert out_iso2.contains("161 /Aogonek")
 
     let cp1251 = Encoder.new_basic(ENCODING_CP1251)?
-    assert cp1251.to_unicode(0xC0) == 0x0410 // Cyrillic A
+    assert cp1251.to_unicode(0xC0) == 0x0410 // A cirílica
 
     let koi = Encoder.new_basic(ENCODING_KOI8_R)?
-    assert koi.to_unicode(0xE1) == 0x0410 // Cyrillic A in KOI8-R
+    assert koi.to_unicode(0xE1) == 0x0410 // A cirílica en KOI8-R
 
     let bad_enc = try Encoder.new_basic("NO-SUCH-ENC")
     assert bad_enc.err() == .Some(.InvalidEncodingName)
@@ -3361,7 +3367,7 @@ test "encoder all 28 builtin encodings and cmap helpers" {
         assert e.to_unicode(0x41) == 0x0041
     }
 
-    // Double-byte CMap mechanics (Lead/Trail, ToCID, UnicodeMap, JWW)
+    // Mecánica CMap de doble byte (Lead/Trail, ToCID, UnicodeMap, JWW)
     let cm = Encoder.new_cmap("TestCMap", false)
     cm.init_cmap_attr()?
     cm.encoder_type = .DoubleByte
@@ -3390,8 +3396,8 @@ test "encoder all 28 builtin encodings and cmap helpers" {
     assert cm.get_byte_type(db, 1) == .Trail
     assert cm.get_byte_type(db, 2) == .Single
 
-    // Runtime customization of a builtin CJK encoder must materialize the
-    // static tables into the mutable custom representation first.
+    // La personalización en tiempo de ejecución de un codificador CJK integrado debe materializar
+    // primero las tablas estáticas en la representación personalizada mutable.
     let jp = Encoder.new_cmap("90ms-RKSJ-H", false)
     jp.ensure_initialized()?
     let base_cid = jp.to_cid(0x8140)

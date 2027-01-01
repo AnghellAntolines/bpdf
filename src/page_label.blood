@@ -1,7 +1,7 @@
 namespace bpdf
 
-// Page numbering label dictionaries ported from `src/hpdf_page_label.c`
-// and `include/hpdf_page_label.h`.
+// Diccionarios de etiquetas de numeración de páginas portados de `src/hpdf_page_label.c`
+// e `include/hpdf_page_label.h`.
 
 priv fn page_num_style_name(style: PageNumStyle) -> str {
     match style {
@@ -13,8 +13,9 @@ priv fn page_num_style_name(style: PageNumStyle) -> str {
     }
 }
 
-/// Creates a `/PageLabels` dictionary entry (`HPDF_PageLabel_New`).
-/// `first_page != 0` sets `/St first_page`; non-empty `prefix` sets `/P`.
+/// Crea una entrada de diccionario `/PageLabels` (`HPDF_PageLabel_New`).
+/// Si `first_page != 0` fija `/St first_page`; un `prefix` no vacío fija `/P`.
+/// Si se proporciona `encoder`, codifica el prefijo con dicho codificador.
 priv fn page_label_new(
     style: PageNumStyle,
     first_page: u32,
@@ -41,7 +42,8 @@ priv fn page_label_new(
     obj
 }
 
-/// Byte-slice prefix variant of `page_label_new` for non-UTF-8 single/double-byte encodings.
+/// Variante de `page_label_new` con prefijo en slice de bytes para codificaciones
+/// no UTF-8 de uno o dos bytes.
 priv fn page_label_new_bytes(
     style: PageNumStyle,
     first_page: u32,

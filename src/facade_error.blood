@@ -1,9 +1,10 @@
 namespace bpdf
 
-// Friendly facade error type. Wraps low-level core `Error` values with readable
-// context while keeping the original code available for diagnostics.
+// Tipo de error amigable de la fachada. Envuelve los errores de bajo nivel
+// `Error` del núcleo con contexto legible, conservando el código numérico
+// original para diagnóstico y depuración.
 
-/// Error returned by the friendly `bpdf` facade.
+/// Error devuelto por la fachada pública de `bpdf`.
 ///
 /// ```
 /// match try Pdf.new() {
@@ -13,23 +14,23 @@ namespace bpdf
 /// ```
 @derive(Show)
 pub enum PdfError {
-    /// File system failure (missing file, permissions, etc.).
+    /// Fallo del sistema de archivos (ruta inexistente, permisos, lectura/escritura).
     Io { path: str, context: str, detail: str },
-    /// A font could not be found, loaded, or validated.
+    /// No se pudo encontrar, cargar o validar una fuente.
     FontNotFound { name: str, detail: str },
-    /// An image payload could not be decoded.
+    /// No se pudo decodificar el archivo o búfer de imagen (PNG/JPEG/Raw/CCITT).
     ImageDecodeFailed { source: str, detail: str },
-    /// Coordinates, rectangle, size, or color are out of the valid PDF range.
+    /// Coordenadas, rectángulo, tamaño, ángulo o componente fuera del rango válido de PDF.
     PathOutOfRange { detail: str },
-    /// Text did not fit inside the requested layout rectangle.
+    /// El texto no cupo dentro del rectángulo de composición solicitado.
     LayoutOverflow { detail: str },
-    /// Invalid argument supplied to a facade function.
+    /// Argumento inválido entregado a una función de la fachada.
     InvalidArgument { detail: str },
-    /// Any other low-level internal error, preserved with numeric code and context.
+    /// Cualquier otro error interno del núcleo, conservando código numérico y contexto.
     Core { code: u32, detail: str, context: str },
 }
 
-/// Builds a readable Spanish message for a `PdfError`.
+/// Construye un mensaje legible en español para un `PdfError`.
 ///
 /// ```
 /// let msg = PdfError.message(.InvalidArgument { detail: "ancho negativo" })
@@ -61,7 +62,7 @@ pub fn PdfError.message(e: PdfError) -> str {
     }
 }
 
-/// Classifies a low-level internal `Error` into the matching `PdfError` variant.
+/// Clasifica un `Error` interno del núcleo en la variante adecuada de `PdfError`.
 @cold
 priv fn pdf_error_from_core(error: Error, context: str) -> PdfError {
     let detail = std.text.show(error)
@@ -101,7 +102,7 @@ priv fn pdf_error_from_core(error: Error, context: str) -> PdfError {
     }
 }
 
-/// Converts an internal `Result<T, Error>` into `T` or a contextual `PdfError`.
+/// Convierte un `Result<T, Error>` interno en `T` o en un `PdfError` con contexto.
 @inline
 priv fn unwrap_core<T>(move result: Result<T, Error>, context: str) -> T fails { PdfError } {
     match move result {
@@ -110,7 +111,7 @@ priv fn unwrap_core<T>(move result: Result<T, Error>, context: str) -> T fails {
     }
 }
 
-/// Converts a file-system `IoError` into a `PdfError.Io`.
+/// Convierte un error de E/S en una variante `PdfError.Io`.
 priv fn io_error(path: str, context: str, detail: str) -> PdfError {
     .Io {
         path: path.clone(),

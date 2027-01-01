@@ -1,12 +1,14 @@
 namespace bpdf
 
-// Utility functions ported from `src/hpdf_utils.c` and `include/hpdf_utils.h`.
+// Funciones auxiliares portadas de `src/hpdf_utils.c` y `include/hpdf_utils.h`.
+// Incluye tabla de clasificación de bytes PDF, conversión numérica y
+// utilidades acotadas sobre slices de bytes compatibles con C.
 
-/// Bitmask lookup table for PDF character classification (`0..=255`):
-/// - bit 0 (1): PDF white-space (`NUL`, `HT`, `LF`, `FF`, `CR`, `SP`)
-/// - bit 1 (2): `needs_escape` in strings (`< 0x20 || > 0x7E || \ % # / ( ) < > [ ] { }`)
-/// - bit 2 (4): needs `#XX` escaping in PDF names (`SP || needs_escape`)
-/// - bit 3 (8): non-printable ASCII (`< 0x20 || > 0x7E`)
+/// Tabla de búsqueda con máscara de bits para clasificar bytes en PDF (`0..=255`):
+/// - bit 0 (1): espacio en blanco PDF (`NUL`, `HT`, `LF`, `FF`, `CR`, `SP`)
+/// - bit 1 (2): `needs_escape` en cadenas (`< 0x20 || > 0x7E || \ % # / ( ) < > [ ] { }`)
+/// - bit 2 (4): requiere escape `#XX` en nombres PDF (`SP || needs_escape`)
+/// - bit 3 (8): ASCII no imprimible (`< 0x20 || > 0x7E`)
 priv const PDF_CHAR_FLAGS: [u8; 256] = [
     15, 14, 14, 14, 14, 14, 14, 14, 14, 15, 15, 14, 15, 15, 14, 14, // 0x00..0x0F
     14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, // 0x10..0x1F
@@ -26,25 +28,25 @@ priv const PDF_CHAR_FLAGS: [u8; 256] = [
     14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, // 0xF0..0xFF
 ]
 
-/// Returns true if `c` is a PDF white-space character (NUL, HT, LF, FF, CR, SP).
+/// Devuelve `true` si `c` es un carácter de espacio en blanco PDF (`NUL`, `HT`, `LF`, `FF`, `CR`, `SP`).
 @inline(always)
 priv fn is_white_space(c: u8) -> bool {
     (PDF_CHAR_FLAGS[c.to_u64()] & 1) != 0
 }
 
-/// Returns true if `c` needs escaping in a PDF name or string context.
+/// Devuelve `true` si `c` requiere escape en el contexto de una cadena o nombre PDF.
 @inline(always)
 priv fn needs_escape(c: u8) -> bool {
     (PDF_CHAR_FLAGS[c.to_u64()] & 2) != 0
 }
 
-/// Returns true if `c` needs `#XX` escaping in a PDF `/Name`.
+/// Devuelve `true` si `c` requiere escape `#XX` dentro de un `/Nombre` PDF.
 @inline(always)
 priv fn needs_name_escape(c: u8) -> bool {
     (PDF_CHAR_FLAGS[c.to_u64()] & 4) != 0
 }
 
-/// Parses a signed integer from ASCII bytes (skipping leading PDF whitespace).
+/// Analiza un entero con signo desde bytes ASCII (omitiendo espacios en blanco PDF iniciales).
 priv fn atoi(s: [u8]) -> i32 {
     let n = s.len()
     let i: u64 = 0
@@ -80,7 +82,7 @@ priv fn atoi(s: [u8]) -> i32 {
     v.to_i32()
 }
 
-/// Parses a floating-point number from ASCII bytes (matching `HPDF_AToF`).
+/// Analiza un número en coma flotante desde bytes ASCII (equivalente a `HPDF_AToF`).
 priv fn atof(s: [u8]) -> f64 {
     let n = s.len()
     let i: u64 = 0
@@ -139,7 +141,7 @@ priv fn atof(s: [u8]) -> f64 {
     v
 }
 
-/// Appends an integer formatted as PDF text directly into `out`, clamping to PDF limits.
+/// Añade un entero formateado como texto PDF directamente en `out`, acotado a los límites PDF.
 @inline
 priv fn push_itoa(mut out: std.bytes.Bytes, val: i32) {
     let clamped = if val < LIMIT_MIN_INT {
@@ -152,7 +154,7 @@ priv fn push_itoa(mut out: std.bytes.Bytes, val: i32) {
     out.push_i64(clamped.to_i64())
 }
 
-/// Appends a zero-padded unsigned integer of `width` digits (like `HPDF_IToA2`).
+/// Añade un entero sin signo rellenado con ceros hasta `width` dígitos (como `HPDF_IToA2`).
 priv fn push_itoa_padded(mut out: std.bytes.Bytes, val: u64, width: u64) {
     if width == 0 {
         return
@@ -175,8 +177,8 @@ priv fn push_itoa_padded(mut out: std.bytes.Bytes, val: u64, width: u64) {
     out.push_bytes(digits[0..w])
 }
 
-/// Appends a floating-point number formatted as PDF real text directly into `out`.
-/// Trims trailing zeros and trailing decimal point (matching `HPDF_FToA`).
+/// Añade un número en coma flotante formateado como real PDF directamente en `out`.
+/// Recorta ceros finales y el punto decimal sobrante (equivalente a `HPDF_FToA`).
 @inline
 priv fn push_ftoa(mut out: std.bytes.Bytes, val: f32) {
     let v = val.to_f64()
@@ -194,6 +196,7 @@ priv fn push_ftoa(mut out: std.bytes.Bytes, val: f32) {
     push_ftoa_slow(mut out, val)
 }
 
+/// Ruta lenta de `push_ftoa` para valores fuera del rango rápido entero o con parte fraccionaria compleja.
 @cold
 priv fn push_ftoa_slow(mut out: std.bytes.Bytes, val: f32) {
     let v = val.to_f64()
@@ -215,7 +218,7 @@ priv fn push_ftoa_slow(mut out: std.bytes.Bytes, val: f32) {
         return
     }
 
-    // Fast path for non-negative values in [1.0, 1e12) that are exact integers or simple 5-digit decimals
+    // Ruta rápida para valores no negativos en [1.0, 1e12) que son enteros exactos o decimales simples de 5 dígitos
     if v >= 1.0 && v < 1000000000000.0 {
         let int_part = v.to_u64()
         out.push_u64(int_part)
@@ -249,7 +252,7 @@ priv fn push_ftoa_slow(mut out: std.bytes.Bytes, val: f32) {
         return
     }
 
-    // Compute decimal precision to write at least 5 significant figures.
+    // Calcula la precisión decimal para escribir al menos 5 cifras significativas.
     let prec: u64 = 5
     if v < 1.0 && v > 1e-20 {
         let tmp = v
@@ -264,19 +267,19 @@ priv fn push_ftoa_slow(mut out: std.bytes.Bytes, val: f32) {
         prec = 24
     }
 
-    // Integer part
+    // Parte entera
     let frac: f64 = 0.0
     if v < 1000000000000000000.0 {
         let int_part = v.to_u64()
         out.push_u64(int_part)
         frac = v - int_part.to_f64()
     } else {
-        // Very large float: extract digits by dividing by 10.0
+        // Flotante muy grande: extrae los dígitos dividiendo por 10.0
         let rev: Vec<u8> = Vec.with_capacity(48)
         let rem = v
         while rem >= 1.0 {
             let next = (rem / 10.0)
-            // Floor via truncation of remainder
+            // Suelo mediante truncamiento del resto
             let q = next.to_u64()
             let d = (rem - q.to_f64() * 10.0).to_u8()
             if d > 9 {
@@ -300,7 +303,7 @@ priv fn push_ftoa_slow(mut out: std.bytes.Bytes, val: f32) {
         return
     }
 
-    // Fractional part
+    // Parte fraccionaria
     let fbuf: [u8; 24] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     let f_rem = frac
     for i in 0..prec {
@@ -315,7 +318,7 @@ priv fn push_ftoa_slow(mut out: std.bytes.Bytes, val: f32) {
         }
     }
 
-    // Trim trailing zeros
+    // Recorta ceros finales
     let last = prec
     while last > 0 && fbuf[last - 1] == 0 {
         last -= 1
@@ -329,24 +332,28 @@ priv fn push_ftoa_slow(mut out: std.bytes.Bytes, val: f32) {
     }
 }
 
+/// Convierte límites enteros `i16` a `Rect`.
 priv fn to_box(left: i16, bottom: i16, right: i16, top: i16) -> Rect {
     Rect.new(left.to_f32(), bottom.to_f32(), right.to_f32(), top.to_f32())
 }
 
+/// Convierte coordenadas enteras `i16` a `Point`.
 priv fn to_point(x: i16, y: i16) -> Point {
     Point.new(x.to_f32(), y.to_f32())
 }
 
+/// Construye un `Rect` a partir de coordenadas `f32`.
 priv fn to_rect(left: f32, bottom: f32, right: f32, top: f32) -> Rect {
     Rect.new(left, bottom, right, top)
 }
 
+/// Invierte el orden de los 2 bytes de un `u16` (conversión de endianness).
 priv fn uint16_swap(value: u16) -> u16 {
     ((value & 0x00FF) << 8) | ((value >> 8) & 0x00FF)
 }
 
-/// Copies `n` bytes from `input` into `out` (clamped to both slice lengths).
-/// Portable counterpart of `HPDF_MemCpy`; returns the number of bytes copied.
+/// Copia `n` bytes desde `input` hacia `out` (acotado a la longitud de ambos slices).
+/// Equivalente portable de `HPDF_MemCpy`; devuelve la cantidad de bytes copiados.
 priv fn mem_cpy(mut out: [u8], input: [u8], n: u64) -> u64 {
     let count = n
     if count > out.len() {
@@ -361,9 +368,9 @@ priv fn mem_cpy(mut out: [u8], input: [u8], n: u64) -> u64 {
     count
 }
 
-/// Copies a NUL-terminated byte string into `out`, always NUL-terminating when
-/// `out` is non-empty and leaving room for the terminator (like `HPDF_StrCpy`).
-/// Returns the number of copied bytes (without the terminator).
+/// Copia una cadena de bytes terminada en `NUL` hacia `out`, asegurando siempre el
+/// terminador `NUL` cuando `out` no está vacío (como `HPDF_StrCpy`).
+/// Devuelve el número de bytes copiados (sin contar el terminador).
 priv fn str_cpy(mut out: [u8], input: [u8]) -> u64 {
     if out.len() == 0 {
         return 0
@@ -378,7 +385,7 @@ priv fn str_cpy(mut out: [u8], input: [u8]) -> u64 {
     n
 }
 
-/// Lexicographic comparison of up to `n` bytes (like `HPDF_MemCmp`).
+/// Comparación lexicográfica de hasta `n` bytes (como `HPDF_MemCmp`).
 priv fn mem_cmp(a: [u8], b: [u8], n: u64) -> i32 {
     if n == 0 {
         return 0
@@ -398,7 +405,7 @@ priv fn mem_cmp(a: [u8], b: [u8], n: u64) -> i32 {
     0
 }
 
-/// NUL-terminated byte-string comparison (like `HPDF_StrCmp`).
+/// Comparación de cadenas de bytes terminadas en `NUL` (como `HPDF_StrCmp`).
 priv fn str_cmp(a: [u8], b: [u8]) -> i32 {
     let i: u64 = 0
     loop {
@@ -414,8 +421,8 @@ priv fn str_cmp(a: [u8], b: [u8]) -> i32 {
     }
 }
 
-/// Fills `n` bytes of `out` with `c` (clamped to `out.len()`).
-/// Portable counterpart of `HPDF_MemSet`; returns bytes written.
+/// Rellena `n` bytes de `out` con `c` (acotado a `out.len()`).
+/// Equivalente portable de `HPDF_MemSet`; devuelve los bytes escritos.
 priv fn mem_set(mut out: [u8], c: u8, n: u64) -> u64 {
     let count = if n > out.len() { out.len() } else { n }
     for i in 0..count {
@@ -424,8 +431,8 @@ priv fn mem_set(mut out: [u8], c: u8, n: u64) -> u64 {
     count
 }
 
-/// Length of a NUL-terminated byte string, bounded by `maxlen` when `maxlen >= 0`
-/// (when negative, scans the whole slice). Port of `HPDF_StrLen`.
+/// Longitud de una cadena de bytes terminada en `NUL`, acotada por `maxlen` si `maxlen >= 0`
+/// (si es negativa, recorre todo el slice). Portado de `HPDF_StrLen`.
 priv fn str_len(s: [u8], maxlen: i64) -> u64 {
     let limit: u64 = if maxlen < 0 {
         s.len()
@@ -440,8 +447,8 @@ priv fn str_len(s: [u8], maxlen: i64) -> u64 {
     i
 }
 
-/// Finds `needle` in `haystack` within the first `maxlen` bytes (0 = whole
-/// slice), returning its byte offset. Port of `HPDF_StrStr`.
+/// Busca `needle` dentro de `haystack` en los primeros `maxlen` bytes (`0` = todo el
+/// slice) y devuelve su desplazamiento en bytes. Portado de `HPDF_StrStr`.
 priv fn str_str(haystack: [u8], needle: [u8], maxlen: u64) -> Option<u64> {
     let nlen = str_len(needle, -1)
     if nlen == 0 {

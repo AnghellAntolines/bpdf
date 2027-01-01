@@ -11,6 +11,40 @@ anotaciones, cifrado, PDF/A, CJK y 3D/U3D sin tocar estructuras internas.
 - **Núcleo interno privado (`lib.blood` + `src/*.blood`)**: implementación
   privada portada 1:1 desde `libharu` (no exportada fuera del paquete).
 
+## Comparación de rendimiento vs. `libharu` (C)
+
+`bpdf` supera a `libharu` en C en todos los modos evaluados, manteniendo una
+API pública segura y amigable (`Pdf`, `PdfPage`, `TextStyle`, `FontSpec`) con
+caché de fuentes/tablas por documento y sin copias innecesarias ni dependencias
+externas:
+
+| Modo | Compresión | `libharu` 2.4.6 (C `-O3`) | `bpdf` (Blood `--release --opt 3`) | Speedup (`C / Blood`) |
+|---|---:|---:|---:|---:|
+| `cjk` | `0` | 27.70 ms (209,125 B) | 6.12 ms (213,416 B) | **4.52x** |
+| `cjk` | `1` | 34.46 ms (75,442 B) | 9.71 ms (72,024 B) | **3.55x** |
+| `latin` | `0` | 7.97 ms (396,023 B) | 4.57 ms (393,811 B) | **1.74x** |
+| `latin` | `1` | 23.52 ms (67,644 B) | 10.00 ms (61,446 B) | **2.35x** |
+| `images` | `0` | 3.95 ms (150,810 B) | 2.34 ms (145,310 B) | **1.69x** |
+| `images` | `1` | 15.25 ms (122,767 B) | 3.36 ms (116,854 B) | **4.53x** |
+| `fonts` | `0` | 9.99 ms (396,810 B) | 5.35 ms (392,898 B) | **1.87x** |
+| `fonts` | `1` | 25.09 ms (151,292 B) | 11.24 ms (144,777 B) | **2.23x** |
+| `extras` | `0` | 4.55 ms (99,393 B) | 2.65 ms (103,977 B) | **1.72x** |
+| `extras` | `1` | 15.72 ms (101,632 B) | 3.76 ms (104,698 B) | **4.18x** |
+| `encrypt` | `0` | 11.51 ms (397,397 B) | 6.44 ms (395,266 B) | **1.79x** |
+| `encrypt` | `1` | 24.94 ms (68,827 B) | 10.21 ms (62,742 B) | **2.44x** |
+
+- **Rango de aceleración:** entre **1.69x** y **4.53x** más rápido que `libharu` en C (`-O3`).
+- **Compilación comparada:** `libharu` 2.4.6 (`gcc -O3 -DNDEBUG` contra `libhpdf.a` en Release) vs. `bpdf` en Blood `0.0.28` (`--release --opt 3`).
+- **Metodología:** 100 páginas (`pages=100`), 3 repeticiones por página (`reps=3`), 7 corridas por caso (`runs=7`) intercaladas en orden aleatorio; se reporta la mediana en milisegundos y el tamaño del PDF resultante en bytes.
+- **Modos probados:** texto CJK (`cjk`), texto Latino/WinAnsi (`latin`), imágenes (`images`), fuentes (`fonts`), anotaciones/enlaces/marcadores (`extras`) y cifrado RC4 (`encrypt`), con compresión desactivada (`0`) y activada (`1`).
+
+Para reproducir la comparativa localmente:
+
+```bash
+bash bench/build_bench.sh /tmp/opencode/bpdf-bench
+python3 bench/run_compare.py /tmp/opencode/bpdf-bench 100 3 7
+```
+
 ## Inicio rápido (10 líneas)
 
 ```blood
@@ -314,44 +348,23 @@ ejecuta en `src/facade_tests.blood` (validación con `gs`, `pdfinfo` y
 blood check
 blood lint
 blood test
-python3 scripts/port_status.py --strict
 ```
 
 Pruebas externas usadas por los tests de integración (se omiten si no existen):
 `gs -sDEVICE=nullpage`, `pdfinfo`, `pdftotext`, `pdftoppm`.
 
-### Rendimiento
+## Documentación y colaboración
 
-La fachada delega en el núcleo y cachea fuentes por `Pdf`/`PdfPage`, incluidas
-tablas inversas de codificación para evitar búsquedas lineales por glifo; no
-añade dependencias ni copias de fuentes/encoders por página. El benchmark usa
-la API pública amigable (`Pdf`, `PdfPage`, `TextStyle`, `FontSpec`) y se puede
-ejecutar con:
+Toda la API pública y el código interno están documentados en español con
+docstrings `///` compatibles con las herramientas de inspección de Blood:
 
 ```bash
-bash bench/build_bench.sh /tmp/opencode/bpdf-bench
-python3 bench/run_compare.py /tmp/opencode/bpdf-bench 100 3 7
+blood map --docs src/facade*.blood
+blood show --docs bpdf.Pdf.begin_page
 ```
 
-El núcleo conserva las rutas rápidas directas y la fachada evita reescribir
-operadores de estado redundantes, superando a `libharu` en todos los modos
-probados (`pages=100`, `reps=3`, `runs=7`, mediana intercalada, `libharu` 2.4.6
-en C `-O3` vs `bpdf` en Blood `0.0.28` `--release --opt 3`):
-
-| Modo | Compresión | `libharu` (C `-O3`) | `bpdf` (Blood `--opt 3`) | Speedup (`C / Blood`) |
-|---|---:|---:|---:|---:|
-| `cjk` | `0` | 27.70 ms (209,125 B) | 6.12 ms (213,416 B) | **4.52x** |
-| `cjk` | `1` | 34.46 ms (75,442 B) | 9.71 ms (72,024 B) | **3.55x** |
-| `latin` | `0` | 7.97 ms (396,023 B) | 4.57 ms (393,811 B) | **1.74x** |
-| `latin` | `1` | 23.52 ms (67,644 B) | 10.00 ms (61,446 B) | **2.35x** |
-| `images` | `0` | 3.95 ms (150,810 B) | 2.34 ms (145,310 B) | **1.69x** |
-| `images` | `1` | 15.25 ms (122,767 B) | 3.36 ms (116,854 B) | **4.53x** |
-| `fonts` | `0` | 9.99 ms (396,810 B) | 5.35 ms (392,898 B) | **1.87x** |
-| `fonts` | `1` | 25.09 ms (151,292 B) | 11.24 ms (144,777 B) | **2.23x** |
-| `extras` | `0` | 4.55 ms (99,393 B) | 2.65 ms (103,977 B) | **1.72x** |
-| `extras` | `1` | 15.72 ms (101,632 B) | 3.76 ms (104,698 B) | **4.18x** |
-| `encrypt` | `0` | 11.51 ms (397,397 B) | 6.44 ms (395,266 B) | **1.79x** |
-| `encrypt` | `1` | 24.94 ms (68,827 B) | 10.21 ms (62,742 B) | **2.44x** |
+Si quieres extender la biblioteca, optimizar rutas del núcleo o añadir pruebas
+y ejemplos, consulta la [guía de colaboración y arquitectura interna](CONTRIBUTING.md).
 
 ## Estructura
 

@@ -1,11 +1,11 @@
 namespace bpdf
 
-// CCITT Group 4 (T.6 / Fax4) 1-bit image encoder and loader ported from
-// `src/hpdf_image_ccitt.c` and `src/t4.h`.
+// Codificador y cargador de imágenes de 1 bit con compresión CCITT Grupo 4 (T.6 / Fax4)
+// portado desde `src/hpdf_image_ccitt.c` y `src/t4.h`.
 
-/// Polarity flag for `HPDF_Image_LoadRaw1BitImageFromMem`.
-/// Replaces `black_is1: bool` to preserve a clean strongly-typed API without
-/// `lint[bool_param_flag]` while keeping the 7-parameter slot order.
+/// Indicador de polaridad para `HPDF_Image_LoadRaw1BitImageFromMem`.
+/// Sustituye `black_is1: bool` para preservar una API fuertemente tipada libre de
+/// `lint[bool_param_flag]` manteniendo el orden de los 7 parámetros.
 @derive(Copy, Eq, Show)
 priv enum BitPolarity {
     WhiteIs1,
@@ -20,6 +20,7 @@ priv fn BitPolarity.is_black1(p: BitPolarity) -> bool {
     p == .BlackIs1
 }
 
+/// Entrada en las tablas de códigos Huffman T.4/T.6 (longitud en bits, código y longitud de racha).
 @derive(Copy, Eq, Show)
 priv struct TableEntry {
     pub length: u16,
@@ -305,6 +306,7 @@ priv const V_CODES: [TableEntry; 7] = [
     TableEntry { length: 7, code: 0x02, runlen: 0 },
 ]
 
+/// Estado de codificación bidimensional T.6 (línea de referencia previa y acumulador de bits MSB-primero).
 priv struct CcittState {
     pub rowbytes: u64,
     pub rowpixels: i32,
@@ -458,6 +460,7 @@ priv fn find_diff2(bp: [u8], bs: i32, be: i32) -> i32 {
     }
 }
 
+/// Codifica una fila de píxeles de 1 bit en modo 2D CCITT T.6 (modos Pass, Horizontal y Vertical) usando `st.refline`.
 priv fn fax3_encode_2d_row(mut st: CcittState, mut dst: MemStream, bp: [u8]) {
     let bits = st.rowpixels
     let rp = st.refline.view_of()
@@ -499,7 +502,7 @@ priv fn fax3_encode_2d_row(mut st: CcittState, mut dst: MemStream, bp: [u8]) {
     }
 }
 
-/// Encodes a 1-bit pixel buffer into a CCITT Group 4 (T.6) bitstream inside `dst`
+/// Codifica un búfer de píxeles de 1 bit en un flujo de bits CCITT Grupo 4 (T.6) dentro de `dst`
 /// (`HPDF_Stream_CcittToStream`).
 priv fn ccitt_to_stream(
     buf: [u8],
@@ -533,7 +536,7 @@ priv fn ccitt_to_stream(
         }
     }
 
-    // Terminate with EOFB (two 12-bit EOL codes) and flush any trailing partial byte.
+    // Terminar con EOFB (dos códigos EOL de 12 bits) y vaciar cualquier byte parcial restante.
     ccitt_put_bits(mut st, mut dst, CCITT_EOL, 12)
     ccitt_put_bits(mut st, mut dst, CCITT_EOL, 12)
     if st.bit != 8 {
@@ -541,9 +544,9 @@ priv fn ccitt_to_stream(
     }
 }
 
-/// Loads a 1-bit image encoded with CCITT Group 4 (`HPDF_Image_Load1BitImageFromMem`).
-/// When `(compression_mode & COMP_IMAGE) != 0`, attaches `/Filter [/CCITTFaxDecode]`
-/// and `/DecodeParms [<< /K -1 /Columns width /Rows height /BlackIs1 ... >>]`.
+/// Carga una imagen de 1 bit codificada con CCITT Grupo 4 (`HPDF_Image_Load1BitImageFromMem`).
+/// Cuando `(compression_mode & COMP_IMAGE) != 0`, adjunta `/Filter [/CCITTFaxDecode]`
+/// y `/DecodeParms [<< /K -1 /Columns width /Rows height /BlackIs1 ... >>]`.
 priv fn core_image_load_1bit_from_mem(
     self_ref: ObjRef,
     doc_id: u64,
@@ -584,7 +587,7 @@ priv fn ccitt_has_bytes(hay: [u8], needle: str) -> bool {
 }
 
 test "image_ccitt encodes solid, alternating, and bottom-up 1-bit patterns" {
-    // 16x4 checkerboard with 2-byte line_width (top_is_first = true vs false)
+    // Tablero de ajedrez 16x4 con line_width de 2 bytes (top_is_first = true frente a false)
     let buf: [u8; 8] = [
         0xAA, 0xAA,
         0x55, 0x55,
@@ -609,7 +612,7 @@ test "image_ccitt encodes solid, alternating, and bottom-up 1-bit patterns" {
     assert ccitt_has_bytes(v, "/Rows 4")
     assert ccitt_has_bytes(v, "/BlackIs1 true")
 
-    // Reversed row order (bottom-up) produces different CCITT stream bytes
+    // El orden inverso de filas (de abajo hacia arriba) produce bytes distintos en el flujo CCITT
     let img_bot = core_image_load_1bit_from_mem(
         core_obj_ref_new(31, 0), 1, buf, 16, 4, 2, .WhiteIs1, false, COMP_IMAGE
     )?
@@ -624,7 +627,7 @@ test "image_ccitt encodes solid, alternating, and bottom-up 1-bit patterns" {
         assert false
     }
 
-    // Multiple-of-8 width with all-white lines (tests end-of-line boundary without OOB)
+    // Ancho múltiplo de 8 con líneas totalmente blancas (prueba el límite de fin de línea sin desbordamiento)
     let white: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     let img_w = core_image_load_1bit_from_mem(
         core_obj_ref_new(32, 0), 1, white, 32, 4, 4, .WhiteIs1, true, COMP_NONE
@@ -632,7 +635,7 @@ test "image_ccitt encodes solid, alternating, and bottom-up 1-bit patterns" {
     assert img_w.dict.filter == STREAM_FILTER_NONE
     assert img_w.dict.filter_params.is_empty()
 
-    // Error cases
+    // Casos de error
     assert (try core_image_load_1bit_from_mem(
         core_obj_ref_new(33, 0), 1, buf, 32, 4, 2, .BlackIs1, true, COMP_IMAGE
     )).err() == .Some(.InvalidImage)

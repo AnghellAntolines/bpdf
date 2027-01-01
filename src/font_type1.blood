@@ -1,9 +1,13 @@
 namespace bpdf
 
-// Type1 font object, metric calculation, and PDF serialization ported from
-// `src/hpdf_font_type1.c`.
+// Objeto de fuente Type1, cálculo de métricas y serialización PDF.
+// Portado desde `src/hpdf_font_type1.c`.
+//
+// Soporta fuentes estándar Base14 y fuentes Type1 personalizadas (AFM/PFB),
+// omitiendo `/Widths` y `/FontDescriptor` en las Base14 cuando no existen
+// diferencias de codificación respecto a la codificación base.
 
-/// Creates a Type1 `Font` instance (`HPDF_Type1Font_New`).
+/// Crea una instancia `Font` Type1 (`HPDF_Type1Font_New`).
 priv fn core_font_new_type1(
     self_ref: ObjRef,
     move fontdef: FontDef,
@@ -53,7 +57,7 @@ priv fn core_font_new_type1(
     }
 }
 
-/// Computes `TextWidth` for a Type1 single-byte font (`Type1Font_TextWidth`).
+/// Calcula `TextWidth` para una fuente Type1 de un solo byte (`Type1Font_TextWidth`).
 priv fn type1_font_text_width(f: Font, text: [u8]) -> TextWidth fails { Error } {
     if f.widths.len() < 256 {
         fail .FontInvalidWidthsTable
@@ -78,7 +82,7 @@ priv fn type1_font_text_width(f: Font, text: [u8]) -> TextWidth fails { Error } 
     tw
 }
 
-/// Measures text fitting inside `width` (`Type1Font_MeasureText`).
+/// Mide el texto que cabe dentro de `width` (`Type1Font_MeasureText`).
 priv fn type1_font_measure_text(
     f: Font,
     text: [u8],
@@ -113,8 +117,8 @@ priv fn type1_font_measure_text(
     (text.len(), w)
 }
 
-/// Materializes the Type1 `/Font` dictionary (plus `/Widths`, `/Encoding`, and `/FontDescriptor`
-/// when non-Base14) into `xref`.
+/// Materializa en `xref` el diccionario Type1 `/Font` (junto con `/Widths`, `/Encoding` y
+/// `/FontDescriptor` cuando la fuente no es Base14).
 priv fn core_font_type1_write_to_xref(f: Font, mut fontdef: FontDef, mut xref: Xref) fails { Error } {
     let out = f.dict.clone()
     let is_base14 = if fontdef.type1 is .Some(t1) { t1.is_base14font } else { false }
@@ -163,7 +167,7 @@ test "font_type1 base14, custom AFM, widths and PDF serialization" {
         0.0,
         true
     )?
-    assert fit_len == 6 // "Hello " wraps before "World"
+    assert fit_len == 6 // "Hello " ajusta antes de "World"
     assert fit_w > 0.0 && fit_w <= 35.0
 
     let fd_copy = core_font_def_new_base14(FONT_HELVETICA)?
@@ -176,12 +180,12 @@ test "font_type1 base14, custom AFM, widths and PDF serialization" {
         assert text.contains("/BaseFont /Helvetica")
         assert text.contains("/Subtype /Type1")
         assert text.contains("/Encoding /WinAnsiEncoding")
-        assert !text.contains("/Widths") // Base14 without differences omits Widths
+        assert !text.contains("/Widths") // Base14 sin diferencias omite Widths
     } else {
         assert false
     }
 
-    // Base14 with ISO8859-2 differences must emit FirstChar/LastChar/Widths/Encoding dict
+    // Base14 con diferencias ISO8859-2 debe emitir FirstChar/LastChar/Widths y diccionario Encoding
     let fd_h2 = core_font_def_new_base14(FONT_HELVETICA)?
     let enc_iso = core_encoder_new_basic(ENCODING_ISO8859_2)?
     let fref2 = core_xref_reserve(mut xref)?

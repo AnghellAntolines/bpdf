@@ -1,6 +1,12 @@
 namespace bpdf
 
-// TrueType / OpenType parser and subsetter ported from `src/hpdf_fontdef_tt.c`.
+// Analizador sintáctico y generador de subconjuntos (subsetter) TrueType / OpenType.
+// Portado desde `src/hpdf_fontdef_tt.c`.
+//
+// Analiza tablas `head`, `maxp`, `hhea`, `cmap` (formatos 0 y 4), `hmtx`, `loca`,
+// `name`, `OS/2` y `glyf` (incluidos glifos compuestos y colecciones `.ttc`),
+// rastrea los glifos usados y reempaqueta las tablas requeridas con suma de
+// verificación y prefijo de etiqueta (`ABCDEF+FontName`).
 
 priv const TTF_MAX_MEM_SIZ: u64 = 10000
 priv const REQUIRED_TAGS_COUNT: u64 = 13
@@ -61,7 +67,7 @@ priv fn default_ttf_cmap() -> TtfCmapRange {
     }
 }
 
-/// Creates a blank TrueType `FontDef` (`HPDF_TTFontDef_New`).
+/// Crea un `FontDef` TrueType vacío (`HPDF_TTFontDef_New`).
 priv fn core_font_def_new_tt() -> FontDef {
     FontDef {
         sig_bytes: FONTDEF_SIG_BYTES,
@@ -127,7 +133,7 @@ priv fn core_font_def_new_tt() -> FontDef {
     }
 }
 
-// --- Big-endian stream reading/writing helpers ---
+// --- Funciones auxiliares de lectura y escritura big-endian en flujos ---
 
 priv fn read_exact(mut s: MemStream, mut out: [u8]) fails { Error } {
     let n = core_mem_stream_read(mut s, mut out)
@@ -681,8 +687,8 @@ priv fn load_tt_at_offset(
         fail .TtfInvalidFormat
     }
 
-    // Keep the source stream attached while computing cap/x-height via glyph bboxes,
-    // even for non-embedded definitions (libharu frees it only after this phase).
+    // Mantener adjunto el flujo de origen mientras se calculan cap-height y x-height
+    // mediante las cajas delimitadoras de glifos, incluso sin incrustación (libharu solo lo libera después de esta fase).
     tt.stream = .Some(move stream)
     fd.tt = .Some(move tt)
     fd.cap_height = core_font_def_tt_get_char_bbox(mut fd, 0x0048).top.to_i32().to_u16() // 'H'
@@ -705,14 +711,14 @@ priv fn load_tt_at_offset(
     fd.valid = true
 }
 
-/// Loads a TrueType font definition from a stream (`HPDF_TTFontDef_Load`).
+/// Carga una definición de fuente TrueType desde un flujo (`HPDF_TTFontDef_Load`).
 priv fn core_font_def_load_tt(move stream: MemStream, embedding: bool) -> FontDef fails { Error } {
     let fd = core_font_def_new_tt()
     load_tt_at_offset(mut fd, move stream, embedding, 0)?
     fd
 }
 
-/// Loads a TrueType font definition at `index` from a `.ttc` collection stream (`HPDF_TTFontDef_Load2`).
+/// Carga una definición de fuente TrueType en el índice `index` de una colección `.ttc` (`HPDF_TTFontDef_Load2`).
 priv fn core_font_def_load_tt2(move stream: MemStream, index: u32, embedding: bool) -> FontDef fails { Error } {
     core_mem_stream_seek(mut stream, 0, .SeekSet)?
     let tag: [u8; 4] = [0, 0, 0, 0]
@@ -733,7 +739,7 @@ priv fn core_font_def_load_tt2(move stream: MemStream, index: u32, embedding: bo
     fd
 }
 
-/// Looks up the glyph ID for UCS-2 `unicode` (`HPDF_TTFontDef_GetGlyphid`, pure).
+/// Busca el ID de glifo para `unicode` UCS-2 (`HPDF_TTFontDef_GetGlyphid`, función pura).
 priv fn core_font_def_tt_get_glyph_id(fd: FontDef, unicode: u16) -> u16 {
     let .Some(tt) = fd.tt else { return 0 }
     if tt.cmap.format == 0 {
@@ -753,8 +759,8 @@ priv fn core_font_def_tt_get_glyph_id(fd: FontDef, unicode: u16) -> u16 {
     if seg_count == 0 {
         return 0
     }
-    // Format 4 endCode arrays are sorted; binary search the first segment
-    // whose end_count is >= unicode (same result as upstream linear scan).
+    // Los arreglos endCode de formato 4 están ordenados; búsqueda binaria del primer segmento
+    // cuyo end_count es >= unicode (mismo resultado que el recorrido lineal original).
     let lo: u64 = 0
     let hi = seg_count
     while lo < hi {
@@ -788,7 +794,7 @@ priv fn core_font_def_tt_get_glyph_id(fd: FontDef, unicode: u16) -> u16 {
     ((raw_gid.to_i32() + delta) & 0xFFFF).to_u16()
 }
 
-/// Pure advance-width lookup in 1000-unit em space without mutating glyph usage flags.
+/// Consulta pura de ancho de avance en espacio em de 1000 unidades sin mutar las marcas de uso de glifos.
 priv fn core_font_def_tt_get_char_width_pure(fd: FontDef, unicode: u16) -> i16 {
     let .Some(tt) = fd.tt else { return fd.missing_width }
     let gid = core_font_def_tt_get_glyph_id(fd, unicode)
@@ -828,7 +834,7 @@ priv fn check_composite_glyph(mut tt: TTFontDefAttr, data: [u8], gid: u16) {
     if num_contours != -1 {
         return
     }
-    pos += 10 // skip numContours + bbox (2 + 8 bytes)
+    pos += 10 // omitir numContours + bbox (2 + 8 bytes)
 
     let arg_words: u16 = 1
     let has_scale: u16 = 8
@@ -864,7 +870,7 @@ priv fn check_composite_glyph(mut tt: TTFontDefAttr, data: [u8], gid: u16) {
     }
 }
 
-/// Marks the glyph for `unicode` (and any composite sub-glyphs) as used for TTF subsetting.
+/// Marca el glifo de `unicode` (y cualquier subglifo compuesto) como usado para el subconjunto TTF.
 priv fn core_font_def_tt_mark_unicode_used(mut fd: FontDef, unicode: u16) {
     let gid = core_font_def_tt_get_glyph_id(fd, unicode)
     let taken_tt = std.mem.replace(mut fd.tt, .None)
@@ -886,13 +892,13 @@ priv fn core_font_def_tt_mark_unicode_used(mut fd: FontDef, unicode: u16) {
     }
 }
 
-/// Marks `unicode` used and returns its width (`HPDF_TTFontDef_GetCharWidth`).
+/// Marca `unicode` como usado y devuelve su ancho (`HPDF_TTFontDef_GetCharWidth`).
 priv fn core_font_def_tt_get_char_width(mut fd: FontDef, unicode: u16) -> i16 {
     core_font_def_tt_mark_unicode_used(mut fd, unicode)
     core_font_def_tt_get_char_width_pure(fd, unicode)
 }
 
-/// Returns advance width for a glyph ID (`HPDF_TTFontDef_GetGidWidth`).
+/// Devuelve el ancho de avance para un ID de glifo (`HPDF_TTFontDef_GetGidWidth`).
 priv fn core_font_def_tt_get_gid_width(fd: FontDef, gid: u16) -> i16 {
     let .Some(tt) = fd.tt else { return fd.missing_width }
     if gid >= tt.num_glyphs || gid.to_u64() >= tt.h_metric.len() {
@@ -905,7 +911,7 @@ priv fn core_font_def_tt_get_gid_width(fd: FontDef, gid: u16) -> i16 {
     (tt.h_metric[gid.to_u64()].advance_width.to_u32() * 1000 / upem).to_i16()
 }
 
-/// Reads the glyph bounding box for `unicode` scaled to 1000-unit em space (`HPDF_TTFontDef_GetCharBBox`).
+/// Lee la caja delimitadora del glifo para `unicode` escalada a espacio em de 1000 unidades (`HPDF_TTFontDef_GetCharBBox`).
 priv fn core_font_def_tt_get_char_bbox(mut fd: FontDef, unicode: u16) -> Rect {
     let gid = core_font_def_tt_get_glyph_id(fd, unicode)
     if gid == 0 {
@@ -949,7 +955,7 @@ priv fn core_font_def_tt_get_char_bbox(mut fd: FontDef, unicode: u16) -> Rect {
     res
 }
 
-/// Sets the 6-character subset prefix tag (`ABCDEF+FontName`, `HPDF_TTFontDef_SetTagName`).
+/// Establece la etiqueta de prefijo de 6 caracteres para subconjunto (`ABCDEF+FontName`, `HPDF_TTFontDef_SetTagName`).
 priv fn core_font_def_tt_set_tag_name(mut fd: FontDef, tag: str) {
     let tb: [u8] = tag
     if tb.len() != TTF_FONT_TAG_LEN {
@@ -1103,7 +1109,7 @@ priv fn ttf_calc_checksum_adj(all_sum: u32) -> u32 {
     magic - all_sum
 }
 
-/// Writes the subsetted TrueType font file into `out_stream` (`HPDF_TTFontDef_SaveFontData`).
+/// Escribe el archivo de fuente TrueType recortado al subconjunto en `out_stream` (`HPDF_TTFontDef_SaveFontData`).
 priv fn core_font_def_tt_save_font_data(mut fd: FontDef, mut out_stream: MemStream) fails { Error } {
     let taken_tt = std.mem.replace(mut fd.tt, .None)
     let tt = match move taken_tt {
@@ -1231,30 +1237,30 @@ priv fn core_font_def_tt_save_font_data(mut fd: FontDef, mut out_stream: MemStre
     fd.tt = .Some(move tt)
 }
 
-// --- Synthetic minimal TTF builder for self-contained unit tests ---
+// --- Constructor sintético de TTF mínimo para pruebas unitarias autocontenidas ---
 
 priv fn make_test_ttf(fs_type: u16) -> MemStream {
     let tables_data: Vec<(str, Vec<u8>)> = Vec.new()
 
-    // 1. OS/2 (version 1, 86 bytes)
+    // 1. OS/2 (versión 1, 86 bytes)
     let os2 = std.bytes.Bytes.from_vec(Vec.filled(86, 0))
-    os2.put_u16_be(0, 1) // version
+    os2.put_u16_be(0, 1) // versión
     os2.put_u16_be(8, fs_type)
-    os2.set(30, 8) // Sans Serif -> non-serif
+    os2.set(30, 8) // Sans Serif -> no serifa
     tables_data.push(("OS/2", std.bytes.Bytes.into_vec(move os2)))
 
-    // 2. cmap (format 4 mapping 'H'=0x48->gid 1, 'x'=0x78->gid 2, 'A'=0x41->gid 3 via delta)
-    // Segments: [0x41..0x41 delta -62 -> 3], [0x48..0x48 delta -71 -> 1], [0x78..0x78 delta -118 -> 2], [0xFFFF..0xFFFF delta 1]
+    // 2. cmap (formato 4 mapeando 'H'=0x48->gid 1, 'x'=0x78->gid 2, 'A'=0x41->gid 3 mediante delta)
+    // Segmentos: [0x41..0x41 delta -62 -> 3], [0x48..0x48 delta -71 -> 1], [0x78..0x78 delta -118 -> 2], [0xFFFF..0xFFFF delta 1]
     let cmap = std.bytes.Bytes.new()
-    cmap.push_u16_be(0) // version
+    cmap.push_u16_be(0) // versión
     cmap.push_u16_be(1) // numTables
     cmap.push_u16_be(3) // platformID (MS)
     cmap.push_u16_be(1) // encodingID (Unicode BMP)
-    cmap.push_u32_be(12) // offset
-    // format 4 header (14 bytes + 4*8 + 2 = 48 bytes)
-    cmap.push_u16_be(4) // format
-    cmap.push_u16_be(48) // length
-    cmap.push_u16_be(0) // language
+    cmap.push_u32_be(12) // desplazamiento
+    // cabecera formato 4 (14 bytes + 4*8 + 2 = 48 bytes)
+    cmap.push_u16_be(4) // formato
+    cmap.push_u16_be(48) // longitud
+    cmap.push_u16_be(0) // idioma
     cmap.push_u16_be(8) // segCountX2 = 4 * 2
     cmap.push_u16_be(8)
     cmap.push_u16_be(2)
@@ -1270,7 +1276,7 @@ priv fn make_test_ttf(fs_type: u16) -> MemStream {
     cmap.push_u16_be(0x0048)
     cmap.push_u16_be(0x0078)
     cmap.push_u16_be(0xFFFF)
-    // idDelta (signed: -62=0xFFC2, -71=0xFFB9, -118=0xFF8A, 1)
+    // idDelta (con signo: -62=0xFFC2, -71=0xFFB9, -118=0xFF8A, 1)
     cmap.push_u16_be(0xFFC2)
     cmap.push_u16_be(0xFFB9)
     cmap.push_u16_be(0xFF8A)
@@ -1279,7 +1285,7 @@ priv fn make_test_ttf(fs_type: u16) -> MemStream {
     for _k in 0..4u64 { cmap.push_u16_be(0) }
     tables_data.push(("cmap", std.bytes.Bytes.into_vec(move cmap)))
 
-    // 3. glyf (4 glyphs: 0=.notdef, 1='H', 2='x', 3='A', 12 bytes each)
+    // 3. glyf (4 glifos: 0=.notdef, 1='H', 2='x', 3='A', 12 bytes cada uno)
     let glyf = std.bytes.Bytes.new()
     for g in 0..4u64 {
         glyf.push_u16_be(1) // numContours = 1
@@ -1289,7 +1295,7 @@ priv fn make_test_ttf(fs_type: u16) -> MemStream {
         let ymax: u16 = if g == 1 { 720 } else if g == 2 { 520 } else { 710 }
         glyf.push_u16_be(xmax)
         glyf.push_u16_be(ymax)
-        glyf.push_u16_be(0) // pad to 12 bytes
+        glyf.push_u16_be(0) // relleno hasta 12 bytes
     }
     tables_data.push(("glyf", std.bytes.Bytes.into_vec(move glyf)))
 
@@ -1302,13 +1308,13 @@ priv fn make_test_ttf(fs_type: u16) -> MemStream {
     head.put_u16_be(38, 0xFF38) // yMin = -200
     head.put_u16_be(40, 800)  // xMax
     head.put_u16_be(42, 900)  // yMax
-    head.put_u16_be(50, 1)    // indexToLocFormat = 1 (long)
+    head.put_u16_be(50, 1)    // indexToLocFormat = 1 (largo)
     tables_data.push(("head", std.bytes.Bytes.into_vec(move head)))
 
     // 5. hhea (36 bytes)
     let hhea = std.bytes.Bytes.from_vec(Vec.filled(36, 0))
-    hhea.put_u16_be(4, 750)    // ascent
-    hhea.put_u16_be(6, 0xFF38) // descent = -200
+    hhea.put_u16_be(4, 750)    // ascenso
+    hhea.put_u16_be(6, 0xFF38) // descenso = -200
     hhea.put_u16_be(34, 4)     // numberOfHMetrics = 4
     tables_data.push(("hhea", std.bytes.Bytes.into_vec(move hhea)))
 
@@ -1321,7 +1327,7 @@ priv fn make_test_ttf(fs_type: u16) -> MemStream {
     }
     tables_data.push(("hmtx", std.bytes.Bytes.into_vec(move hmtx)))
 
-    // 7. loca (5 * 4 bytes, long format)
+    // 7. loca (5 * 4 bytes, formato largo)
     let loca = std.bytes.Bytes.new()
     for i in 0..=4u64 {
         loca.push_u32_be((i * 12).to_u32())
@@ -1334,14 +1340,14 @@ priv fn make_test_ttf(fs_type: u16) -> MemStream {
     maxp.push_u16_be(4) // numGlyphs = 4
     tables_data.push(("maxp", std.bytes.Bytes.into_vec(move maxp)))
 
-    // 9. name (platform 1 mac roman: nameID 6="MiniTTF", nameID 2="Regular")
+    // 9. name (plataforma 1 Mac Roman: nameID 6="MiniTTF", nameID 2="Regular")
     let name_b = std.bytes.Bytes.new()
-    name_b.push_u16_be(0) // format
-    name_b.push_u16_be(2) // count
+    name_b.push_u16_be(0) // formato
+    name_b.push_u16_be(2) // cantidad
     name_b.push_u16_be(6 + 24) // stringOffset = 30
-    // rec 0: nameID 6 ("MiniTTF", len 7, off 0)
+    // reg 0: nameID 6 ("MiniTTF", lon 7, desp 0)
     name_b.push_u16_be(1); name_b.push_u16_be(0); name_b.push_u16_be(0); name_b.push_u16_be(6); name_b.push_u16_be(7); name_b.push_u16_be(0)
-    // rec 1: nameID 2 ("Regular", len 7, off 7)
+    // reg 1: nameID 2 ("Regular", lon 7, desp 7)
     name_b.push_u16_be(1); name_b.push_u16_be(0); name_b.push_u16_be(0); name_b.push_u16_be(2); name_b.push_u16_be(7); name_b.push_u16_be(7)
     name_b.push_str("MiniTTF")
     name_b.push_str("Regular")
@@ -1397,7 +1403,7 @@ test "fontdef_tt parse, metrics, cmap4, subsetting and errors" {
     assert core_font_def_tt_get_glyph_id(fd, 0x0041) == 3 // 'A'
     assert core_font_def_tt_get_glyph_id(fd, 0x0048) == 1 // 'H'
     assert core_font_def_tt_get_glyph_id(fd, 0x0078) == 2 // 'x'
-    assert core_font_def_tt_get_glyph_id(fd, 0x005A) == 0 // 'Z' not in cmap
+    assert core_font_def_tt_get_glyph_id(fd, 0x005A) == 0 // 'Z' no está en cmap
     assert core_font_def_tt_get_char_width(mut fd, 0x0041) == 667
     assert core_font_def_tt_get_gid_width(fd, 1) == 722
 
@@ -1411,14 +1417,14 @@ test "fontdef_tt parse, metrics, cmap4, subsetting and errors" {
     let subset = core_mem_stream_new()
     core_font_def_tt_save_font_data(mut fd, mut subset)?
     assert core_mem_stream_len(subset) > 200
-    // Subset TTF can be parsed back cleanly
+    // El TTF de subconjunto puede volver a analizarse limpiamente
     let fd2 = core_font_def_load_tt(move subset, false)?
     assert core_font_def_tt_get_char_width_pure(fd2, 0x0041) == 667
 
-    // Embedding restriction error
+    // Error por restricción de incrustación
     let restricted = make_test_ttf(0x0002)
     assert (try core_font_def_load_tt(move restricted, true)).err() == .Some(.TtfCannotEmbeddingFont)
-    // Non-embedding allows fs_type 0x0002 and still computes cap/x-height metrics
+    // Sin incrustación permite fs_type 0x0002 y aun así calcula las métricas cap/x-height
     let non_embed = make_test_ttf(0x0002)
     let fd_ne = core_font_def_load_tt(move non_embed, false)?
     assert core_font_def_validate(fd_ne)
@@ -1431,19 +1437,19 @@ test "fontdef_tt parse, metrics, cmap4, subsetting and errors" {
         assert false
     }
 
-    // Invalid format / TTC errors & valid TTC collection loading
+    // Errores de formato inválido / TTC y carga válida de colección TTC
     let bad = core_mem_stream_from_bytes(std.bytes.of_str("NOTATTF").view_of())
     assert (try core_font_def_load_tt(move bad, false)).err() == .Some(.StreamEof)
     let bad_ttc = core_mem_stream_from_bytes(std.bytes.of_str("ABCD000011112222").view_of())
     assert (try core_font_def_load_tt2(move bad_ttc, 0, false)).err() == .Some(.InvalidTtcFile)
 
-    // Valid TTC wrapping our test TTF at index 0 with shifted table offsets
+    // TTC válido que envuelve nuestro TTF de prueba en el índice 0 con desplazamientos de tabla ajustados
     let ttc_hdr = core_mem_stream_new()
     core_mem_stream_write_str(mut ttc_hdr, "ttcf")
     write_u32_be(mut ttc_hdr, 0x00010000)
     write_u32_be(mut ttc_hdr, 1) // numFonts = 1
-    write_u32_be(mut ttc_hdr, 16) // offset of font 0
-    // Adjust table offsets of s by +16 so they remain absolute from file start
+    write_u32_be(mut ttc_hdr, 16) // desplazamiento de la fuente 0
+    // Ajustar los desplazamientos de tabla de s en +16 para que sigan siendo absolutos desde el inicio del archivo
     let s_raw = make_test_ttf(0)
     let s_bytes = core_mem_stream_view_of(s_raw)
     let s_buf = std.bytes.Bytes.from_vec(s_bytes.to_vec())

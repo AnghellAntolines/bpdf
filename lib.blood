@@ -1,21 +1,26 @@
 namespace bpdf
 
-// Public API and version constants ported from `include/hpdf_version.h` and `include/hpdf.h`.
+// Constantes de versión y envoltorios internos del núcleo portados de `include/hpdf_version.h`
+// e `include/hpdf.h`.
 //
-// All core types (`Document`, `Page`, `PagesTree`, `Catalog`, `Info`, `GState`,
-// `GStateStack`, `ExtGState`, `Font`, `FontDef`, `Encoder`, `Image`, `XObject`,
-// `BitPolarity`, `PdfDict`, `PdfArray`, `PdfObj`, `ObjRef`, `Xref`, `MemStream`,
-// `Error`, `Rect`, `Point`, `RgbColor`, `CmykColor`, `Date`, etc.) live in
-// `namespace bpdf` and are directly exported.
+// Arquitectura del paquete:
+// - Todos los tipos y funciones del núcleo (`Document`, `Page`, `PagesTree`, `Catalog`, `Info`,
+//   `GState`, `GStateStack`, `ExtGState`, `Font`, `FontDef`, `Encoder`, `Image`, `XObject`,
+//   `BitPolarity`, `PdfDict`, `PdfArray`, `PdfObj`, `ObjRef`, `Xref`, `MemStream`, `Error`,
+//   `Date`, etc.) viven en `namespace bpdf` como elementos internos (`priv`) y actúan
+//   exclusivamente como backend privado del núcleo.
+// - La única API pública (`pub`) de `bpdf` se expone mediante la fachada amigable en
+//   `src/facade*.blood` (incluidos los tipos geométricos públicos en `src/facade_geometry.blood`).
 //
-// Scope boundary (F1 + F2 + F3 + F4 + F5 + F6 implemented):
-// - F1–F4: Core PDF objects, xref, streams, catalog, pages, graphics state,
-//          fonts/encodings, images, document serialization.
-// - F5: Annotations, Destinations, Outlines, PageLabels, NameDict/EmbeddedFiles,
-//       Shading, Encryption (RC4 R2/R3), PDF/A & ICC OutputIntents, U3D/ExData.
-// - F6: CJK CID fonts (`JP`/`KR`/`CNS`/`CNT`) and CMap double-byte encoders.
+// Alcance implementado en el núcleo (F1–F6):
+// - F1–F4: Objetos PDF centrales, tabla xref, flujos en memoria, catálogo, páginas,
+//          estado gráfico, fuentes/codificadores, imágenes y serialización del documento.
+// - F5: Anotaciones, destinos, marcadores (`Outlines`), etiquetas de página (`PageLabels`),
+//       árbol `/Names`/`EmbeddedFiles`, sombreados (`Shading`), cifrado (RC4 R2/R3),
+//       conformidad PDF/A e `OutputIntents` ICC, y U3D/3D/`ExData`.
+// - F6: Fuentes CID CJK (`JP`/`KR`/`CNS`/`CNT`) y codificadores CMap de doble byte.
 
-// --- Version constants (`include/hpdf_version.h`) ---
+// --- Constantes de versión (`include/hpdf_version.h`) ---
 
 priv const MAJOR_VERSION: u32 = 2
 priv const MINOR_VERSION: u32 = 4
@@ -24,87 +29,91 @@ priv const EXTRA_VERSION: str = ""
 priv const VERSION_TEXT: str = "2.4.6"
 priv const VERSION_ID: u32 = MAJOR_VERSION * 10000 + MINOR_VERSION * 100 + BUGFIX_VERSION
 
-/// Returns the library version string (`HPDF_GetVersion`).
+/// Devuelve la cadena de versión de la biblioteca (`HPDF_GetVersion`).
 priv fn get_version() -> str {
     VERSION_TEXT
 }
 
-// --- Document lifecycle & serialization (`include/hpdf.h`) ---
+// --- Ciclo de vida del documento y serialización (`include/hpdf.h`) ---
 
-/// Creates a new initialized PDF document (`HPDF_New`).
+/// Crea un documento PDF nuevo inicializado (`HPDF_New`).
 priv fn new_document() -> Document fails { Error } {
     core_document_new()?
 }
 
-/// Creates a new initialized PDF document with the given compression mode (`COMP_*`).
+/// Crea un documento PDF nuevo inicializado con el modo de compresión indicado (`COMP_*`).
 priv fn new_document_with_compression(mode: u32) -> Document fails { Error } {
     let doc = core_document_new()?
     core_document_set_compression_mode(mut doc, mode)?
     doc
 }
 
-/// Reinitializes an existing `Document` to a fresh empty PDF (`HPDF_NewDoc`).
+/// Reinicializa un `Document` existente a un PDF vacío limpio (`HPDF_NewDoc`).
 priv fn new_doc(mut doc: Document) fails { Error } {
     core_document_new_doc(mut doc)?
 }
 
-/// Resets document contents (`HPDF_FreeDoc`).
+/// Reinicia el contenido del documento (`HPDF_FreeDoc`).
 priv fn free_doc(mut doc: Document) fails { Error } {
     core_document_free_doc(mut doc)?
 }
 
-/// Returns true if `doc` is valid and has no pending error (`HPDF_HasDoc`).
+/// Devuelve `true` si `doc` es válido y no tiene error pendiente (`HPDF_HasDoc`).
 priv fn has_doc(doc: Document) -> bool {
     core_document_has_doc(doc)
 }
 
-/// Saves the PDF into the document's internal stream (`HPDF_SaveToStream`).
+/// Guarda el PDF en el flujo interno del documento (`HPDF_SaveToStream`).
 priv fn save_to_stream(mut doc: Document) fails { Error } {
     core_document_save_to_stream(mut doc)?
 }
 
-/// Serializes the PDF and returns its raw bytes (`HPDF_GetContents`).
+/// Serializa el PDF y devuelve sus bytes en bruto (`HPDF_GetContents`).
 priv fn get_contents(mut doc: Document) -> Vec<u8> fails { Error } {
     core_document_get_contents(mut doc)?
 }
 
-/// Returns the byte length of the internal saved stream (`HPDF_GetStreamSize`).
+/// Devuelve la longitud en bytes del flujo interno guardado (`HPDF_GetStreamSize`).
 priv fn get_stream_size(doc: Document) -> u64 {
     core_document_get_stream_size(doc)
 }
 
-/// Reads from the internal saved stream into `buf` (`HPDF_ReadFromStream`).
+/// Lee desde el flujo interno guardado hacia `buf` (`HPDF_ReadFromStream`).
 priv fn read_from_stream(mut doc: Document, mut buf: [u8]) -> u64 fails { Error } {
     core_document_read_from_stream(mut doc, mut buf)?
 }
 
-/// Resets the internal saved stream cursor to offset 0 (`HPDF_ResetStream`).
+/// Reinicia el cursor del flujo interno guardado al desplazamiento `0` (`HPDF_ResetStream`).
 priv fn reset_stream(mut doc: Document) fails { Error } {
     core_document_reset_stream(mut doc)?
 }
 
-/// Writes the serialized PDF to `file_name` (`HPDF_SaveToFile`).
+/// Escribe el PDF serializado en `file_name` (`HPDF_SaveToFile`).
 priv fn save_to_file(mut doc: Document, file_name: str) needs { std.sys.Fs } fails { Error } {
     core_document_save_to_file(mut doc, file_name)?
 }
 
+/// Devuelve el código numérico del último error registrado en `doc` (`HPDF_GetError`).
 priv fn get_error(doc: Document) -> u32 {
     core_document_get_error(doc)
 }
 
+/// Devuelve el subcódigo de detalle del último error de `doc` (`HPDF_GetErrorDetail`).
 priv fn get_error_detail(doc: Document) -> u32 {
     core_document_get_error_detail(doc)
 }
 
+/// Limpia el estado de error pendiente de `doc` (`HPDF_ResetError`).
 priv fn reset_error(mut doc: Document) {
     core_document_reset_error(mut doc)
 }
 
+/// Configura las banderas de compresión de flujos del documento (`HPDF_SetCompressionMode`).
 priv fn set_compression_mode(mut doc: Document, mode: u32) fails { Error } {
     core_document_set_compression_mode(mut doc, mode)?
 }
 
-// --- Catalog & Info wrappers ---
+// --- Envoltorios de catálogo e información (`/Catalog` e `/Info`) ---
 
 priv fn set_pages_configuration(mut doc: Document, page_per_pages: u32) fails { Error } {
     core_document_set_pages_configuration(mut doc, page_per_pages)?
@@ -146,7 +155,7 @@ priv fn set_info_attr(mut doc: Document, info_type: InfoType, value: str) fails 
     core_document_set_info_attr(mut doc, info_type, value)?
 }
 
-/// Byte-slice variant of `set_info_attr` for raw single/double-byte encoded strings.
+/// Variante sobre slice de bytes de `set_info_attr` para cadenas codificadas en uno o dos bytes.
 priv fn set_info_attr_bytes(mut doc: Document, info_type: InfoType, value: [u8]) fails { Error } {
     core_document_set_info_attr_bytes(mut doc, info_type, value)?
 }
@@ -159,7 +168,7 @@ priv fn set_info_date_attr(mut doc: Document, info_type: InfoType, value: Date) 
     core_document_set_info_date_attr(mut doc, info_type, value)?
 }
 
-// --- Page creation & ExtGState wrappers ---
+// --- Envoltorios de creación de páginas y estado gráfico extendido (`ExtGState`) ---
 
 priv fn get_current_page(doc: Document) -> Option<u64> {
     core_document_get_current_page_idx(doc)
@@ -189,7 +198,7 @@ priv fn ext_gstate_set_blend_mode(mut eg: ExtGState, mode: BlendMode) fails { Er
     core_ext_gstate_set_blend_mode(mut eg, mode)?
 }
 
-// --- Page configuration & graphics operator wrappers (`HPDF_Page_*`) ---
+// --- Envoltorios de configuración de página y operadores gráficos (`HPDF_Page_*`) ---
 
 priv fn page_set_width(mut page: Page, value: f32) fails { Error } {
     core_page_set_width(mut page, value)?
@@ -468,89 +477,89 @@ priv fn page_text_out_raw(mut page: Page, xpos: f32, ypos: f32, text: str) fails
     core_page_text_out_raw(mut page, xpos, ypos, text)?
 }
 
-// --- F3 Public API: Fonts, Encoders, Metric Text Operators (`include/hpdf.h`) ---
+// --- Envoltorios internos F3: fuentes, codificadores y operadores métricos de texto (`include/hpdf.h`) ---
 
-/// Obtains (or creates and caches) a document `Font` handle (`HPDF_GetFont`).
+/// Obtiene (o crea y almacena en caché) un descriptor `Font` del documento (`HPDF_GetFont`).
 priv fn get_font(mut doc: Document, font_name: str, encoding_name: Option<str>) -> Font fails { Error } {
     core_document_get_font(mut doc, font_name, encoding_name)?
 }
 
-/// Obtains a `FontDef` by name (`HPDF_GetFontDef`).
+/// Obtiene una definición de fuente `FontDef` por nombre (`HPDF_GetFontDef`).
 priv fn get_font_def(mut doc: Document, font_name: str) -> FontDef fails { Error } {
     core_document_get_font_def(mut doc, font_name)?
 }
 
-/// Obtains (or instantiates) a document `Encoder` by name (`HPDF_GetEncoder`).
+/// Obtiene (o instancia) un codificador `Encoder` del documento por nombre (`HPDF_GetEncoder`).
 priv fn get_encoder(mut doc: Document, encoding_name: str) -> Encoder fails { Error } {
     core_document_get_encoder(mut doc, encoding_name)?
 }
 
-/// Returns the document's active metadata `Encoder`, if any (`HPDF_GetCurrentEncoder`).
+/// Devuelve el `Encoder` activo para metadatos del documento, si existe (`HPDF_GetCurrentEncoder`).
 priv fn get_current_encoder(doc: Document) -> Option<Encoder> {
     core_document_get_current_encoder(doc)
 }
 
-/// Sets the active metadata `Encoder` (`HPDF_SetCurrentEncoder`).
+/// Establece el `Encoder` activo para metadatos del documento (`HPDF_SetCurrentEncoder`).
 priv fn set_current_encoder(mut doc: Document, encoding_name: str) fails { Error } {
     core_document_set_current_encoder(mut doc, encoding_name)?
 }
 
-/// Enables the `"UTF-8"` CMap encoder on `doc` (`HPDF_UseUTFEncodings`).
+/// Habilita el codificador CMap `"UTF-8"` en `doc` (`HPDF_UseUTFEncodings`).
 priv fn use_utf_encodings(mut doc: Document) fails { Error } {
     core_document_use_utf_encodings(mut doc)?
 }
 
-// --- F6 Public API: CJK Fonts & CMap Encodings (`include/hpdf.h`) ---
+// --- Envoltorios internos F6: fuentes CJK y codificaciones CMap (`include/hpdf.h`) ---
 
-/// Registers Japanese CID fonts (`MS-Gothic`, `MS-PGothic`, `MS-Mincho`, `MS-PMincho`
-/// and Bold/Italic variants) in `doc` (`HPDF_UseJPFonts`).
+/// Registra las fuentes CID japonesas (`MS-Gothic`, `MS-PGothic`, `MS-Mincho`, `MS-PMincho`
+/// y sus variantes Bold/Italic) en `doc` (`HPDF_UseJPFonts`).
 priv fn use_jp_fonts(mut doc: Document) fails { Error } {
     core_document_use_jp_fonts(mut doc)?
 }
 
-/// Registers Korean CID fonts (`DotumChe`, `Dotum`, `BatangChe`, `Batang` and Bold/Italic
-/// variants) in `doc` (`HPDF_UseKRFonts`).
+/// Registra las fuentes CID coreanas (`DotumChe`, `Dotum`, `BatangChe`, `Batang` y sus
+/// variantes Bold/Italic) en `doc` (`HPDF_UseKRFonts`).
 priv fn use_kr_fonts(mut doc: Document) fails { Error } {
     core_document_use_kr_fonts(mut doc)?
 }
 
-/// Registers Simplified Chinese CID fonts (`SimSun`, `SimHei` and Bold/Italic variants)
-/// in `doc` (`HPDF_UseCNSFonts`).
+/// Registra las fuentes CID de chino simplificado (`SimSun`, `SimHei` y variantes Bold/Italic)
+/// en `doc` (`HPDF_UseCNSFonts`).
 priv fn use_cns_fonts(mut doc: Document) fails { Error } {
     core_document_use_cns_fonts(mut doc)?
 }
 
-/// Registers Traditional Chinese CID fonts (`MingLiU` and Bold/Italic variants)
-/// in `doc` (`HPDF_UseCNTFonts`).
+/// Registra las fuentes CID de chino tradicional (`MingLiU` y variantes Bold/Italic)
+/// en `doc` (`HPDF_UseCNTFonts`).
 priv fn use_cnt_fonts(mut doc: Document) fails { Error } {
     core_document_use_cnt_fonts(mut doc)?
 }
 
-/// Registers Japanese CMap encodings (`90ms-RKSJ-H`, `90ms-RKSJ-V`, `90msp-RKSJ-H`,
-/// `EUC-H`, `EUC-V`) in `doc` (`HPDF_UseJPEncodings`).
+/// Registra las codificaciones CMap japonesas (`90ms-RKSJ-H`, `90ms-RKSJ-V`, `90msp-RKSJ-H`,
+/// `EUC-H`, `EUC-V`) en `doc` (`HPDF_UseJPEncodings`).
 priv fn use_jp_encodings(mut doc: Document) fails { Error } {
     core_document_use_jp_encodings(mut doc)?
 }
 
-/// Registers Korean CMap encodings (`KSCms-UHC-H`, `KSCms-UHC-HW-H`, `KSCms-UHC-HW-V`,
-/// `KSC-EUC-H`, `KSC-EUC-V`) in `doc` (`HPDF_UseKREncodings`).
+/// Registra las codificaciones CMap coreanas (`KSCms-UHC-H`, `KSCms-UHC-HW-H`, `KSCms-UHC-HW-V`,
+/// `KSC-EUC-H`, `KSC-EUC-V`) en `doc` (`HPDF_UseKREncodings`).
 priv fn use_kr_encodings(mut doc: Document) fails { Error } {
     core_document_use_kr_encodings(mut doc)?
 }
 
-/// Registers Simplified Chinese CMap encodings (`GBK-EUC-H`, `GBK-EUC-V`, `GB-EUC-H`,
-/// `GB-EUC-V`) in `doc` (`HPDF_UseCNSEncodings`).
+/// Registra las codificaciones CMap de chino simplificado (`GBK-EUC-H`, `GBK-EUC-V`, `GB-EUC-H`,
+/// `GB-EUC-V`) en `doc` (`HPDF_UseCNSEncodings`).
 priv fn use_cns_encodings(mut doc: Document) fails { Error } {
     core_document_use_cns_encodings(mut doc)?
 }
 
-/// Registers Traditional Chinese CMap encodings (`ETen-B5-H`, `ETen-B5-V`)
-/// in `doc` (`HPDF_UseCNTEncodings`).
+/// Registra las codificaciones CMap de chino tradicional (`ETen-B5-H`, `ETen-B5-V`)
+/// en `doc` (`HPDF_UseCNTEncodings`).
 priv fn use_cnt_encodings(mut doc: Document) fails { Error } {
     core_document_use_cnt_encodings(mut doc)?
 }
 
-/// Loads a Type1 font from `.afm` and optional `.pfb` files (`HPDF_LoadType1FontFromFile`).
+/// Carga una fuente Type1 desde archivos `.afm` y `.pfb` opcional (`HPDF_LoadType1FontFromFile`).
 priv fn load_type1_font_from_file(
     mut doc: Document,
     afm_file_name: str,
@@ -559,7 +568,7 @@ priv fn load_type1_font_from_file(
     core_document_load_type1_font_from_file(mut doc, afm_file_name, data_file_name)?
 }
 
-/// Loads a TrueType font `.ttf` from disk (`HPDF_LoadTTFontFromFile`).
+/// Carga una fuente TrueType `.ttf` desde disco (`HPDF_LoadTTFontFromFile`).
 priv fn load_ttfont_from_file(
     mut doc: Document,
     file_name: str,
@@ -568,7 +577,7 @@ priv fn load_ttfont_from_file(
     core_document_load_ttfont_from_file(mut doc, file_name, embedding)?
 }
 
-/// Loads a TrueType font from a `.ttc` collection at `index` (`HPDF_LoadTTFontFromFile2`).
+/// Carga una fuente TrueType desde una colección `.ttc` en el índice `index` (`HPDF_LoadTTFontFromFile2`).
 priv fn load_ttfont_from_file2(
     mut doc: Document,
     file_name: str,
@@ -578,7 +587,7 @@ priv fn load_ttfont_from_file2(
     core_document_load_ttfont_from_file2(mut doc, file_name, index, embedding)?
 }
 
-/// Loads a TrueType font from memory (`HPDF_LoadTTFontFromMemory`).
+/// Carga una fuente TrueType desde memoria (`HPDF_LoadTTFontFromMemory`).
 priv fn load_ttfont_from_memory(
     mut doc: Document,
     buffer: [u8],
@@ -587,7 +596,7 @@ priv fn load_ttfont_from_memory(
     core_document_load_ttfont_from_memory(mut doc, buffer, embedding)?
 }
 
-/// Loads a standalone `FontDef` from a TrueType file (`HPDF_GetTTFontDefFromFile`).
+/// Carga una definición `FontDef` independiente desde un archivo TrueType (`HPDF_GetTTFontDefFromFile`).
 priv fn get_ttfont_def_from_file(
     doc: Document,
     file_name: str,
@@ -664,7 +673,7 @@ priv fn encoder_get_writing_mode(encoder: Encoder) -> WritingMode {
     core_encoder_get_writing_mode(encoder)
 }
 
-/// Returns true if `code` is in the encoder's JWW line-head forbidden list (`HPDF_Encoder_CheckJWWLineHead`).
+/// Devuelve `true` si `code` está en la lista de prohibición al inicio de línea JWW del codificador (`HPDF_Encoder_CheckJWWLineHead`).
 priv fn encoder_check_jww_line_head(encoder: Encoder, code: u16) -> bool {
     core_encoder_check_jww_line_head(encoder, code)
 }
@@ -763,14 +772,14 @@ priv fn page_text_rect_bytes(
     core_page_text_rect_bytes(mut page, left, top, right, bottom, text, align)?
 }
 
-// --- Additional F2 public API wrappers (`include/hpdf.h`) ---
+// --- Envoltorios internos F2 adicionales (`include/hpdf.h`) ---
 
-/// Frees the active document and resets compression/error state (`HPDF_FreeDocAll`).
+/// Libera el documento activo y reinicia el estado de compresión y error (`HPDF_FreeDocAll`).
 priv fn free_doc_all(mut doc: Document) fails { Error } {
     core_document_free_doc_all(mut doc)?
 }
 
-/// Closes and invalidates the document handle (`HPDF_Free`).
+/// Cierra e invalida el manejador del documento (`HPDF_Free`).
 priv fn close_document(mut doc: Document) {
     core_document_close(mut doc)
 }
@@ -811,8 +820,8 @@ priv fn add_page_label(mut doc: Document, page_num: u32, move page_label: PdfDic
     core_document_add_page_label(mut doc, page_num, move page_label)?
 }
 
-/// Creates and registers a white-rectangle Form XObject in the document xref
-/// (`HPDF_Page_CreateXObjectAsWhiteRect`, adapted to Blood ownership).
+/// Crea y registra un Form XObject de rectángulo blanco en la tabla xref del documento
+/// (`HPDF_Page_CreateXObjectAsWhiteRect`, adaptado al modelo de propiedad de Blood).
 priv fn page_create_xobject_as_white_rect(
     mut doc: Document,
     left: f32,
@@ -886,15 +895,15 @@ priv fn page_draw_image_ref(
     core_page_draw_image_ref(mut page, image_ref, x, y, width, height)?
 }
 
-// --- F4 Public API: Images, PNG, JPEG, Raw, CCITT, XObjects (`include/hpdf.h`, `include/hpdf_image.h`) ---
+// --- Envoltorios internos F4: imágenes, PNG, JPEG, Raw, CCITT y XObjects (`include/hpdf.h`, `include/hpdf_image.h`) ---
 
-/// Loads a PNG image from a memory buffer (`HPDF_LoadPngImageFromMem`), returning its
-/// index handle in `doc.images`.
+/// Carga una imagen PNG desde un búfer en memoria (`HPDF_LoadPngImageFromMem`) y devuelve su
+/// índice en `doc.images`.
 priv fn load_png_image_from_mem(mut doc: Document, buffer: [u8]) -> u64 fails { Error } {
     core_document_load_png_image_from_mem(mut doc, buffer)?
 }
 
-/// Loads a PNG image from `file_name` (`HPDF_LoadPngImageFromFile`).
+/// Carga una imagen PNG desde `file_name` (`HPDF_LoadPngImageFromFile`).
 priv fn load_png_image_from_file(
     mut doc: Document,
     file_name: str
@@ -902,7 +911,7 @@ priv fn load_png_image_from_file(
     core_document_load_png_image_from_file(mut doc, file_name)?
 }
 
-/// Loads a PNG image from `file_name` with delayed pixel decoding (`HPDF_LoadPngImageFromFile2`).
+/// Carga una imagen PNG desde `file_name` con decodificación diferida de píxeles (`HPDF_LoadPngImageFromFile2`).
 priv fn load_png_image_from_file2(
     mut doc: Document,
     file_name: str
@@ -910,7 +919,7 @@ priv fn load_png_image_from_file2(
     core_document_load_png_image_from_file2(mut doc, file_name)?
 }
 
-/// Loads a JPEG image from `file_name` (`HPDF_LoadJpegImageFromFile`).
+/// Carga una imagen JPEG desde `file_name` (`HPDF_LoadJpegImageFromFile`).
 priv fn load_jpeg_image_from_file(
     mut doc: Document,
     file_name: str
@@ -918,12 +927,12 @@ priv fn load_jpeg_image_from_file(
     core_document_load_jpeg_image_from_file(mut doc, file_name)?
 }
 
-/// Loads a JPEG image from a memory buffer (`HPDF_LoadJpegImageFromMem`).
+/// Carga una imagen JPEG desde un búfer en memoria (`HPDF_LoadJpegImageFromMem`).
 priv fn load_jpeg_image_from_mem(mut doc: Document, buffer: [u8]) -> u64 fails { Error } {
     core_document_load_jpeg_image_from_mem(mut doc, buffer)?
 }
 
-/// Loads an 8-bpc raw pixel image from `file_name` (`HPDF_LoadRawImageFromFile`).
+/// Carga una imagen de píxeles en bruto de 8 bpc desde `file_name` (`HPDF_LoadRawImageFromFile`).
 priv fn load_raw_image_from_file(
     mut doc: Document,
     file_name: str,
@@ -934,7 +943,7 @@ priv fn load_raw_image_from_file(
     core_document_load_raw_image_from_file(mut doc, file_name, width, height, color_space)?
 }
 
-/// Loads a 1/2/4/8-bpc raw pixel image from memory (`HPDF_LoadRawImageFromMem`).
+/// Carga una imagen de píxeles en bruto de 1/2/4/8 bpc desde memoria (`HPDF_LoadRawImageFromMem`).
 priv fn load_raw_image_from_mem(
     mut doc: Document,
     buffer: [u8],
@@ -946,8 +955,8 @@ priv fn load_raw_image_from_mem(
     core_document_load_raw_image_from_mem(mut doc, buffer, width, height, color_space, bits_per_component)?
 }
 
-/// Loads a 1-bit CCITT Group 4 image from memory (`HPDF_Image_LoadRaw1BitImageFromMem`).
-/// Uses `BitPolarity` for `black_is1` to keep zero lint findings while preserving all 7 parameters.
+/// Carga una imagen de 1 bit CCITT Grupo 4 desde memoria (`HPDF_Image_LoadRaw1BitImageFromMem`).
+/// Usa `BitPolarity` para `black_is1` manteniendo los 7 parámetros sin advertencias del linter.
 priv fn image_load_raw1bit_image_from_mem(
     mut doc: Document,
     buf: [u8],
@@ -1055,7 +1064,7 @@ priv fn doc_page_draw_image(
     core_document_page_draw_image(mut doc, page_idx, image_idx, x, y, width, height)?
 }
 
-/// Creates a Form `XObject` from `doc.images[image_idx]` (`HPDF_Page_CreateXObjectFromImage`).
+/// Crea un `XObject` de formulario a partir de `doc.images[image_idx]` (`HPDF_Page_CreateXObjectFromImage`).
 priv fn page_create_xobject_from_image(
     mut doc: Document,
     page_idx: u64,
@@ -1066,7 +1075,7 @@ priv fn page_create_xobject_from_image(
     core_document_page_create_xobject_from_image(mut doc, page_idx, rect, image_idx, zoom)?
 }
 
-/// Creates a Form `XObject` from an `Image` value (`HPDF_Page_CreateXObjectFromImage`).
+/// Crea un `XObject` de formulario a partir de un valor `Image` (`HPDF_Page_CreateXObjectFromImage`).
 priv fn create_xobject_from_image_obj(
     mut doc: Document,
     rect: Rect,
@@ -1096,7 +1105,7 @@ priv fn page_show_text_with_advance(mut page: Page, text: str, advance_width: f3
     core_page_show_text_with_advance(mut page, text, advance_width)?
 }
 
-// Page state getters (`HPDF_Page_Get*`)
+// Consultores de estado de página (`HPDF_Page_Get*`)
 priv fn page_get_media_box(page: Page) -> Rect {
     core_page_get_media_box(page)
 }
@@ -1229,6 +1238,7 @@ priv fn page_get_gstate_depth(page: Page) -> u32 {
     core_page_get_gstate_depth(page)
 }
 
+/// Comprueba si `hay` contiene la subcadena ASCII `needle`.
 priv fn has_bytes(hay: [u8], needle: str) -> bool {
     let nb = std.bytes.of_str(needle)
     if nb.len() == 0 {
@@ -1237,6 +1247,7 @@ priv fn has_bytes(hay: [u8], needle: str) -> bool {
     std.bytes.find(hay, 0, hay.len(), nb.view_of()) < hay.len()
 }
 
+/// Construye el PDF vectorial multipágina del hito 2 (con o sin compresión Flate).
 priv fn build_milestone2_pdf(compress: bool) -> Vec<u8> fails { Error } {
     let mode = if compress { COMP_TEXT } else { COMP_NONE }
     let doc = new_document_with_compression(mode)?
@@ -1260,7 +1271,7 @@ priv fn build_milestone2_pdf(compress: bool) -> Vec<u8> fails { Error } {
     ext_gstate_set_alpha_stroke(mut doc.ext_gstates[eg0], 0.9)?
     ext_gstate_set_blend_mode(mut doc.ext_gstates[eg0], .Normal)?
 
-    // Page 1: A4 Portrait with vector graphics, Bezier, circle, ellipse, ExtGState
+    // Página 1: A4 vertical con gráficos vectoriales, Bézier, círculo, elipse y ExtGState
     let p1 = add_page(mut doc)?
     page_set_size(mut doc.pages_tree.pages[p1], .A4, .Portrait)?
     page_gsave(mut doc.pages_tree.pages[p1])?
@@ -1286,7 +1297,7 @@ priv fn build_milestone2_pdf(compress: bool) -> Vec<u8> fails { Error } {
     page_curve_to(mut doc.pages_tree.pages[p1], 150.0, 380.0, 250.0, 220.0, 350.0, 300.0)?
     page_stroke(mut doc.pages_tree.pages[p1])?
 
-    // Page 2: Letter Landscape with clipping, arc, gray fill and boundary
+    // Página 2: Carta horizontal con recorte, arco, relleno gris y caja CropBox
     let p2 = add_page(mut doc)?
     page_set_size(mut doc.pages_tree.pages[p2], .Letter, .Landscape)?
     page_set_boundary(mut doc.pages_tree.pages[p2], .CropBox, 10.0, 10.0, 782.0, 602.0)?
@@ -1412,7 +1423,7 @@ test "milestone 2 multipage vector PDF with metadata and Flate" {
     let raw_bytes = build_milestone2_pdf(false)?
     let raw = raw_bytes.view_of()
 
-    // Header, Catalog, Pages, Page, Info, ExtGState, Vector ops, xref, trailer, EOF
+    // Cabecera, Catalog, Pages, Page, Info, ExtGState, operadores vectoriales, xref, trailer, EOF
     assert has_bytes(raw, "%PDF-1.6\n")
     assert has_bytes(raw, "/Type /Catalog")
     assert has_bytes(raw, "/PageLayout /TwoColumnLeft")
@@ -1432,7 +1443,7 @@ test "milestone 2 multipage vector PDF with metadata and Flate" {
     assert has_bytes(raw, "50 650 200 120 re\nB\n")
     assert has_bytes(raw, "W\nn\n")
 
-    // Exact xref & startxref verification
+    // Verificación exacta de xref y startxref
     let xref_needle = std.bytes.of_str("xref\n")
     let xref_pos = std.bytes.find(raw, 0, raw.len(), xref_needle.view_of())
     assert xref_pos < raw.len()
@@ -1442,7 +1453,7 @@ test "milestone 2 multipage vector PDF with metadata and Flate" {
     assert has_bytes(raw, "/Size ")
     assert has_bytes(raw, "\nstartxref\n${xref_pos}\n%%EOF\n")
 
-    // Also verify Flate-compressed variant produces smaller valid PDF
+    // Verifica también que la variante comprimida con Flate genere un PDF válido de menor tamaño
     let cmp_bytes = build_milestone2_pdf(true)?
     let cmp = cmp_bytes.view_of()
     assert cmp.len() < raw.len()
@@ -1466,7 +1477,7 @@ test "milestone 2 TempDir save_to_file and external pdfinfo/gs validation" {
         std.sys.Fs.write(raw_path, raw_bytes)?
         std.sys.Fs.write(flate_path, flate_bytes)?
 
-        // Also test Document.save_to_file directly on Host Fs
+        // Prueba también Document.save_to_file directamente sobre Host Fs
         let doc_file = dir.join("m2_doc.pdf")?
         let doc = new_document_with_compression(COMP_TEXT)?
         let p = add_page(mut doc)?
@@ -1502,6 +1513,7 @@ test "milestone 2 TempDir save_to_file and external pdfinfo/gs validation" {
     }
 }
 
+/// Construye el PDF Base14 del hito 3 con fuentes estándar, codificación UTF-8 y alineación TextRect.
 priv fn build_milestone3_base14_pdf(compress: bool) -> Vec<u8> fails { Error } {
     let mode = if compress { COMP_ALL } else { COMP_NONE }
     let doc = new_document_with_compression(mode)?
@@ -1517,7 +1529,7 @@ priv fn build_milestone3_base14_pdf(compress: bool) -> Vec<u8> fails { Error } {
     let f_times = get_font(mut doc, FONT_TIMES_ROMAN, .Some(ENCODING_WIN_ANSI))?
     let f_courier = get_font(mut doc, FONT_COURIER, .Some(ENCODING_WIN_ANSI))?
 
-    // Page 1: Base14 fonts + WinAnsi accented characters + TextRect alignments
+    // Página 1: fuentes Base14, caracteres acentuados en WinAnsi y alineaciones TextRect
     let p1 = add_page(mut doc)?
     page_set_size(mut doc.pages_tree.pages[p1], .A4, .Portrait)?
     page_begin_text(mut doc.pages_tree.pages[p1])?
@@ -1525,7 +1537,7 @@ priv fn build_milestone3_base14_pdf(compress: bool) -> Vec<u8> fails { Error } {
     page_text_out(mut doc.pages_tree.pages[p1], 50.0, 780.0, "bpdf Milestone 3 Typography")?
 
     page_set_font_and_size(mut doc.pages_tree.pages[p1], core_font_clone_lightweight(f_helv), 12.0)?
-    // "Hola bpdf - Café y España" encoded in WinAnsi (0xE9 = eacute, 0xF1 = ntilde)
+    // "Hola bpdf - Café y España" codificado en WinAnsi (0xE9 = eacute, 0xF1 = ntilde)
     let win_accented: [u8; 25] = [
         0x48, 0x6F, 0x6C, 0x61, 0x20, 0x62, 0x70, 0x64, 0x66, 0x20,
         0x2D, 0x20, 0x43, 0x61, 0x66, 0xE9, 0x20, 0x79, 0x20, 0x45,
@@ -1550,7 +1562,7 @@ priv fn build_milestone3_base14_pdf(compress: bool) -> Vec<u8> fails { Error } {
     )?
     page_end_text(mut doc.pages_tree.pages[p1])?
 
-    // Page 2: Additional Base14 family coverage + alignment check
+    // Página 2: cobertura adicional de familia Base14 y comprobación de alineación centrada
     let p2 = add_page(mut doc)?
     page_set_size(mut doc.pages_tree.pages[p2], .Letter, .Portrait)?
     page_begin_text(mut doc.pages_tree.pages[p2])?
@@ -1614,12 +1626,12 @@ test "milestone 3 TempDir Base14, TTF subset, Type1 external pdfinfo/gs/pdftotex
         let dir = std.r#test.TempDir.with_prefix("bpdf-m3-")?
         defer dir.close_quiet()
 
-        // 1. Standard Base14 + UTF-8 metadata multipage PDF
+        // 1. PDF multipágina estándar Base14 + metadatos UTF-8
         let m3_base14_path = dir.join("m3_base14.pdf")?
         let base14_bytes = build_milestone3_base14_pdf(false)?
         std.sys.Fs.write(m3_base14_path, base14_bytes)?
 
-        // 2. Mixed embedded TrueType (subsetted single-byte + Type0 UTF-8) + Type1 PFB PDF
+        // 2. PDF mixto con TrueType embebida (subconjunto un byte + Type0 UTF-8) y Type1 PFB
         let doc = new_document_with_compression(COMP_TEXT)?
         use_utf_encodings(mut doc)?
         set_current_encoder(mut doc, ENCODING_UTF8)?
@@ -1700,7 +1712,7 @@ test "public API F4 image getters, masks, intents, colorspace and standalone XOb
     let doc = new_document_with_compression(COMP_ALL)?
     let p = add_page(mut doc)?
 
-    // Raw 2x2 RGB + SMask + ColorMask + Intent via public API
+    // Imagen RGB 2x2 en bruto + SMask + ColorMask + Intent mediante la API del núcleo
     let rgb = load_raw_image_from_mem(
         mut doc,
         [255, 0, 0, 0, 255, 0, 0, 0, 255, 10, 20, 30],
@@ -1721,7 +1733,7 @@ test "public API F4 image getters, masks, intents, colorspace and standalone XOb
     let smask = load_raw_image_from_mem(mut doc, [255, 128, 64, 0], 2, 2, .DeviceGray, 8)?
     doc_image_add_smask(mut doc, rgb, smask)?
 
-    // 1-bit CCITT mask image
+    // Máscara de imagen CCITT de 1 bit
     let mask_1bit = image_load_raw1bit_image_from_mem(
         mut doc, [0xC0, 0x40], 2, 2, 1, .BlackIs1, true
     )?
@@ -1734,7 +1746,7 @@ test "public API F4 image getters, masks, intents, colorspace and standalone XOb
     doc_image_set_mask_image(mut doc, rgb_masked, mask_1bit)?
     assert core_pdf_dict_get_view(doc.images[mask_1bit].dict, "ImageMask") is .Some(_)
 
-    // Custom ColorSpace override + standalone image_as_xobject + page_draw_image directly
+    // Sobrescritura personalizada de ColorSpace, image_as_xobject independiente y page_draw_image directo
     let gray_custom = load_raw_image_from_mem(mut doc, [0x80, 0x40], 2, 1, .DeviceGray, 8)?
     let cs = core_pdf_array_new()
     core_pdf_array_add_name(mut cs, "CalGray")?
@@ -1780,7 +1792,7 @@ test "milestone 4 multipage PDF with JPEG, PNG, Raw, CCITT, Form XObject and ext
         let f_bold = get_font(mut doc, FONT_HELVETICA_BOLD, .Some(ENCODING_WIN_ANSI))?
         let f_helv = get_font(mut doc, FONT_HELVETICA, .Some(ENCODING_WIN_ANSI))?
 
-        // Page 1: JPEG (file + mem), PNG (RGBA SMask, 16-bit RGB, Palette, ColorMask, MaskImage, File2)
+        // Página 1: JPEG (archivo + memoria), PNG (RGBA SMask, RGB 16 bits, paleta, ColorMask, MaskImage, File2)
         let p1 = add_page(mut doc)?
         page_set_size(mut doc.pages_tree.pages[p1], .A4, .Portrait)?
         page_begin_text(mut doc.pages_tree.pages[p1])?
@@ -1814,7 +1826,7 @@ test "milestone 4 multipage PDF with JPEG, PNG, Raw, CCITT, Form XObject and ext
         doc_page_draw_image(mut doc, p1, png_masked, 280.0, 480.0, 48.0, 48.0)?
         doc_page_draw_image(mut doc, p1, png_file2, 340.0, 480.0, 48.0, 48.0)?
 
-        // Page 2: Raw RGB, Raw Gray, 1-bit CCITT, Form XObjects (zoom true/false)
+        // Página 2: Raw RGB, Raw Gray, CCITT de 1 bit y Form XObjects (zoom true/false)
         let p2 = add_page(mut doc)?
         page_set_size(mut doc.pages_tree.pages[p2], .Letter, .Landscape)?
         page_begin_text(mut doc.pages_tree.pages[p2])?
@@ -1837,7 +1849,7 @@ test "milestone 4 multipage PDF with JPEG, PNG, Raw, CCITT, Form XObject and ext
         doc_page_draw_image(mut doc, p2, raw_gray, 120.0, 460.0, 64.0, 64.0)?
         doc_page_draw_image(mut doc, p2, ccitt_img, 200.0, 460.0, 64.0, 64.0)?
 
-        // Form XObjects with zoom=true and zoom=false
+        // Form XObjects con zoom=true y zoom=false
         let fx_zoom = page_create_xobject_from_image(
             mut doc, p2, Rect.new(0.0, 0.0, 64.0, 64.0), raw_rgb, true
         )?
@@ -1859,7 +1871,7 @@ test "milestone 4 multipage PDF with JPEG, PNG, Raw, CCITT, Form XObject and ext
         let written = core_mem_stream_load_from_file(pdf_path)?
         let raw = core_mem_stream_view_of(written)
 
-        // Structural validation
+        // Validación estructural
         assert has_bytes(raw, "%PDF-1.")
         assert has_bytes(raw, "/Subtype /Image")
         assert has_bytes(raw, "/Subtype /Form")
@@ -1895,7 +1907,7 @@ test "milestone 4 multipage PDF with JPEG, PNG, Raw, CCITT, Form XObject and ext
         assert has_bytes(raw, "/Size ")
         assert has_bytes(raw, "\nstartxref\n${xref_pos}\n%%EOF\n")
 
-        // External validation: pdfinfo, Ghostscript, pdfimages, pdftotext
+        // Validación externa: pdfinfo, Ghostscript, pdfimages, pdftotext
         if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
             let cmd = std.sys.command("/usr/bin/pdfinfo")
             std.sys.arg(mut cmd, pdf_path)
@@ -1949,23 +1961,23 @@ test "milestone 4 multipage PDF with JPEG, PNG, Raw, CCITT, Form XObject and ext
 }
 
 // =========================================================================
-// F5 Public API wrappers (Encryption, PDF/A, PageLabels, Destinations,
+// Envoltorios internos F5 (cifrado, PDF/A, PageLabels, Destinations,
 // Outlines, EmbeddedFiles/NameDict, Annotations, Shading, ExData, U3D)
 // =========================================================================
 
-// --- Encryption ---
+// --- Cifrado ---
 
-/// Enables PDF encryption (`Encrypt` dictionary initialized lazily if absent).
+/// Habilita el cifrado PDF (inicializa el diccionario `Encrypt` de forma diferida si falta).
 priv fn doc_set_encrypt_on(mut doc: Document) fails { Error } {
     core_document_set_encrypt_on(mut doc)?
 }
 
-/// Disables PDF encryption on `doc`.
+/// Deshabilita el cifrado PDF en `doc`.
 priv fn doc_set_encrypt_off(mut doc: Document) fails { Error } {
     core_document_set_encrypt_off(mut doc)?
 }
 
-/// Sets owner and user passwords and enables encryption (`HPDF_SetPassword`).
+/// Establece las contraseñas de propietario y usuario y habilita el cifrado (`HPDF_SetPassword`).
 priv fn set_password(
     mut doc: Document,
     owner_passwd: str,
@@ -1974,12 +1986,12 @@ priv fn set_password(
     core_document_set_password(mut doc, owner_passwd, user_passwd)?
 }
 
-/// Sets document permission bitmask (`HPDF_SetPermission`).
+/// Establece la máscara de bits de permisos del documento (`HPDF_SetPermission`).
 priv fn set_permission(mut doc: Document, permission: u32) fails { Error } {
     core_document_set_permission(mut doc, permission)?
 }
 
-/// Sets RC4 encryption revision and key length in bytes (`HPDF_SetEncryptionMode`).
+/// Establece la revisión de cifrado RC4 y la longitud de clave en bytes (`HPDF_SetEncryptionMode`).
 priv fn set_encryption_mode(
     mut doc: Document,
     mode: EncryptMode,
@@ -1988,24 +2000,24 @@ priv fn set_encryption_mode(
     core_document_set_encryption_mode(mut doc, mode, key_len)?
 }
 
-// --- PDF/A & ICC OutputIntents ---
+// --- PDF/A e ICC OutputIntents ---
 
-/// Configures PDF/A conformance level (`HPDF_SetPDFAConformance`).
+/// Configura el nivel de conformidad PDF/A (`HPDF_SetPDFAConformance`).
 priv fn set_pdfa_conformance(mut doc: Document, pdfa_type: PdfAType) fails { Error } {
     core_document_set_pdfa_conformance(mut doc, pdfa_type)?
 }
 
-/// Appends an XMP extension XML snippet (`HPDF_AddPDFAXmpExtension`).
+/// Añade un fragmento XML de extensión XMP (`HPDF_AddPDFAXmpExtension`).
 priv fn add_pdfa_xmp_extension(mut doc: Document, xmp_ext: str) fails { Error } {
     core_document_add_pdfa_xmp_extension(mut doc, xmp_ext)?
 }
 
-/// Clears all XMP extensions registered on `doc` (`HPDF_PDFA_ClearXmpExtensions`).
+/// Borra todas las extensiones XMP registradas en `doc` (`HPDF_PDFA_ClearXmpExtensions`).
 priv fn clear_pdfa_xmp_extensions(mut doc: Document) {
     core_document_clear_pdfa_xmp_extensions(mut doc)
 }
 
-/// Loads an ICC profile from bytes (`HPDF_ICC_LoadIccFromMem`), returning its document index.
+/// Carga un perfil ICC desde bytes (`HPDF_ICC_LoadIccFromMem`) y devuelve su índice en `doc`.
 priv fn icc_load_from_mem(
     mut doc: Document,
     icc_data: [u8],
@@ -2014,7 +2026,7 @@ priv fn icc_load_from_mem(
     core_document_icc_load_from_mem(mut doc, icc_data, num_component)?
 }
 
-/// Loads an ICC profile from file (`HPDF_LoadIccProfileFromFile`), returning its document index.
+/// Carga un perfil ICC desde archivo (`HPDF_LoadIccProfileFromFile`) y devuelve su índice en `doc`.
 priv fn load_icc_profile_from_file(
     mut doc: Document,
     icc_file_name: str,
@@ -2023,7 +2035,7 @@ priv fn load_icc_profile_from_file(
     core_document_load_icc_profile_from_file(mut doc, icc_file_name, num_component)?
 }
 
-/// Creates an `[/ICCBased ...]` color space array for `doc.icc_profiles[icc_idx]` (`HPDF_AddColorspaceFromProfile`).
+/// Crea un arreglo de espacio de color `[/ICCBased ...]` para `doc.icc_profiles[icc_idx]` (`HPDF_AddColorspaceFromProfile`).
 priv fn doc_add_colorspace_from_profile(
     doc: Document,
     icc_idx: u64
@@ -2031,7 +2043,7 @@ priv fn doc_add_colorspace_from_profile(
     core_document_add_colorspace_from_profile(doc, icc_idx)?
 }
 
-/// Appends a PDF/A `OutputIntent` entry referencing `doc.icc_profiles[icc_idx]` (`HPDF_AppendOutputIntents`).
+/// Añade una entrada PDF/A `OutputIntent` que referencia a `doc.icc_profiles[icc_idx]` (`HPDF_AppendOutputIntents`).
 priv fn append_output_intents(
     mut doc: Document,
     icc_name: str,
@@ -2040,7 +2052,7 @@ priv fn append_output_intents(
     core_document_append_output_intents(mut doc, icc_name, icc_idx)?
 }
 
-/// Creates a PDF/X `OutputIntent` entry (`HPDF_OutputIntent_New`).
+/// Crea una entrada PDF/X `OutputIntent` (`HPDF_OutputIntent_New`).
 priv fn output_intent_new(
     mut doc: Document,
     identifier: str,
@@ -2052,24 +2064,24 @@ priv fn output_intent_new(
     core_document_output_intent_new(mut doc, identifier, condition, registry, info_str, output_profile_idx)?
 }
 
-/// Registers an `OutputIntent` entry created by `output_intent_new` in the catalog (`HPDF_AddIntent`).
+/// Registra en el catálogo una entrada `OutputIntent` creada con `output_intent_new` (`HPDF_AddIntent`).
 priv fn add_intent(mut doc: Document, intent_idx: u64) fails { Error } {
     core_document_add_intent(mut doc, intent_idx)?
 }
 
-/// Generates trailer `/ID` if absent (`HPDF_PDFA_GenerateID`).
+/// Genera el campo `/ID` del tráiler si no existe (`HPDF_PDFA_GenerateID`).
 priv fn pdfa_generate_id(mut doc: Document) fails { Error } {
     core_document_pdfa_generate_id(mut doc)?
 }
 
-/// Attaches PDF/A structure and XMP `/Metadata` stream (`HPDF_PDFA_AddXmpMetadata`).
+/// Adjunta la estructura PDF/A y el flujo XMP `/Metadata` (`HPDF_PDFA_AddXmpMetadata`).
 priv fn pdfa_add_xmp_metadata(mut doc: Document) fails { Error } {
     core_document_pdfa_add_xmp_metadata(mut doc)?
 }
 
-// --- PageLabels ---
+// --- Etiquetas de página (`PageLabels`) ---
 
-/// Adds a styled page label range starting at 0-based page index `page_num` (`HPDF_AddPageLabel`).
+/// Añade un rango de etiquetas de página con estilo a partir del índice de página 0-based `page_num` (`HPDF_AddPageLabel`).
 priv fn add_page_label_styled(
     mut doc: Document,
     page_num: u32,
@@ -2080,24 +2092,24 @@ priv fn add_page_label_styled(
     core_document_add_page_label_styled(mut doc, page_num, style, first_page, prefix)?
 }
 
-// --- Destinations & OpenAction ---
+// --- Destinos y acción de apertura (`Destinations` y `OpenAction`) ---
 
-/// Creates a `Destination` targeting `page_idx` (`HPDF_Page_CreateDestination`).
+/// Crea un `Destination` que apunta a `page_idx` (`HPDF_Page_CreateDestination`).
 priv fn page_create_destination(mut doc: Document, page_idx: u64) -> u64 fails { Error } {
     core_document_page_create_destination(mut doc, page_idx)?
 }
 
-/// Sets `/OpenAction` on catalog to `doc.destinations[dst_idx]` (`HPDF_SetOpenAction`).
+/// Establece `/OpenAction` en el catálogo apuntando a `doc.destinations[dst_idx]` (`HPDF_SetOpenAction`).
 priv fn set_open_action_dest(mut doc: Document, dst_idx: Option<u64>) fails { Error } {
     core_document_set_open_action_dest(mut doc, dst_idx)?
 }
 
-/// Validates a `Destination` handle (`HPDF_Destination_Validate`).
+/// Valida un manejador `Destination` (`HPDF_Destination_Validate`).
 priv fn destination_validate(dst: Destination) -> bool {
     core_destination_validate(dst)
 }
 
-/// Sets destination to `/XYZ left top zoom` (`HPDF_Destination_SetXYZ`).
+/// Configura el destino como `/XYZ left top zoom` (`HPDF_Destination_SetXYZ`).
 priv fn destination_set_xyz(
     mut dst: Destination,
     left: f32,
@@ -2107,22 +2119,22 @@ priv fn destination_set_xyz(
     core_destination_set_xyz(mut dst, left, top, zoom)?
 }
 
-/// Sets destination to `/Fit` (`HPDF_Destination_SetFit`).
+/// Configura el destino como `/Fit` (`HPDF_Destination_SetFit`).
 priv fn destination_set_fit(mut dst: Destination) fails { Error } {
     core_destination_set_fit(mut dst)?
 }
 
-/// Sets destination to `/FitH top` (`HPDF_Destination_SetFitH`).
+/// Configura el destino como `/FitH top` (`HPDF_Destination_SetFitH`).
 priv fn destination_set_fit_h(mut dst: Destination, top: f32) fails { Error } {
     core_destination_set_fit_h(mut dst, top)?
 }
 
-/// Sets destination to `/FitV left` (`HPDF_Destination_SetFitV`).
+/// Configura el destino como `/FitV left` (`HPDF_Destination_SetFitV`).
 priv fn destination_set_fit_v(mut dst: Destination, left: f32) fails { Error } {
     core_destination_set_fit_v(mut dst, left)?
 }
 
-/// Sets destination to `/FitR left bottom right top` (`HPDF_Destination_SetFitR`).
+/// Configura el destino como `/FitR left bottom right top` (`HPDF_Destination_SetFitR`).
 priv fn destination_set_fit_r(
     mut dst: Destination,
     left: f32,
@@ -2133,24 +2145,24 @@ priv fn destination_set_fit_r(
     core_destination_set_fit_r(mut dst, left, bottom, right, top)?
 }
 
-/// Sets destination to `/FitB` (`HPDF_Destination_SetFitB`).
+/// Configura el destino como `/FitB` (`HPDF_Destination_SetFitB`).
 priv fn destination_set_fit_b(mut dst: Destination) fails { Error } {
     core_destination_set_fit_b(mut dst)?
 }
 
-/// Sets destination to `/FitBH top` (`HPDF_Destination_SetFitBH`).
+/// Configura el destino como `/FitBH top` (`HPDF_Destination_SetFitBH`).
 priv fn destination_set_fit_bh(mut dst: Destination, top: f32) fails { Error } {
     core_destination_set_fit_bh(mut dst, top)?
 }
 
-/// Sets destination to `/FitBV left` (`HPDF_Destination_SetFitBV`).
+/// Configura el destino como `/FitBV left` (`HPDF_Destination_SetFitBV`).
 priv fn destination_set_fit_bv(mut dst: Destination, left: f32) fails { Error } {
     core_destination_set_fit_bv(mut dst, left)?
 }
 
-// --- Outlines ---
+// --- Marcadores (`Outlines`) ---
 
-/// Creates an outline item under `parent_idx` (`HPDF_CreateOutline`).
+/// Crea un elemento de marcador bajo `parent_idx` (`HPDF_CreateOutline`).
 priv fn create_outline(
     mut doc: Document,
     parent_idx: Option<u64>,
@@ -2160,7 +2172,7 @@ priv fn create_outline(
     core_document_create_outline(mut doc, parent_idx, title, encoder)?
 }
 
-/// Byte-slice variant of `create_outline`.
+/// Variante sobre slice de bytes de `create_outline`.
 priv fn create_outline_bytes(
     mut doc: Document,
     parent_idx: Option<u64>,
@@ -2170,7 +2182,7 @@ priv fn create_outline_bytes(
     core_document_create_outline_bytes(mut doc, parent_idx, title, encoder)?
 }
 
-/// Binds an outline item's `/Dest` to `doc.destinations[dst_idx]` (`HPDF_Outline_SetDestination`).
+/// Vincula el `/Dest` de un marcador a `doc.destinations[dst_idx]` (`HPDF_Outline_SetDestination`).
 priv fn outline_set_destination(
     mut doc: Document,
     outline_idx: u64,
@@ -2179,7 +2191,7 @@ priv fn outline_set_destination(
     core_document_outline_set_destination(mut doc, outline_idx, dst_idx)?
 }
 
-/// Sets whether outline item `outline_idx` is open (`HPDF_Outline_SetOpened`).
+/// Define si el marcador `outline_idx` aparece desplegado (`HPDF_Outline_SetOpened`).
 priv fn outline_set_opened(
     mut doc: Document,
     outline_idx: u64,
@@ -2188,44 +2200,44 @@ priv fn outline_set_opened(
     core_document_outline_set_opened(mut doc, outline_idx, opened)?
 }
 
-/// Validates an `Outline` handle (`HPDF_Outline_Validate`).
+/// Valida un manejador `Outline` (`HPDF_Outline_Validate`).
 priv fn outline_validate(o: Outline) -> bool {
     core_outline_validate(o)
 }
 
-/// Returns whether outline item `o` is opened (`HPDF_Outline_GetOpened`).
+/// Indica si el marcador `o` está desplegado (`HPDF_Outline_GetOpened`).
 priv fn outline_get_opened(o: Outline) -> bool {
     core_outline_get_opened(o)
 }
 
-/// Returns the first child index of `o` (`HPDF_Outline_GetFirst`).
+/// Devuelve el índice del primer hijo de `o` (`HPDF_Outline_GetFirst`).
 priv fn outline_get_first(o: Outline) -> Option<u64> {
     core_outline_get_first(o)
 }
 
-/// Returns the last child index of `o` (`HPDF_Outline_GetLast`).
+/// Devuelve el índice del último hijo de `o` (`HPDF_Outline_GetLast`).
 priv fn outline_get_last(o: Outline) -> Option<u64> {
     core_outline_get_last(o)
 }
 
-/// Returns the previous sibling index of `o` (`HPDF_Outline_GetPrev`).
+/// Devuelve el índice del hermano anterior de `o` (`HPDF_Outline_GetPrev`).
 priv fn outline_get_prev(o: Outline) -> Option<u64> {
     core_outline_get_prev(o)
 }
 
-/// Returns the next sibling index of `o` (`HPDF_Outline_GetNext`).
+/// Devuelve el índice del hermano siguiente de `o` (`HPDF_Outline_GetNext`).
 priv fn outline_get_next(o: Outline) -> Option<u64> {
     core_outline_get_next(o)
 }
 
-/// Returns the parent index of `o` (`HPDF_Outline_GetParent`).
+/// Devuelve el índice del padre de `o` (`HPDF_Outline_GetParent`).
 priv fn outline_get_parent(o: Outline) -> Option<u64> {
     core_outline_get_parent(o)
 }
 
-// --- Attachments / EmbeddedFiles ---
+// --- Archivos adjuntos (`EmbeddedFiles`) ---
 
-/// Attaches a file from disk into `doc`'s `/EmbeddedFiles` name tree (`HPDF_AttachFile`).
+/// Adjunta un archivo desde disco en el árbol `/EmbeddedFiles` de `doc` (`HPDF_AttachFile`).
 priv fn attach_file(
     mut doc: Document,
     file_path: str
@@ -2233,7 +2245,7 @@ priv fn attach_file(
     core_document_attach_file(mut doc, file_path)?
 }
 
-/// Attaches an in-memory buffer into `doc`'s `/EmbeddedFiles` name tree.
+/// Adjunta un búfer en memoria en el árbol `/EmbeddedFiles` de `doc`.
 priv fn attach_file_from_mem(
     mut doc: Document,
     file_name: str,
@@ -2242,17 +2254,17 @@ priv fn attach_file_from_mem(
     core_document_attach_file_from_mem(mut doc, file_name, data)?
 }
 
-/// Validates an `EmbeddedFile` handle (`HPDF_EmbeddedFile_Validate`).
+/// Valida un manejador `EmbeddedFile` (`HPDF_EmbeddedFile_Validate`).
 priv fn embedded_file_validate(ef: EmbeddedFile) -> bool {
     core_embedded_file_validate(ef)
 }
 
-/// Sets `/F` and `/UF` on an embedded file (`HPDF_EmbeddedFile_SetName`).
+/// Establece `/F` y `/UF` en un archivo embebido (`HPDF_EmbeddedFile_SetName`).
 priv fn embedded_file_set_name(mut ef: EmbeddedFile, new_name: str) fails { Error } {
     core_embedded_file_set_name(mut ef, new_name)?
 }
 
-/// Sets `/Desc` on an embedded file (`HPDF_EmbeddedFile_SetDescription`).
+/// Establece `/Desc` en un archivo embebido (`HPDF_EmbeddedFile_SetDescription`).
 priv fn embedded_file_set_description(
     mut ef: EmbeddedFile,
     new_description: str
@@ -2260,12 +2272,12 @@ priv fn embedded_file_set_description(
     core_embedded_file_set_description(mut ef, new_description)?
 }
 
-/// Sets MIME `/Subtype` on an embedded file stream (`HPDF_EmbeddedFile_SetSubtype`).
+/// Establece el `/Subtype` MIME en el flujo de un archivo embebido (`HPDF_EmbeddedFile_SetSubtype`).
 priv fn embedded_file_set_subtype(mut ef: EmbeddedFile, subtype: str) fails { Error } {
     core_embedded_file_set_subtype(mut ef, subtype)?
 }
 
-/// Sets `/AFRelationship` on an embedded file (`HPDF_EmbeddedFile_SetAFRelationship`).
+/// Establece `/AFRelationship` en un archivo embebido (`HPDF_EmbeddedFile_SetAFRelationship`).
 priv fn embedded_file_set_af_relationship(
     mut ef: EmbeddedFile,
     rel: AFRelationship
@@ -2273,12 +2285,12 @@ priv fn embedded_file_set_af_relationship(
     core_embedded_file_set_af_relationship(mut ef, rel)?
 }
 
-/// Sets `/Params /Size` on an embedded file stream (`HPDF_EmbeddedFile_SetSize`).
+/// Establece `/Params /Size` en el flujo de un archivo embebido (`HPDF_EmbeddedFile_SetSize`).
 priv fn embedded_file_set_size(mut ef: EmbeddedFile, size: u64) fails { Error } {
     core_embedded_file_set_size(mut ef, size)?
 }
 
-/// Sets `/Params /CreationDate` on an embedded file (`HPDF_EmbeddedFile_SetCreationDate`).
+/// Establece `/Params /CreationDate` en un archivo embebido (`HPDF_EmbeddedFile_SetCreationDate`).
 priv fn embedded_file_set_creation_date(
     mut ef: EmbeddedFile,
     creation_date: Date
@@ -2286,7 +2298,7 @@ priv fn embedded_file_set_creation_date(
     core_embedded_file_set_creation_date(mut ef, creation_date)?
 }
 
-/// Sets `/Params /ModDate` on an embedded file (`HPDF_EmbeddedFile_SetLastModificationDate`).
+/// Establece `/Params /ModDate` en un archivo embebido (`HPDF_EmbeddedFile_SetLastModificationDate`).
 priv fn embedded_file_set_last_modification_date(
     mut ef: EmbeddedFile,
     last_modification_date: Date
@@ -2294,9 +2306,9 @@ priv fn embedded_file_set_last_modification_date(
     core_embedded_file_set_last_modification_date(mut ef, last_modification_date)?
 }
 
-// --- Annotations ---
+// --- Anotaciones (`Annotations`) ---
 
-/// Creates a Text annotation on `page_idx` (`HPDF_Page_CreateTextAnnot`).
+/// Crea una anotación de texto (`Text`) en `page_idx` (`HPDF_Page_CreateTextAnnot`).
 priv fn page_create_text_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2307,7 +2319,7 @@ priv fn page_create_text_annot(
     core_document_page_create_text_annot(mut doc, page_idx, rect, text, encoder)?
 }
 
-/// Byte-slice variant of `page_create_text_annot`.
+/// Variante sobre slice de bytes de `page_create_text_annot`.
 priv fn page_create_text_annot_bytes(
     mut doc: Document,
     page_idx: u64,
@@ -2318,7 +2330,7 @@ priv fn page_create_text_annot_bytes(
     core_document_page_create_text_annot_bytes(mut doc, page_idx, rect, text, encoder)?
 }
 
-/// Creates a FreeText annotation on `page_idx` (`HPDF_Page_CreateFreeTextAnnot`).
+/// Crea una anotación `FreeText` en `page_idx` (`HPDF_Page_CreateFreeTextAnnot`).
 priv fn page_create_free_text_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2329,7 +2341,7 @@ priv fn page_create_free_text_annot(
     core_document_page_create_free_text_annot(mut doc, page_idx, rect, text, encoder)?
 }
 
-/// Creates a Line annotation on `page_idx` (`HPDF_Page_CreateLineAnnot`).
+/// Crea una anotación de línea (`Line`) en `page_idx` (`HPDF_Page_CreateLineAnnot`).
 priv fn page_create_line_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2339,7 +2351,7 @@ priv fn page_create_line_annot(
     core_document_page_create_line_annot(mut doc, page_idx, text, encoder)?
 }
 
-/// Creates a Widget annotation on `page_idx` (`HPDF_Page_CreateWidgetAnnot`).
+/// Crea una anotación `Widget` en `page_idx` (`HPDF_Page_CreateWidgetAnnot`).
 priv fn page_create_widget_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2348,7 +2360,7 @@ priv fn page_create_widget_annot(
     core_document_page_create_widget_annot(mut doc, page_idx, rect)?
 }
 
-/// Creates a Widget annotation visible only in print (`HPDF_Page_CreateWidgetAnnot_WhiteOnlyWhilePrint`).
+/// Crea una anotación `Widget` visible solo al imprimir (`HPDF_Page_CreateWidgetAnnot_WhiteOnlyWhilePrint`).
 priv fn page_create_widget_annot_white_only_while_print(
     mut doc: Document,
     page_idx: u64,
@@ -2357,7 +2369,7 @@ priv fn page_create_widget_annot_white_only_while_print(
     core_document_page_create_widget_annot_white_only_while_print(mut doc, page_idx, rect)?
 }
 
-/// Creates a Link annotation on `page_idx` (`HPDF_Page_CreateLinkAnnot`).
+/// Crea una anotación de enlace (`Link`) en `page_idx` (`HPDF_Page_CreateLinkAnnot`).
 priv fn page_create_link_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2367,7 +2379,7 @@ priv fn page_create_link_annot(
     core_document_page_create_link_annot(mut doc, page_idx, rect, dst_idx)?
 }
 
-/// Creates a URI Link annotation on `page_idx` (`HPDF_Page_CreateURILinkAnnot`).
+/// Crea una anotación de enlace URI en `page_idx` (`HPDF_Page_CreateURILinkAnnot`).
 priv fn page_create_uri_link_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2377,7 +2389,7 @@ priv fn page_create_uri_link_annot(
     core_document_page_create_uri_link_annot(mut doc, page_idx, rect, uri)?
 }
 
-/// Creates a text markup annotation (`HPDF_Page_CreateTextMarkupAnnot`).
+/// Crea una anotación de marcado de texto (`HPDF_Page_CreateTextMarkupAnnot`).
 priv fn page_create_text_markup_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2389,7 +2401,7 @@ priv fn page_create_text_markup_annot(
     core_document_page_create_text_markup_annot(mut doc, page_idx, rect, text, encoder, subtype)?
 }
 
-/// Creates a Highlight annotation (`HPDF_Page_CreateHighlightAnnot`).
+/// Crea una anotación de resaltado (`Highlight`) (`HPDF_Page_CreateHighlightAnnot`).
 priv fn page_create_highlight_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2400,7 +2412,7 @@ priv fn page_create_highlight_annot(
     core_document_page_create_highlight_annot(mut doc, page_idx, rect, text, encoder)?
 }
 
-/// Creates an Underline annotation (`HPDF_Page_CreateUnderlineAnnot`).
+/// Crea una anotación de subrayado (`Underline`) (`HPDF_Page_CreateUnderlineAnnot`).
 priv fn page_create_underline_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2411,7 +2423,7 @@ priv fn page_create_underline_annot(
     core_document_page_create_underline_annot(mut doc, page_idx, rect, text, encoder)?
 }
 
-/// Creates a Squiggly annotation (`HPDF_Page_CreateSquigglyAnnot`).
+/// Crea una anotación ondulada (`Squiggly`) (`HPDF_Page_CreateSquigglyAnnot`).
 priv fn page_create_squiggly_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2422,7 +2434,7 @@ priv fn page_create_squiggly_annot(
     core_document_page_create_squiggly_annot(mut doc, page_idx, rect, text, encoder)?
 }
 
-/// Creates a StrikeOut annotation (`HPDF_Page_CreateStrikeOutAnnot`).
+/// Crea una anotación de tachado (`StrikeOut`) (`HPDF_Page_CreateStrikeOutAnnot`).
 priv fn page_create_strike_out_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2433,7 +2445,7 @@ priv fn page_create_strike_out_annot(
     core_document_page_create_strike_out_annot(mut doc, page_idx, rect, text, encoder)?
 }
 
-/// Creates a Popup annotation referencing `parent_annot_idx` (`HPDF_Page_CreatePopupAnnot`).
+/// Crea una anotación emergente (`Popup`) referenciando a `parent_annot_idx` (`HPDF_Page_CreatePopupAnnot`).
 priv fn page_create_popup_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2443,7 +2455,7 @@ priv fn page_create_popup_annot(
     core_document_page_create_popup_annot(mut doc, page_idx, rect, parent_annot_idx)?
 }
 
-/// Creates a Stamp annotation (`HPDF_Page_CreateStampAnnot`).
+/// Crea una anotación de sello (`Stamp`) (`HPDF_Page_CreateStampAnnot`).
 priv fn page_create_stamp_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2455,7 +2467,7 @@ priv fn page_create_stamp_annot(
     core_document_page_create_stamp_annot(mut doc, page_idx, rect, name, text, encoder)?
 }
 
-/// Creates a Projection annotation (`HPDF_Page_CreateProjectionAnnot`).
+/// Crea una anotación de proyección (`Projection`) (`HPDF_Page_CreateProjectionAnnot`).
 priv fn page_create_projection_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2466,7 +2478,7 @@ priv fn page_create_projection_annot(
     core_document_page_create_projection_annot(mut doc, page_idx, rect, text, encoder)?
 }
 
-/// Creates a Square annotation (`HPDF_Page_CreateSquareAnnot`).
+/// Crea una anotación cuadrada (`Square`) (`HPDF_Page_CreateSquareAnnot`).
 priv fn page_create_square_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2477,7 +2489,7 @@ priv fn page_create_square_annot(
     core_document_page_create_square_annot(mut doc, page_idx, rect, text, encoder)?
 }
 
-/// Creates a Circle annotation (`HPDF_Page_CreateCircleAnnot`).
+/// Crea una anotación circular (`Circle`) (`HPDF_Page_CreateCircleAnnot`).
 priv fn page_create_circle_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2488,7 +2500,7 @@ priv fn page_create_circle_annot(
     core_document_page_create_circle_annot(mut doc, page_idx, rect, text, encoder)?
 }
 
-/// Creates a 3D annotation (`HPDF_Page_Create3DAnnot`).
+/// Crea una anotación 3D (`HPDF_Page_Create3DAnnot`).
 priv fn page_create_3d_annot(
     mut doc: Document,
     page_idx: u64,
@@ -2500,7 +2512,7 @@ priv fn page_create_3d_annot(
     core_document_page_create_3d_annot(mut doc, page_idx, rect, opts, u3d_idx, ap_img_idx)?
 }
 
-/// Binds a JavaScript action to `doc.annotations[annot_idx]` (`HPDF_LinkAnnot_SetJavaScript`).
+/// Vincula una acción JavaScript a `doc.annotations[annot_idx]` (`HPDF_LinkAnnot_SetJavaScript`).
 priv fn doc_link_annot_set_javascript(
     mut doc: Document,
     annot_idx: u64,
@@ -2509,7 +2521,7 @@ priv fn doc_link_annot_set_javascript(
     core_document_link_annot_set_javascript(mut doc, annot_idx, js_idx)?
 }
 
-/// Binds a popup annotation to `doc.annotations[annot_idx]` (`HPDF_MarkupAnnot_SetPopup`).
+/// Vincula una anotación emergente (`Popup`) a `doc.annotations[annot_idx]` (`HPDF_MarkupAnnot_SetPopup`).
 priv fn doc_markup_annot_set_popup(
     mut doc: Document,
     annot_idx: u64,
@@ -2518,7 +2530,7 @@ priv fn doc_markup_annot_set_popup(
     core_document_markup_annot_set_popup(mut doc, annot_idx, popup_idx)?
 }
 
-/// Binds a 3D view reference to `doc.annotations[annot_idx]` (`HPDF_Annot_Set3DView`).
+/// Vincula una referencia a vista 3D a `doc.annotations[annot_idx]` (`HPDF_Annot_Set3DView`).
 priv fn doc_annot_set_3d_view(
     mut doc: Document,
     annot_idx: u64,
@@ -2528,7 +2540,7 @@ priv fn doc_annot_set_3d_view(
     core_document_annot_set_3d_view(mut doc, annot_idx, annot3d_idx, view_idx)?
 }
 
-/// Binds an `ExData` entry to a projection annotation (`HPDF_ProjectionAnnot_SetExData`).
+/// Vincula una entrada `ExData` a una anotación de proyección (`HPDF_ProjectionAnnot_SetExData`).
 priv fn doc_projection_annot_set_ex_data(
     mut doc: Document,
     annot_idx: u64,
@@ -2537,17 +2549,17 @@ priv fn doc_projection_annot_set_ex_data(
     core_document_projection_annot_set_ex_data(mut doc, annot_idx, exdata_idx)?
 }
 
-/// Validates an `Annotation` handle (`HPDF_Annotation_Validate`).
+/// Valida un manejador `Annotation` (`HPDF_Annotation_Validate`).
 priv fn annot_validate(annot: Annotation) -> bool {
     core_annotation_validate(annot)
 }
 
-/// Sets `/F` flags on an `Annotation` (`HPDF_Annotation_SetFlags`).
+/// Establece las banderas `/F` en una `Annotation` (`HPDF_Annotation_SetFlags`).
 priv fn annot_set_flags(mut annot: Annotation, flags: u32) fails { Error } {
     core_annotation_set_flags(mut annot, flags)?
 }
 
-/// Sets `/BS` border style on an `Annotation` (`HPDF_Annotation_SetBorderStyle`).
+/// Establece el estilo de borde `/BS` en una `Annotation` (`HPDF_Annotation_SetBorderStyle`).
 priv fn annot_set_border_style(
     mut annot: Annotation,
     subtype: BSSubtype,
@@ -2559,7 +2571,7 @@ priv fn annot_set_border_style(
     core_annotation_set_border_style(mut annot, subtype, width, dash_on, dash_off, dash_phase)?
 }
 
-/// Sets `/Border` on a Link annotation (`HPDF_LinkAnnot_SetBorderStyle`).
+/// Establece `/Border` en una anotación de enlace (`HPDF_LinkAnnot_SetBorderStyle`).
 priv fn link_annot_set_border_style(
     mut annot: Annotation,
     width: f32,
@@ -2569,7 +2581,7 @@ priv fn link_annot_set_border_style(
     core_annotation_link_set_border_style(mut annot, width, dash_on, dash_off)?
 }
 
-/// Sets `/H` highlight mode on a Link annotation (`HPDF_LinkAnnot_SetHighlightMode`).
+/// Establece el modo de resaltado `/H` en una anotación de enlace (`HPDF_LinkAnnot_SetHighlightMode`).
 priv fn link_annot_set_highlight_mode(
     mut annot: Annotation,
     mode: AnnotHighlightMode
@@ -2577,72 +2589,72 @@ priv fn link_annot_set_highlight_mode(
     core_annotation_link_set_highlight_mode(mut annot, mode)?
 }
 
-/// Sets icon on a Text annotation (`HPDF_TextAnnot_SetIcon`).
+/// Establece el icono en una anotación `Text` (`HPDF_TextAnnot_SetIcon`).
 priv fn text_annot_set_icon(mut annot: Annotation, icon: AnnotIcon) fails { Error } {
     core_annotation_text_set_icon(mut annot, icon)?
 }
 
-/// Sets opened state on a Text annotation (`HPDF_TextAnnot_SetOpened`).
+/// Establece el estado abierto/cerrado en una anotación `Text` (`HPDF_TextAnnot_SetOpened`).
 priv fn text_annot_set_opened(mut annot: Annotation, opened: bool) fails { Error } {
     core_annotation_text_set_opened(mut annot, opened)?
 }
 
-/// Sets opened state on a Popup annotation (`HPDF_PopupAnnot_SetOpened`).
+/// Establece el estado abierto/cerrado en una anotación `Popup` (`HPDF_PopupAnnot_SetOpened`).
 priv fn popup_annot_set_opened(mut annot: Annotation, opened: bool) fails { Error } {
     core_annotation_popup_set_opened(mut annot, opened)?
 }
 
-/// Sets RGB color `/C` on an annotation (`HPDF_Annot_SetRGBColor`).
+/// Establece el color RGB `/C` en una anotación (`HPDF_Annot_SetRGBColor`).
 priv fn annot_set_rgb_color(mut annot: Annotation, color: RgbColor) fails { Error } {
     core_annotation_set_rgb_color(mut annot, color)?
 }
 
-/// Sets CMYK color `/C` on an annotation (`HPDF_Annot_SetCMYKColor`).
+/// Establece el color CMYK `/C` en una anotación (`HPDF_Annot_SetCMYKColor`).
 priv fn annot_set_cmyk_color(mut annot: Annotation, color: CmykColor) fails { Error } {
     core_annotation_set_cmyk_color(mut annot, color)?
 }
 
-/// Sets Gray color `/C` on an annotation (`HPDF_Annot_SetGrayColor`).
+/// Establece el color en escala de grises `/C` en una anotación (`HPDF_Annot_SetGrayColor`).
 priv fn annot_set_gray_color(mut annot: Annotation, color: f32) fails { Error } {
     core_annotation_set_gray_color(mut annot, color)?
 }
 
-/// Sets transparent `/C []` on an annotation (`HPDF_Annot_SetNoColor`).
+/// Establece el color transparente `/C []` en una anotación (`HPDF_Annot_SetNoColor`).
 priv fn annot_set_no_color(mut annot: Annotation) fails { Error } {
     core_annotation_set_no_color(mut annot)?
 }
 
-/// Sets markup annotation `/T` title (`HPDF_MarkupAnnot_SetTitle`).
+/// Establece el título `/T` de una anotación de marcado (`HPDF_MarkupAnnot_SetTitle`).
 priv fn markup_annot_set_title(mut annot: Annotation, name: str) fails { Error } {
     core_annotation_markup_set_title(mut annot, name)?
 }
 
-/// Sets markup annotation `/Subj` subject (`HPDF_MarkupAnnot_SetSubject`).
+/// Establece el asunto `/Subj` de una anotación de marcado (`HPDF_MarkupAnnot_SetSubject`).
 priv fn markup_annot_set_subject(mut annot: Annotation, name: str) fails { Error } {
     core_annotation_markup_set_subject(mut annot, name)?
 }
 
-/// Sets markup annotation `/CreationDate` (`HPDF_MarkupAnnot_SetCreationDate`).
+/// Establece `/CreationDate` en una anotación de marcado (`HPDF_MarkupAnnot_SetCreationDate`).
 priv fn markup_annot_set_creation_date(mut annot: Annotation, value: Date) fails { Error } {
     core_annotation_markup_set_creation_date(mut annot, value)?
 }
 
-/// Sets markup annotation `/CA` transparency (`HPDF_MarkupAnnot_SetTransparency`).
+/// Establece la transparencia `/CA` en una anotación de marcado (`HPDF_MarkupAnnot_SetTransparency`).
 priv fn markup_annot_set_transparency(mut annot: Annotation, value: f32) fails { Error } {
     core_annotation_markup_set_transparency(mut annot, value)?
 }
 
-/// Sets markup annotation `/IT` intent (`HPDF_MarkupAnnot_SetIntent`).
+/// Establece la intención `/IT` en una anotación de marcado (`HPDF_MarkupAnnot_SetIntent`).
 priv fn markup_annot_set_intent(mut annot: Annotation, intent: AnnotIntent) fails { Error } {
     core_annotation_markup_set_intent(mut annot, intent)?
 }
 
-/// Sets markup annotation `/RD` rect diff (`HPDF_MarkupAnnot_SetRectDiff`).
+/// Establece la diferencia de rectángulo `/RD` en una anotación de marcado (`HPDF_MarkupAnnot_SetRectDiff`).
 priv fn markup_annot_set_rect_diff(mut annot: Annotation, rect: Rect) fails { Error } {
     core_annotation_markup_set_rect_diff(mut annot, rect)?
 }
 
-/// Sets markup annotation `/BE` cloud border effect (`HPDF_MarkupAnnot_SetCloudEffect`).
+/// Establece el efecto de borde de nube `/BE` en una anotación de marcado (`HPDF_MarkupAnnot_SetCloudEffect`).
 priv fn markup_annot_set_cloud_effect(
     mut annot: Annotation,
     cloud_intensity: i32
@@ -2650,7 +2662,7 @@ priv fn markup_annot_set_cloud_effect(
     core_annotation_markup_set_cloud_effect(mut annot, cloud_intensity)?
 }
 
-/// Sets markup annotation `/IC` interior RGB color (`HPDF_MarkupAnnot_SetInteriorRGBColor`).
+/// Establece el color interior RGB `/IC` en una anotación de marcado (`HPDF_MarkupAnnot_SetInteriorRGBColor`).
 priv fn markup_annot_set_interior_rgb_color(
     mut annot: Annotation,
     color: RgbColor
@@ -2658,7 +2670,7 @@ priv fn markup_annot_set_interior_rgb_color(
     core_annotation_markup_set_interior_rgb_color(mut annot, color)?
 }
 
-/// Sets markup annotation `/IC` interior CMYK color (`HPDF_MarkupAnnot_SetInteriorCMYKColor`).
+/// Establece el color interior CMYK `/IC` en una anotación de marcado (`HPDF_MarkupAnnot_SetInteriorCMYKColor`).
 priv fn markup_annot_set_interior_cmyk_color(
     mut annot: Annotation,
     color: CmykColor
@@ -2666,17 +2678,17 @@ priv fn markup_annot_set_interior_cmyk_color(
     core_annotation_markup_set_interior_cmyk_color(mut annot, color)?
 }
 
-/// Sets markup annotation `/IC` interior Gray color (`HPDF_MarkupAnnot_SetInteriorGrayColor`).
+/// Establece el color interior en escala de grises `/IC` en una anotación de marcado (`HPDF_MarkupAnnot_SetInteriorGrayColor`).
 priv fn markup_annot_set_interior_gray_color(mut annot: Annotation, color: f32) fails { Error } {
     core_annotation_markup_set_interior_gray_color(mut annot, color)?
 }
 
-/// Sets markup annotation `/IC` interior transparent (`HPDF_MarkupAnnot_SetInteriorTransparent`).
+/// Establece el interior transparente `/IC` en una anotación de marcado (`HPDF_MarkupAnnot_SetInteriorTransparent`).
 priv fn markup_annot_set_interior_transparent(mut annot: Annotation) fails { Error } {
     core_annotation_markup_set_interior_transparent(mut annot)?
 }
 
-/// Sets `/QuadPoints` on a text markup annotation (`HPDF_TextMarkupAnnot_SetQuadPoints`).
+/// Establece `/QuadPoints` en una anotación de marcado de texto (`HPDF_TextMarkupAnnot_SetQuadPoints`).
 priv fn text_markup_annot_set_quad_points(
     mut annot: Annotation,
     lb: Point,
@@ -2687,7 +2699,7 @@ priv fn text_markup_annot_set_quad_points(
     core_annotation_text_markup_set_quad_points(mut annot, lb, rb, lt, rt)?
 }
 
-/// Sets `/LE` line ending styles on a FreeText annotation (`HPDF_FreeTextAnnot_SetLineEndingStyle`).
+/// Establece los estilos de extremo de línea `/LE` en una anotación `FreeText` (`HPDF_FreeTextAnnot_SetLineEndingStyle`).
 priv fn free_text_annot_set_line_ending_style(
     mut annot: Annotation,
     start_style: LineAnnotEndingStyle,
@@ -2696,12 +2708,12 @@ priv fn free_text_annot_set_line_ending_style(
     core_annotation_free_text_set_line_ending_style(mut annot, start_style, end_style)?
 }
 
-/// Sets `/DS` default style string on a FreeText annotation (`HPDF_FreeTextAnnot_SetDefaultStyle`).
+/// Establece la cadena de estilo por defecto `/DS` en una anotación `FreeText` (`HPDF_FreeTextAnnot_SetDefaultStyle`).
 priv fn free_text_annot_set_default_style(mut annot: Annotation, style: str) fails { Error } {
     core_annotation_free_text_set_default_style(mut annot, style)?
 }
 
-/// Sets a 3-point callout line `/CL` on a FreeText annotation (`HPDF_FreeTextAnnot_Set3PointCalloutLine`).
+/// Establece una línea de llamada `/CL` de 3 puntos en una anotación `FreeText` (`HPDF_FreeTextAnnot_Set3PointCalloutLine`).
 priv fn free_text_annot_set_3point_callout_line(
     mut annot: Annotation,
     start_pt: Point,
@@ -2711,7 +2723,7 @@ priv fn free_text_annot_set_3point_callout_line(
     core_annotation_free_text_set_3point_callout_line(mut annot, start_pt, knee_pt, end_pt)?
 }
 
-/// Sets a 2-point callout line `/CL` on a FreeText annotation (`HPDF_FreeTextAnnot_Set2PointCalloutLine`).
+/// Establece una línea de llamada `/CL` de 2 puntos en una anotación `FreeText` (`HPDF_FreeTextAnnot_Set2PointCalloutLine`).
 priv fn free_text_annot_set_2point_callout_line(
     mut annot: Annotation,
     start_pt: Point,
@@ -2720,7 +2732,7 @@ priv fn free_text_annot_set_2point_callout_line(
     core_annotation_free_text_set_2point_callout_line(mut annot, start_pt, end_pt)?
 }
 
-/// Sets `/L` endpoints and `/LE` styles on a Line annotation (`HPDF_LineAnnot_SetPosition`).
+/// Establece los puntos `/L` y estilos `/LE` en una anotación `Line` (`HPDF_LineAnnot_SetPosition`).
 priv fn line_annot_set_position(
     mut annot: Annotation,
     start_pt: Point,
@@ -2731,7 +2743,7 @@ priv fn line_annot_set_position(
     core_annotation_line_set_position(mut annot, start_pt, start_style, end_pt, end_style)?
 }
 
-/// Sets leader line lengths on a Line annotation (`HPDF_LineAnnot_SetLeader`).
+/// Establece las longitudes de líneas guía en una anotación `Line` (`HPDF_LineAnnot_SetLeader`).
 priv fn line_annot_set_leader(
     mut annot: Annotation,
     leader_len: i32,
@@ -2741,7 +2753,7 @@ priv fn line_annot_set_leader(
     core_annotation_line_set_leader(mut annot, leader_len, leader_ext_len, leader_offset_len)?
 }
 
-/// Sets caption options on a Line annotation (`HPDF_LineAnnot_SetCaption`).
+/// Establece las opciones de leyenda en una anotación `Line` (`HPDF_LineAnnot_SetCaption`).
 priv fn line_annot_set_caption(
     mut annot: Annotation,
     show_caption: bool,
@@ -2752,9 +2764,9 @@ priv fn line_annot_set_caption(
     core_annotation_line_set_caption(mut annot, show_caption, position, horz_offset, vert_offset)?
 }
 
-// --- Shading ---
+// --- Sombreados (`Shading`) ---
 
-/// Creates a Type-4 Free-Form Triangle Mesh shading (`HPDF_Shading_New`).
+/// Crea un sombreado de malla de triángulos de forma libre tipo 4 (`HPDF_Shading_New`).
 priv fn shading_new(
     mut doc: Document,
     shading_type: ShadingType,
@@ -2767,7 +2779,7 @@ priv fn shading_new(
     core_document_shading_new(mut doc, shading_type, color_space, x_min, x_max, y_min, y_max)?
 }
 
-/// Appends an RGB vertex to `shading` (`HPDF_Shading_AddVertexRGB`).
+/// Añade un vértice RGB a `shading` (`HPDF_Shading_AddVertexRGB`).
 priv fn shading_add_vertex_rgb(
     mut shading: Shading,
     edge_flag: ShadingEdgeFlag,
@@ -2780,12 +2792,12 @@ priv fn shading_add_vertex_rgb(
     core_shading_add_vertex_rgb(mut shading, edge_flag, x, y, r, g, b)?
 }
 
-/// Paints `shading` onto `page` (`HPDF_Page_SetShading`).
+/// Pinta `shading` sobre `page` (`HPDF_Page_SetShading`).
 priv fn page_set_shading(mut page: Page, shading: Shading) fails { Error } {
     core_page_set_shading(mut page, shading)?
 }
 
-/// Paints `doc.shadings[shading_idx]` onto `doc.pages_tree.pages[page_idx]` (`HPDF_Page_SetShading`).
+/// Pinta `doc.shadings[shading_idx]` sobre `doc.pages_tree.pages[page_idx]` (`HPDF_Page_SetShading`).
 priv fn doc_page_set_shading(
     mut doc: Document,
     page_idx: u64,
@@ -2794,14 +2806,14 @@ priv fn doc_page_set_shading(
     core_document_page_set_shading(mut doc, page_idx, shading_idx)?
 }
 
-// --- ExData & U3D / 3D Views / 3D Measures / JavaScript ---
+// --- ExData y U3D / Vistas 3D / Medidas 3D / JavaScript ---
 
-/// Creates an `ExData` dictionary (`HPDF_Page_Create3DAnnotExData`).
+/// Crea un diccionario `ExData` (`HPDF_Page_Create3DAnnotExData`).
 priv fn page_create_3d_annot_ex_data(mut doc: Document, page_idx: u64) -> u64 fails { Error } {
     core_document_page_create_3d_annot_ex_data(mut doc, page_idx)?
 }
 
-/// Binds `doc.measures_3d[measure_idx]` to `doc.exdatas[exdata_idx]` (`HPDF_3DAnnotExData_Set3DMeasurement`).
+/// Vincula `doc.measures_3d[measure_idx]` a `doc.exdatas[exdata_idx]` (`HPDF_3DAnnotExData_Set3DMeasurement`).
 priv fn doc_exdata_set_3d_measurement(
     mut doc: Document,
     exdata_idx: u64,
@@ -2810,12 +2822,12 @@ priv fn doc_exdata_set_3d_measurement(
     core_document_exdata_set_3d_measurement(mut doc, exdata_idx, measure_idx)?
 }
 
-/// Creates a JavaScript object on `doc` (`HPDF_CreateJavaScript`).
+/// Crea un objeto JavaScript en `doc` (`HPDF_CreateJavaScript`).
 priv fn create_javascript(mut doc: Document, code: str) -> u64 fails { Error } {
     core_document_create_javascript(mut doc, code)?
 }
 
-/// Loads a JavaScript source file onto `doc` (`HPDF_LoadJSFromFile`).
+/// Carga un archivo fuente JavaScript en `doc` (`HPDF_LoadJSFromFile`).
 priv fn load_js_from_file(
     mut doc: Document,
     filename: str
@@ -2823,12 +2835,12 @@ priv fn load_js_from_file(
     core_document_load_js_from_file(mut doc, filename)?
 }
 
-/// Loads a U3D/PRC model from memory (`HPDF_LoadU3DFromMem`).
+/// Carga un modelo U3D/PRC desde memoria (`HPDF_LoadU3DFromMem`).
 priv fn load_u3d_from_mem(mut doc: Document, data: [u8]) -> u64 fails { Error } {
     core_document_load_u3d_from_mem(mut doc, data)?
 }
 
-/// Loads a U3D/PRC model from file (`HPDF_LoadU3DFromFile`).
+/// Carga un modelo U3D/PRC desde archivo (`HPDF_LoadU3DFromFile`).
 priv fn load_u3d_from_file(
     mut doc: Document,
     filename: str
@@ -2836,17 +2848,17 @@ priv fn load_u3d_from_file(
     core_document_load_u3d_from_file(mut doc, filename)?
 }
 
-/// Creates an indirect `View3D` on `doc` (`HPDF_Create3DView`).
+/// Crea una vista indirecta `View3D` en `doc` (`HPDF_Create3DView`).
 priv fn create_3d_view(mut doc: Document, name: str) -> u64 fails { Error } {
     core_document_create_3d_view(mut doc, name)?
 }
 
-/// Creates a direct standalone `View3D` (`HPDF_Create3DView` without registration).
+/// Crea una vista `View3D` directa independiente (`HPDF_Create3DView` sin registro).
 priv fn create_direct_3d_view(name: str) -> View3D fails { Error } {
     core_view_3d_create(name)?
 }
 
-/// Creates and attaches a `View3D` on `doc.u3ds[u3d_idx]` (`HPDF_Page_Create3DView`).
+/// Crea y adjunta una `View3D` a `doc.u3ds[u3d_idx]` (`HPDF_Page_Create3DView`).
 priv fn page_create_3d_view(
     mut doc: Document,
     page_idx: u64,
@@ -2857,7 +2869,7 @@ priv fn page_create_3d_view(
     core_document_page_create_3d_view(mut doc, page_idx, u3d_idx, annot3d_idx, name)?
 }
 
-/// Appends `doc.views_3d[view_idx]` to `doc.u3ds[u3d_idx]` (`HPDF_U3D_Add3DView`).
+/// Añade `doc.views_3d[view_idx]` a `doc.u3ds[u3d_idx]` (`HPDF_U3D_Add3DView`).
 priv fn doc_u3d_add_3d_view(
     mut doc: Document,
     u3d_idx: u64,
@@ -2866,7 +2878,7 @@ priv fn doc_u3d_add_3d_view(
     core_document_u3d_add_3d_view(mut doc, u3d_idx, view_idx)?
 }
 
-/// Binds an `/OnInstantiate` JavaScript reference to `doc.u3ds[u3d_idx]` (`HPDF_U3D_AddOnInstanciate`).
+/// Vincula una referencia JavaScript `/OnInstantiate` a `doc.u3ds[u3d_idx]` (`HPDF_U3D_AddOnInstanciate`).
 priv fn doc_u3d_add_on_instanciate(
     mut doc: Document,
     u3d_idx: u64,
@@ -2875,42 +2887,42 @@ priv fn doc_u3d_add_on_instanciate(
     core_document_u3d_add_on_instanciate(mut doc, u3d_idx, js_idx)?
 }
 
-/// Sets default 3D view name `/DV` on `u` (`HPDF_U3D_SetDefault3DView`).
+/// Establece el nombre de vista 3D por defecto `/DV` en `u` (`HPDF_U3D_SetDefault3DView`).
 priv fn u3d_set_default_3d_view(mut u: U3D, name: str) fails { Error } {
     core_u3d_set_default_3d_view(mut u, name)?
 }
 
-/// Creates a `Node3D` for `view` (`HPDF_3DView_CreateNode`).
+/// Crea un `Node3D` para `view` (`HPDF_3DView_CreateNode`).
 priv fn view_3d_create_node(view: View3D, name: str) -> Node3D fails { Error } {
     core_view_3d_create_node(view, name)?
 }
 
-/// Adds `node` to `view` (`HPDF_3DView_AddNode`).
+/// Añade `node` a `view` (`HPDF_3DView_AddNode`).
 priv fn view_3d_add_node(mut view: View3D, node: Node3D) fails { Error } {
     core_view_3d_add_node(mut view, node)?
 }
 
-/// Sets opacity on `node` (`HPDF_3DViewNode_SetOpacity`).
+/// Establece la opacidad en `node` (`HPDF_3DViewNode_SetOpacity`).
 priv fn view_3d_node_set_opacity(mut node: Node3D, opacity: f32) fails { Error } {
     core_node_3d_set_opacity(mut node, opacity)?
 }
 
-/// Sets visibility on `node` (`HPDF_3DViewNode_SetVisibility`).
+/// Establece la visibilidad en `node` (`HPDF_3DViewNode_SetVisibility`).
 priv fn view_3d_node_set_visibility(mut node: Node3D, visible: bool) fails { Error } {
     core_node_3d_set_visibility(mut node, visible)?
 }
 
-/// Sets 3D transform matrix on `node` (`HPDF_3DViewNode_SetMatrix`).
+/// Establece la matriz de transformación 3D en `node` (`HPDF_3DViewNode_SetMatrix`).
 priv fn view_3d_node_set_matrix(mut node: Node3D, mat: Matrix3D) fails { Error } {
     core_node_3d_set_matrix(mut node, mat)?
 }
 
-/// Sets lighting scheme on `view` (`HPDF_3DView_SetLighting`).
+/// Establece el esquema de iluminación en `view` (`HPDF_3DView_SetLighting`).
 priv fn view_3d_set_lighting(mut view: View3D, scheme: str) fails { Error } {
     core_view_3d_set_lighting(mut view, scheme)?
 }
 
-/// Sets background color on `view` (`HPDF_3DView_SetBackgroundColor`).
+/// Establece el color de fondo en `view` (`HPDF_3DView_SetBackgroundColor`).
 priv fn view_3d_set_background_color(
     mut view: View3D,
     r: f32,
@@ -2920,17 +2932,17 @@ priv fn view_3d_set_background_color(
     core_view_3d_set_background_color(mut view, r, g, b)?
 }
 
-/// Sets perspective projection on `view` (`HPDF_3DView_SetPerspectiveProjection`).
+/// Establece la proyección en perspectiva en `view` (`HPDF_3DView_SetPerspectiveProjection`).
 priv fn view_3d_set_perspective_projection(mut view: View3D, fov: f32) fails { Error } {
     core_view_3d_set_perspective_projection(mut view, fov)?
 }
 
-/// Sets orthogonal projection on `view` (`HPDF_3DView_SetOrthogonalProjection`).
+/// Establece la proyección ortogonal en `view` (`HPDF_3DView_SetOrthogonalProjection`).
 priv fn view_3d_set_orthogonal_projection(mut view: View3D, mag: f32) fails { Error } {
     core_view_3d_set_orthogonal_projection(mut view, mag)?
 }
 
-/// Sets camera transform on `view` (`HPDF_3DView_SetCamera`).
+/// Establece la transformación de cámara en `view` (`HPDF_3DView_SetCamera`).
 priv fn view_3d_set_camera(
     mut view: View3D,
     coox: f32,
@@ -2945,7 +2957,7 @@ priv fn view_3d_set_camera(
     core_view_3d_set_camera(mut view, coox, cooy, cooz, c2cx, c2cy, c2cz, roo, roll)?
 }
 
-/// Sets camera transform by matrix on `view` (`HPDF_3DView_SetCameraByMatrix`).
+/// Establece la transformación de cámara mediante matriz en `view` (`HPDF_3DView_SetCameraByMatrix`).
 priv fn view_3d_set_camera_by_matrix(
     mut view: View3D,
     mat: Matrix3D,
@@ -2954,7 +2966,7 @@ priv fn view_3d_set_camera_by_matrix(
     core_view_3d_set_camera_by_matrix(mut view, mat, co)?
 }
 
-/// Enables cross-section on `view` (`HPDF_3DView_SetCrossSectionOn`).
+/// Activa el plano de corte transversal en `view` (`HPDF_3DView_SetCrossSectionOn`).
 priv fn view_3d_set_cross_section_on(
     mut view: View3D,
     center: Point3D,
@@ -2966,12 +2978,12 @@ priv fn view_3d_set_cross_section_on(
     core_view_3d_set_cross_section_on(mut view, center, roll, pitch, opacity, show_intersection)?
 }
 
-/// Disables cross-section on `view` (`HPDF_3DView_SetCrossSectionOff`).
+/// Desactiva el plano de corte transversal en `view` (`HPDF_3DView_SetCrossSectionOff`).
 priv fn view_3d_set_cross_section_off(mut view: View3D) fails { Error } {
     core_view_3d_set_cross_section_off(mut view)?
 }
 
-/// Creates a 3DC 3D measurement (`HPDF_Page_Create3DC3DMeasure`).
+/// Crea una medición 3D de tipo 3DC (`HPDF_Page_Create3DC3DMeasure`).
 priv fn page_create_3dc_3d_measure(
     mut doc: Document,
     page_idx: u64,
@@ -2981,7 +2993,7 @@ priv fn page_create_3dc_3d_measure(
     core_document_page_create_3dc_3d_measure(mut doc, page_idx, first_anchor, text_anchor)?
 }
 
-/// Creates a PD3 3D measurement (`HPDF_Page_CreatePD33DMeasure`).
+/// Crea una medición 3D de tipo PD3 (`HPDF_Page_CreatePD33DMeasure`).
 priv fn page_create_pd3_3d_measure(
     mut doc: Document,
     page_idx: u64,
@@ -3007,7 +3019,7 @@ priv fn page_create_pd3_3d_measure(
     )?
 }
 
-/// Appends `doc.measures_3d[measure_idx]` to `doc.views_3d[view_idx]` (`HPDF_3DView_Add3DC3DMeasure`).
+/// Añade `doc.measures_3d[measure_idx]` a `doc.views_3d[view_idx]` (`HPDF_3DView_Add3DC3DMeasure`).
 priv fn doc_view_3d_add_3dc_3d_measure(
     mut doc: Document,
     view_idx: u64,
@@ -3016,7 +3028,7 @@ priv fn doc_view_3d_add_3dc_3d_measure(
     core_document_view_3d_add_3dc_3d_measure(mut doc, view_idx, measure_idx)?
 }
 
-/// Sets projection annotation `/S` on `doc.measures_3d[measure_idx]` (`HPDF_3DC3DMeasure_SetProjectionAnotation`).
+/// Establece la anotación de proyección `/S` en `doc.measures_3d[measure_idx]` (`HPDF_3DC3DMeasure_SetProjectionAnotation`).
 priv fn doc_measure_3dc_set_projection_annotation(
     mut doc: Document,
     measure_idx: u64,
@@ -3025,27 +3037,27 @@ priv fn doc_measure_3dc_set_projection_annotation(
     core_document_measure_3dc_set_projection_annotation(mut doc, measure_idx, annot_idx)?
 }
 
-/// Sets RGB color on `Measure3D` (`HPDF_3DMeasure_SetColor`).
+/// Establece el color RGB en `Measure3D` (`HPDF_3DMeasure_SetColor`).
 priv fn measure_3d_set_color(mut m: Measure3D, color: RgbColor) fails { Error } {
     core_measure_3d_set_color(mut m, color)?
 }
 
-/// Sets text size on `Measure3D` (`HPDF_3DMeasure_SetTextSize`).
+/// Establece el tamaño de texto en `Measure3D` (`HPDF_3DMeasure_SetTextSize`).
 priv fn measure_3d_set_text_size(mut m: Measure3D, text_size: f32) fails { Error } {
     core_measure_3d_set_text_size(mut m, text_size)?
 }
 
-/// Sets name on `Measure3D` (`HPDF_3DMeasure_SetName`).
+/// Establece el nombre en `Measure3D` (`HPDF_3DMeasure_SetName`).
 priv fn measure_3d_set_name(mut m: Measure3D, name: str) fails { Error } {
     core_measure_3d_set_name(mut m, name)?
 }
 
-/// Sets text box size on `Measure3D` (`HPDF_3DC3DMeasure_SetTextBoxSize`).
+/// Establece el tamaño de caja de texto en `Measure3D` (`HPDF_3DC3DMeasure_SetTextBoxSize`).
 priv fn measure_3dc_set_text_box_size(mut m: Measure3D, x: i32, y: i32) fails { Error } {
     core_measure_3d_set_text_box_size(mut m, x, y)?
 }
 
-/// Sets text on `Measure3D` (`HPDF_3DC3DMeasure_SetText`).
+/// Establece el texto en `Measure3D` (`HPDF_3DC3DMeasure_SetText`).
 priv fn measure_3dc_set_text(
     mut m: Measure3D,
     text: str,
@@ -3054,7 +3066,7 @@ priv fn measure_3dc_set_text(
     core_measure_3d_set_text(mut m, text, encoder)?
 }
 
-// --- F5 Unit & Milestone 5 Integration Tests ---
+// --- Pruebas unitarias F5 y de integración del Hito 5 ---
 
 test "public API F5 features coverage" {
     let doc = core_document_new()?
@@ -3066,11 +3078,11 @@ test "public API F5 features coverage" {
     core_page_text_out(mut doc.pages_tree.pages[p0], 72.0, 720.0, "F5 Public API Smoke")?
     core_page_end_text(mut doc.pages_tree.pages[p0])?
 
-    // Page labels
+    // Etiquetas de página (`PageLabels`)
     add_page_label_styled(mut doc, 0, .LowerRoman, 1, .Some("pre-"))?
     add_page_label_styled(mut doc, 1, .Decimal, 1, .None)?
 
-    // Destinations & OpenAction
+    // Destinos y OpenAction
     let dst0 = page_create_destination(mut doc, p0)?
     assert destination_validate(doc.destinations[dst0])
     destination_set_xyz(mut doc.destinations[dst0], 0.0, 792.0, 1.0)?
@@ -3078,7 +3090,7 @@ test "public API F5 features coverage" {
     destination_set_fit_h(mut doc.destinations[dst1], 750.0)?
     set_open_action_dest(mut doc, .Some(dst0))?
 
-    // Outlines
+    // Marcadores (`Outlines`)
     let root_bm = create_outline(mut doc, .None, "Chapters", .None)?
     let child_bm = create_outline(mut doc, .Some(root_bm), "Chapter 2", .None)?
     outline_set_destination(mut doc, child_bm, .Some(dst1))?
@@ -3089,7 +3101,7 @@ test "public API F5 features coverage" {
     assert outline_get_last(doc.outlines.items[root_bm]) == .Some(child_bm)
     assert outline_get_parent(doc.outlines.items[child_bm]) == .Some(root_bm)
 
-    // Annotations
+    // Anotaciones
     let t_annot = page_create_text_annot(
         mut doc, p0, Rect.new(50.0, 600.0, 80.0, 630.0), "Sticky Note", .None
     )?
@@ -3188,14 +3200,14 @@ test "public API F5 features coverage" {
     annot_set_flags(mut doc.annotations[sq], annot_flgs_bit(.Print))?
     annot_set_border_style(mut doc.annotations[sq], .Dashed, 1.0, 3, 2, 1)?
 
-    // Shading
+    // Sombreado (`Shading`)
     let sh_idx = shading_new(mut doc, .FreeFormTriangleMesh, .DeviceRgb, 70.0, 220.0, 240.0, 360.0)?
     shading_add_vertex_rgb(mut doc.shadings[sh_idx], .NoConnection, 70.0, 240.0, 255, 0, 0)?
     shading_add_vertex_rgb(mut doc.shadings[sh_idx], .NoConnection, 220.0, 240.0, 0, 255, 0)?
     shading_add_vertex_rgb(mut doc.shadings[sh_idx], .NoConnection, 145.0, 360.0, 0, 0, 255)?
     doc_page_set_shading(mut doc, p0, sh_idx)?
 
-    // Attachment
+    // Archivo adjunto (`Attachment`)
     let ef_idx = attach_file_from_mem(
         mut doc, "notes.txt", std.bytes.of_str("Attached payload bytes").view_of()
     )?
@@ -3223,7 +3235,7 @@ test "milestone 5 comprehensive F5 extras and PDF/A external validation" {
         let dir = std.r#test.TempDir.with_prefix("bpdf_m5_")?
         defer dir.close_quiet()
 
-        // 1. Rich 2-page PDF/A-3b document with F3 text + F4 image + F5 extras
+        // 1. Documento PDF/A-3b completo de 2 páginas con texto F3, imagen F4 y extras F5
         let doc = core_document_new()?
         core_document_set_info_attr(mut doc, .Title, "Milestone 5 Rich PDF/A-3b Document")?
         core_document_set_info_attr(mut doc, .Author, "bpdf test suite")?
@@ -3246,7 +3258,7 @@ test "milestone 5 comprehensive F5 extras and PDF/A external validation" {
         append_output_intents(mut doc, "sRGB", icc_idx)?
 
         let font = core_document_get_font(mut doc, "Helvetica", .None)?
-        // Synthetic 2x2 RGB raw image (F4)
+        // Imagen RGB sintética 2x2 en bruto (F4)
         let img_pixels: [u8; 12] = [
             255, 0, 0,
             0, 255, 0,
@@ -3260,7 +3272,7 @@ test "milestone 5 comprehensive F5 extras and PDF/A external validation" {
         core_page_set_size(mut doc.pages_tree.pages[p0], .A4, .Portrait)?
         core_page_set_size(mut doc.pages_tree.pages[p1], .A4, .Portrait)?
 
-        // Page 1 content (text + F4 image + F5 shading)
+        // Contenido de la página 1 (texto + imagen F4 + sombreado F5)
         core_page_set_font_and_size(mut doc.pages_tree.pages[p0], font, 16.0)?
         core_page_begin_text(mut doc.pages_tree.pages[p0])?
         core_page_text_out(mut doc.pages_tree.pages[p0], 72.0, 760.0, "Milestone 5 Page One: PDF/A-3b + Shading + Annots")?
@@ -3273,13 +3285,13 @@ test "milestone 5 comprehensive F5 extras and PDF/A external validation" {
         shading_add_vertex_rgb(mut doc.shadings[sh_idx], .NoConnection, 270.0, 700.0, 40, 80, 255)?
         doc_page_set_shading(mut doc, p0, sh_idx)?
 
-        // Page 2 content
+        // Contenido de la página 2
         core_page_set_font_and_size(mut doc.pages_tree.pages[p1], font, 14.0)?
         core_page_begin_text(mut doc.pages_tree.pages[p1])?
         core_page_text_out(mut doc.pages_tree.pages[p1], 72.0, 760.0, "Milestone 5 Page Two: Destination Target")?
         core_page_end_text(mut doc.pages_tree.pages[p1])?
 
-        // Page labels, Destinations, Outlines
+        // Etiquetas de página, destinos y marcadores
         add_page_label_styled(mut doc, 0, .LowerRoman, 1, .Some("cover-"))?
         add_page_label_styled(mut doc, 1, .Decimal, 1, .None)?
 
@@ -3296,7 +3308,7 @@ test "milestone 5 comprehensive F5 extras and PDF/A external validation" {
         outline_set_destination(mut doc, bm_p2, .Some(d1))?
         outline_set_opened(mut doc, bm_root, true)?
 
-        // Annotations (Link, URI, Text+Popup, Highlight, Stamp, Circle, Line, FreeText, Widget)
+        // Anotaciones (Link, URI, Text+Popup, Highlight, Stamp, Circle, Line, FreeText, Widget)
         let _lnk = page_create_link_annot(
             mut doc, p0, Rect.new(72.0, 520.0, 220.0, 540.0), .Some(d1)
         )?
@@ -3357,7 +3369,7 @@ test "milestone 5 comprehensive F5 extras and PDF/A external validation" {
         let raw = std.sys.Fs.read(pdfa_path)?
         let v = raw.view_of()
         let n = v.len()
-        // Structural validation of F5 extras, PDF/A, xref, startxref and EOF
+        // Validación estructural de extras F5, PDF/A, xref, startxref y EOF
         assert has_bytes(v, "%PDF-1.7\n")
         assert has_bytes(v, "/Type /Catalog")
         assert has_bytes(v, "/OpenAction")
@@ -3477,7 +3489,7 @@ test "milestone 5 comprehensive F5 extras and PDF/A external validation" {
             assert std.sys.Fs.exists(dir.join("m5_render-2.png")?)?
         }
 
-        // 2. Synthetic U3D 3DAnnot / 3DView / Node3D / 3DMeasure / ExData / JavaScript PDF
+        // 2. PDF sintético U3D con 3DAnnot / 3DView / Node3D / 3DMeasure / ExData / JavaScript
         let doc3d = core_document_new()?
         let p3d = core_document_add_page(mut doc3d)?
         let u3d_hdr: [u8; 24] = [
@@ -3556,7 +3568,7 @@ test "milestone 5 encrypted R2 and R3 PDF external validation" {
         let dir = std.r#test.TempDir.with_prefix("bpdf_m5_enc_")?
         defer dir.close_quiet()
 
-        // R3 (128-bit RC4) encrypted document with owner + user passwords and restricted permissions
+        // Documento cifrado con R3 (RC4 de 128 bits), contraseñas de propietario y usuario y permisos restringidos
         let doc_r3 = core_document_new()?
         core_document_set_info_attr(mut doc_r3, .Title, "Encrypted R3 Document")?
         let f_r3 = core_document_get_font(mut doc_r3, "Helvetica", .None)?
@@ -3592,18 +3604,18 @@ test "milestone 5 encrypted R2 and R3 PDF external validation" {
         let r3_xref_pos = std.bytes.find(rv, 0, rn, std.bytes.of_str("xref\n").view_of())
         assert r3_xref_pos < rn
         assert has_bytes(rv, "\nstartxref\n${r3_xref_pos}\n%%EOF\n")
-        // Plaintext secret string and title must be RC4-encrypted, not stored verbatim
+        // La cadena secreta y el título en texto claro deben ir cifrados con RC4, no literalmente
         assert std.bytes.find(rv, 0, rn, std.bytes.of_str("Secret R3 Payload Text").view_of()) == rn
         assert std.bytes.find(rv, 0, rn, std.bytes.of_str("Encrypted R3 Document").view_of()) == rn
 
         if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
-            // Opening without password must fail
+            // Abrir sin contraseña debe fallar
             let no_pw = std.sys.command("/usr/bin/pdfinfo")
             std.sys.arg(mut no_pw, r3_path)
             let no_res: Option<std.sys.Output> = try std.sys.Process.run(no_pw)
             assert no_res.is_none()
 
-            // Opening with user password must succeed and show Encrypted: yes
+            // Abrir con contraseña de usuario debe tener éxito y mostrar Encrypted: yes
             let with_pw = std.sys.command("/usr/bin/pdfinfo")
             std.sys.arg(mut with_pw, "-upw")
             std.sys.arg(mut with_pw, "user_r3")
@@ -3613,7 +3625,7 @@ test "milestone 5 encrypted R2 and R3 PDF external validation" {
             assert info_out.stdout.contains("yes")
             assert info_out.stdout.contains("Encrypted R3 Document")
 
-            // Owner password also unlocks the document
+            // La contraseña de propietario también desbloquea el documento
             let with_opw = std.sys.command("/usr/bin/pdfinfo")
             std.sys.arg(mut with_opw, "-opw")
             std.sys.arg(mut with_opw, "owner_r3")
@@ -3641,7 +3653,7 @@ test "milestone 5 encrypted R2 and R3 PDF external validation" {
             assert gs_r3_out.stderr.is_empty()
         }
 
-        // R2 (40-bit RC4) encrypted document
+        // Documento cifrado con R2 (RC4 de 40 bits)
         let doc_r2 = core_document_new()?
         core_document_set_info_attr(mut doc_r2, .Title, "Encrypted R2 Document")?
         let f_r2 = core_document_get_font(mut doc_r2, "Helvetica", .None)?
@@ -3673,12 +3685,12 @@ test "milestone 5 encrypted R2 and R3 PDF external validation" {
         let r2_xref_pos = std.bytes.find(r2v, 0, r2n, std.bytes.of_str("xref\n").view_of())
         assert r2_xref_pos < r2n
         assert has_bytes(r2v, "\nstartxref\n${r2_xref_pos}\n%%EOF\n")
-        // Plaintext must not leak in the R2 (40-bit) file either
+        // El texto claro tampoco debe filtrarse en el archivo R2 (40 bits)
         assert std.bytes.find(r2v, 0, r2n, std.bytes.of_str("Secret R2 Payload Text").view_of()) == r2n
         assert std.bytes.find(r2v, 0, r2n, std.bytes.of_str("Encrypted R2 Document").view_of()) == r2n
 
         if std.sys.Fs.exists("/usr/bin/pdfinfo")? {
-            // Opening without password must fail for R2 too
+            // Abrir sin contraseña también debe fallar en R2
             let no_pw_r2 = std.sys.command("/usr/bin/pdfinfo")
             std.sys.arg(mut no_pw_r2, r2_path)
             let no_res_r2: Option<std.sys.Output> = try std.sys.Process.run(no_pw_r2)
@@ -3716,22 +3728,22 @@ test "milestone 5 encrypted R2 and R3 PDF external validation" {
 }
 
 // =========================================================================
-// F6 Public API & Milestone 6 Tests (CJK CID Fonts and CMap Encoders)
+// Pruebas F6 y del Hito 6 (fuentes CID CJK y codificadores CMap)
 // =========================================================================
 
 test "public API F6 CJK error cases, vertical writing, JWW, and TTF with CMap" {
     provide { std.sys.Host } {
         let doc = new_document()?
 
-        // Unregistered CJK fonts & encoders must fail
+        // Las fuentes y codificadores CJK no registrados deben fallar
         assert (try get_font(mut doc, FONT_MS_MINCHO, .Some(ENCODING_90MS_RKSJ_H))).err() == .Some(.InvalidFontName)
         use_jp_fonts(mut doc)?
         assert (try get_font(mut doc, FONT_MS_MINCHO, .Some(ENCODING_90MS_RKSJ_H))).err() == .Some(.InvalidEncodingName)
         use_jp_encodings(mut doc)?
 
-        // Default encoding (None -> StandardEncoding) is single-byte -> fails InvalidEncoderType
+        // La codificación por defecto (None -> StandardEncoding) es de un byte -> falla con InvalidEncoderType
         assert (try get_font(mut doc, FONT_MS_MINCHO, .None)).err() == .Some(.InvalidEncoderType)
-        // Base14 font with DoubleByte encoder -> fails InvalidEncoderType
+        // Fuente Base14 con codificador DoubleByte -> falla con InvalidEncoderType
         assert (try get_font(mut doc, FONT_HELVETICA, .Some(ENCODING_90MS_RKSJ_H))).err() == .Some(.InvalidEncoderType)
 
         let f_mincho = get_font(mut doc, FONT_MS_MINCHO, .Some(ENCODING_90MS_RKSJ_H))?
@@ -3748,7 +3760,7 @@ test "public API F6 CJK error cases, vertical writing, JWW, and TTF with CMap" {
         assert encoder_check_jww_line_head(enc_sjis, 0x8142)
         assert !encoder_check_jww_line_head(enc_sjis, 0x82A0)
 
-        // Vertical writing mode check: 2 chars * 1000 (-dw2) at 12pt -> 24pt downward
+        // Verificación de modo de escritura vertical: 2 caracteres * 1000 (-dw2) a 12pt -> 24pt hacia abajo
         let f_vert = get_font(mut doc, FONT_MS_MINCHO, .Some(ENCODING_90MS_RKSJ_V))?
         assert encoder_get_writing_mode(f_vert.encoder) == .Vertical
         let p = add_page(mut doc)?
@@ -3762,7 +3774,7 @@ test "public API F6 CJK error cases, vertical writing, JWW, and TTF with CMap" {
         assert doc.pages_tree.pages[p].text_pos.y < 680.0
         page_end_text(mut doc.pages_tree.pages[p])?
 
-        // TrueType font combined with CJK CMap encoder (`Type0Tt` + embedded `/CMap` stream)
+        // Fuente TrueType combinada con codificador CMap CJK (`Type0Tt` + flujo `/CMap` embebido)
         let tt_name = load_ttfont_from_file(mut doc, "upstream/libharu/demo/ttfont/PenguinAttack.ttf", true)?
         let f_tt_cjk = get_font(mut doc, tt_name, .Some(ENCODING_90MSP_RKSJ_H))?
         assert f_tt_cjk.font_type == .Type0Tt
@@ -3782,6 +3794,7 @@ test "public API F6 CJK error cases, vertical writing, JWW, and TTF with CMap" {
     }
 }
 
+/// Extrae el último token de la línea de salida de `pdfinfo` que comienza con `label`.
 priv fn pdfinfo_line_last_token(stdout: str, label: str) -> Option<str> {
     let lines = std.text.split(stdout, "\n")
     for i in 0..lines.len() {
@@ -3795,6 +3808,7 @@ priv fn pdfinfo_line_last_token(stdout: str, label: str) -> Option<str> {
     .None
 }
 
+/// Verifica la estructura básica de un PDF con fuente CID CJK (`/Type0`, `/CIDFontType0`, `xref`, `startxref`).
 priv fn validate_cjk_pdf_basics(raw: [u8], cmap_name: str, ordering: str, base_font: str) {
     assert has_bytes(raw, "%PDF-1.")
     assert has_bytes(raw, "/Type /Font")
@@ -3821,7 +3835,7 @@ test "milestone 6 CJK PDFs (JP, KR, CNS, CNT) structural and external pdfinfo/gs
         let dir = std.r#test.TempDir.with_prefix("bpdf-m6-")?
         defer dir.close_quiet()
 
-        // Encoded byte samples matching CP932, EUC-JP, CP949, GBK, Big5
+        // Muestras de bytes codificados compatibles con CP932, EUC-JP, CP949, GBK y Big5
         let jp_sjis: [u8; 30] = [
             0x93, 0xFA, 0x96, 0x7B, 0x8C, 0xEA, 0x83, 0x65, 0x83, 0x58, 0x83, 0x67,
             0x81, 0x46, 0x82, 0xB1, 0x82, 0xF1, 0x82, 0xC9, 0x82, 0xBF, 0x82, 0xCD,
@@ -3845,7 +3859,7 @@ test "milestone 6 CJK PDFs (JP, KR, CNS, CNT) structural and external pdfinfo/gs
             0xA1, 0x47, 0xA7, 0x41, 0xA6, 0x6E, 0xA5, 0x40, 0xAC, 0xC9, 0xA1, 0x49,
         ]
 
-        // 1. Per-language JP PDF (horizontal, vertical, EUC-H, BoldItalic, outline, /Info)
+        // 1. PDF JP por idioma (horizontal, vertical, EUC-H, BoldItalic, marcador, /Info)
         let doc_jp = new_document_with_compression(COMP_ALL)?
         use_jp_fonts(mut doc_jp)?
         use_jp_encodings(mut doc_jp)?
@@ -3874,7 +3888,7 @@ test "milestone 6 CJK PDFs (JP, KR, CNS, CNT) structural and external pdfinfo/gs
         assert has_bytes(jp_bytes.view_of(), "/BaseFont /MS-Gothic,BoldItalic")
         assert has_bytes(jp_bytes.view_of(), "/Encoding /EUC-H")
 
-        // 2. Per-language KR PDF
+        // 2. PDF KR por idioma
         let doc_kr = new_document_with_compression(COMP_ALL)?
         use_kr_fonts(mut doc_kr)?
         use_kr_encodings(mut doc_kr)?
@@ -3895,7 +3909,7 @@ test "milestone 6 CJK PDFs (JP, KR, CNS, CNT) structural and external pdfinfo/gs
         validate_cjk_pdf_basics(kr_bytes.view_of(), "KSCms-UHC-H", "Korea1", "Batang")
         assert has_bytes(kr_bytes.view_of(), "/BaseFont /Dotum,Bold")
 
-        // 3. Per-language CNS (Simplified Chinese) PDF
+        // 3. PDF CNS (chino simplificado) por idioma
         let doc_cns = new_document_with_compression(COMP_ALL)?
         use_cns_fonts(mut doc_cns)?
         use_cns_encodings(mut doc_cns)?
@@ -3914,7 +3928,7 @@ test "milestone 6 CJK PDFs (JP, KR, CNS, CNT) structural and external pdfinfo/gs
         validate_cjk_pdf_basics(cns_bytes.view_of(), "GBK-EUC-H", "GB1", "SimSun")
         assert has_bytes(cns_bytes.view_of(), "/BaseFont /SimHei,Italic")
 
-        // 4. Per-language CNT (Traditional Chinese) PDF
+        // 4. PDF CNT (chino tradicional) por idioma
         let doc_cnt = new_document_with_compression(COMP_ALL)?
         use_cnt_fonts(mut doc_cnt)?
         use_cnt_encodings(mut doc_cnt)?
@@ -3934,7 +3948,7 @@ test "milestone 6 CJK PDFs (JP, KR, CNS, CNT) structural and external pdfinfo/gs
         assert has_bytes(cnt_bytes.view_of(), "/BaseFont /MingLiU,Bold")
         assert has_bytes(cnt_bytes.view_of(), "/Encoding /ETen-B5-V")
 
-        // 5. Combined 4-page multipage CJK PDF (all 4 languages + Base14 headings)
+        // 5. PDF multipágina combinado de 4 páginas CJK (los 4 idiomas + encabezados Base14)
         let doc_all = new_document_with_compression(COMP_ALL)?
         set_info_attr(mut doc_all, .Title, "bpdf Milestone 6 CJK Multipage")?
         use_jp_fonts(mut doc_all)?
@@ -3975,7 +3989,7 @@ test "milestone 6 CJK PDFs (JP, KR, CNS, CNT) structural and external pdfinfo/gs
         assert has_bytes(all_bytes.view_of(), "/Ordering (GB1)")
         assert has_bytes(all_bytes.view_of(), "/Ordering (CNS1)")
 
-        // External tools validation: pdfinfo, gs, pdftotext, pdftoppm
+        // Validación con herramientas externas: pdfinfo, gs, pdftotext, pdftoppm
         let pdf_paths: [str; 5] = [
             jp_path.clone(), kr_path.clone(), cns_path.clone(), cnt_path.clone(), all_path.clone(),
         ]

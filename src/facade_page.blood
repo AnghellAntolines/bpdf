@@ -1,21 +1,25 @@
 namespace bpdf
 
-// Friendly page session: text, shapes, paths, images, links, bookmarks and
-// page-level metadata. All methods delegate to the core operators.
+// Sesión de página amigable (`PdfPage`): texto, formas geométricas, trazados vectoriales
+// (paths), imágenes, enlaces, marcadores y metadatos de página. Todos sus métodos
+// delegan directamente en los operadores optimizados del núcleo.
 
-/// Stable handle to a page created by the facade (copyable, no internal index exposed).
+/// Identificador estable de una página creada en la fachada (copiable, sin exponer índices internos).
 @derive(Copy, Eq, Show)
 pub struct PageId {
     priv idx: u64,
 }
 
-/// Stable handle to an image registered in the facade document.
+/// Identificador estable de una imagen registrada en el documento (reutilizable entre páginas).
 @derive(Copy, Eq, Show)
 pub struct ImageId {
     priv idx: u64,
 }
 
-/// A page session owning the facade document state until `finish()`.
+/// Sesión de página que posee temporalmente el estado del documento hasta llamar a `finish()`.
+///
+/// Las coordenadas 2D de página usan puntos PDF (`1 pt = 1/72"`), con origen `(0, 0)`
+/// en la esquina inferior izquierda.
 ///
 /// ```
 /// let p = pdf.begin_page(.A4)?
@@ -30,7 +34,7 @@ pub struct PdfPage {
     priv orientation: PageOrientation,
 }
 
-/// Graphics style for filled/stroked shapes.
+/// Estilo gráfico para figuras con relleno y/o contorno.
 @derive(Copy, Show)
 pub struct ShapeStyle {
     pub fill: Option<Color>,
@@ -38,27 +42,27 @@ pub struct ShapeStyle {
     pub line_width: f32,
 }
 
-/// Filled shape style without a border.
+/// Estilo de figura rellena sin borde.
 pub fn ShapeStyle.filled(color: Color) -> ShapeStyle {
     ShapeStyle { fill: .Some(color), stroke: .None, line_width: 1.0 }
 }
 
-/// Outlined shape style without fill.
+/// Estilo de figura solo con trazo de contorno (sin relleno).
 pub fn ShapeStyle.outlined(color: Color, width: f32) -> ShapeStyle {
     ShapeStyle { fill: .None, stroke: .Some(color), line_width: width }
 }
 
-/// Shape with both fill and stroke.
+/// Estilo de figura con relleno y trazo de contorno simultáneos.
 pub fn ShapeStyle.both(fill: Color, stroke: Color, width: f32) -> ShapeStyle {
     ShapeStyle { fill: .Some(fill), stroke: .Some(stroke), line_width: width }
 }
 
-/// Default outline shape style (1 pt black border).
+/// Estilo de contorno por defecto (borde negro de 1 pt).
 pub fn ShapeStyle.default() -> ShapeStyle {
     ShapeStyle.outlined(Color.black(), 1.0)
 }
 
-/// Path operation recorded by the `PdfPath` builder.
+/// Operación individual de trazado grabada por el constructor `PdfPath`.
 @derive(Copy, Show)
 pub enum PathOp {
     MoveTo { x: f32, y: f32 },
@@ -69,7 +73,10 @@ pub enum PathOp {
     Close,
 }
 
-/// Fluent vector path builder independent of the page.
+/// Constructor fluido de trazados vectoriales independiente de la página.
+///
+/// Permite construir la secuencia de curvas/segmentos y luego pintarla con
+/// `fill_path`, `stroke_path`, `fill_stroke_path` o `draw_path`.
 ///
 /// ```
 /// let path = PdfPath.new()
@@ -82,26 +89,26 @@ pub struct PdfPath {
     pub ops: Vec<PathOp>,
 }
 
-/// Creates an empty path.
+/// Crea un trazado vectorial vacío.
 pub fn PdfPath.new() -> PdfPath {
     PdfPath { ops: Vec.new() }
 }
 
-/// Adds a `moveto` operation, returning the updated path.
+/// Añade una operación `moveto` y devuelve el trazado actualizado.
 pub fn PdfPath.move_to(move path: PdfPath, x: f32, y: f32) -> PdfPath {
     let out = path
     out.ops.push(PathOp.MoveTo { x: x, y: y })
     out
 }
 
-/// Adds a `lineto` operation, returning the updated path.
+/// Añade una operación `lineto` y devuelve el trazado actualizado.
 pub fn PdfPath.line_to(move path: PdfPath, x: f32, y: f32) -> PdfPath {
     let out = path
     out.ops.push(PathOp.LineTo { x: x, y: y })
     out
 }
 
-/// Adds a cubic Bézier curve, returning the updated path.
+/// Añade una curva de Bézier cúbica `(c)` y devuelve el trazado actualizado.
 pub fn PdfPath.curve_to(
     move path: PdfPath,
     x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32
@@ -111,28 +118,28 @@ pub fn PdfPath.curve_to(
     out
 }
 
-/// Adds a smooth cubic curve using the current point as first control point.
+/// Añade una curva cúbica suave usando el punto actual como primer punto de control (`v`).
 pub fn PdfPath.curve_to_smooth(move path: PdfPath, x2: f32, y2: f32, x3: f32, y3: f32) -> PdfPath {
     let out = path
     out.ops.push(PathOp.CurveTo2 { x2: x2, y2: y2, x3: x3, y3: y3 })
     out
 }
 
-/// Adds a smooth cubic curve using `(x1, y1)` as second control point.
+/// Añade una curva cúbica suave usando `(x1, y1)` como segundo punto de control (`y`).
 pub fn PdfPath.curve_to_smooth2(move path: PdfPath, x1: f32, y1: f32, x3: f32, y3: f32) -> PdfPath {
     let out = path
     out.ops.push(PathOp.CurveTo3 { x1: x1, y1: y1, x3: x3, y3: y3 })
     out
 }
 
-/// Closes the current subpath, returning the updated path.
+/// Cierra el subtrazado actual (`h`) y devuelve el trazado actualizado.
 pub fn PdfPath.close(move path: PdfPath) -> PdfPath {
     let out = path
     out.ops.push(PathOp.Close)
     out
 }
 
-// --- Type conversions ---
+// --- Conversiones de tipos ---
 
 priv fn map_text_align(align: TextAlign) -> TextAlignment {
     match align {
@@ -172,7 +179,7 @@ priv fn validate_positive(value: f32, what: str) fails { PdfError } {
     }
 }
 
-// --- Color and state helpers ---
+// --- Auxiliares de color y estado gráfico ---
 
 priv fn set_fill_on_page(mut page: Page, color: Color) fails { PdfError } {
     match color {
@@ -202,7 +209,7 @@ priv fn set_stroke_on_page(mut page: Page, color: Color) fails { PdfError } {
     }
 }
 
-/// Closes an implicit facade text object before a non-text page operator.
+/// Cierra un objeto de texto implícito abierto por la fachada antes de un operador no textual.
 priv fn close_implicit_text_page(mut page: Page) {
     if page.gmode == GMODE_TEXT_OBJECT && page.implicit_text {
         match try core_page_end_text(mut page) {
@@ -212,7 +219,7 @@ priv fn close_implicit_text_page(mut page: Page) {
     }
 }
 
-/// Closes an implicit facade text object on the current `PdfPage`.
+/// Cierra el objeto de texto implícito en la `PdfPage` actual si sigue abierto.
 priv fn close_implicit_text(mut p: PdfPage) {
     close_implicit_text_page(mut p.state.doc.pages_tree.pages[p.page_idx])
 }
@@ -293,9 +300,9 @@ priv fn apply_text_style_slow(
     }
 }
 
-// --- Text encoding ---
+// --- Codificación de texto ---
 
-/// Converts a UTF-8 `str` into the byte sequence expected by `font`'s encoder.
+/// Convierte un `str` UTF-8 en la secuencia de bytes esperada por el encoder de `font`.
 priv fn encode_text_for_font(font: Font, text: str) -> Vec<u8> {
     if font.font_type is .Type0Tt | .Type0Cid {
         if font.encoder.is_utf8 {
@@ -359,7 +366,7 @@ priv fn encode_text_for_font(font: Font, text: str) -> Vec<u8> {
     std.bytes.of_str(text)
 }
 
-// --- Internal document-level text operations ---
+// --- Operaciones internas de texto a nivel de documento ---
 
 @inline
 priv fn draw_text_with_font(
@@ -425,7 +432,7 @@ priv fn draw_text_rect_with_font(
     unwrap_core(move res, "ajustar texto en rectángulo")?
 }
 
-/// Draws `text` at `(x, y)`. Shared by `PdfPage.text` and footer finalization.
+/// Dibuja `text` en `(x, y)`. Compartido por `PdfPage.text` y la finalización del pie automático.
 priv fn draw_text_for_document(
     mut doc: Document,
     mut fonts: FontRegistry,
@@ -442,7 +449,7 @@ priv fn draw_text_for_document(
         fail pdf_error_from_core(.InvalidPage, "dibujar texto")
     }
     let raw: [u8] = text
-    // Printable ASCII with single-byte identity mapping: validate + measure + emit in one pass.
+    // ASCII imprimible con mapeo identidad monobyte: valida, mide y emite en una sola pasada.
     if mode == .Basic && fonts.entries[fi].encode.ascii_identity {
         if try_draw_ascii_identity_text(
             mut doc.pages_tree.pages[page_idx], font, raw, x, y, style,
@@ -468,7 +475,7 @@ priv fn draw_text_for_document(
             return
         }
     }
-    // Common ASCII text is mapped in one pass on a stack buffer (no allocation).
+    // El texto ASCII corto se mapea en una sola pasada usando búfer en pila (sin asignaciones).
     if raw.len() <= 512 {
         let buf: [u8; 512] = [0; 512]
         let ascii_only = if mode == .Cjk {
@@ -507,7 +514,7 @@ priv fn draw_text_for_document(
     )?
 }
 
-/// Draws `text` inside `rect` with alignment. Shared by facade page and auto footers.
+/// Dibuja `text` dentro de `rect` con alineación. Compartido por la fachada y los pies automáticos.
 priv fn draw_text_rect_for_document(
     mut doc: Document,
     mut fonts: FontRegistry,
@@ -580,51 +587,51 @@ priv fn draw_text_rect_for_document(
     )?
 }
 
-// --- PdfPage lifecycle and geometry ---
+// --- Ciclo de vida y geometría de `PdfPage` ---
 
-/// Returns a copyable `PageId` for linking and bookmarks.
+/// Devuelve un `PageId` copiable para crear enlaces internos y marcadores.
 pub fn PdfPage.id(p: PdfPage) -> PageId {
     PageId { idx: p.page_idx }
 }
 
-/// Returns the current page width in points.
+/// Devuelve el ancho de la página actual en puntos PDF.
 pub fn PdfPage.width(p: PdfPage) -> f32 {
     let page = p.state.doc.pages_tree.pages[p.page_idx]
     core_page_get_width(page)
 }
 
-/// Returns the current page height in points.
+/// Devuelve el alto de la página actual en puntos PDF.
 pub fn PdfPage.height(p: PdfPage) -> f32 {
     let page = p.state.doc.pages_tree.pages[p.page_idx]
     core_page_get_height(page)
 }
 
-/// Returns the current page margins.
+/// Devuelve los márgenes activos de la página actual.
 pub fn PdfPage.margins(p: PdfPage) -> Margins {
     p.margins
 }
 
-/// Replaces the page margins; they define the content area for layout helpers.
+/// Reemplaza los márgenes de la página; definen el área útil para los auxiliares de maquetación.
 pub fn PdfPage.set_margins(mut p: PdfPage, margins: Margins) {
     p.margins = margins
 }
 
-/// Sets uniform margins on every side.
+/// Establece márgenes uniformes en los cuatro lados.
 pub fn PdfPage.set_margins_all(mut p: PdfPage, value: f32) {
     p.margins = Margins.all(value)
 }
 
-/// Content rectangle (page box minus margins).
+/// Rectángulo del área útil de contenido (caja de página menos márgenes).
 pub fn PdfPage.content_rect(mut p: PdfPage) -> Rect {
     let w = p.width()
     let h = p.height()
     Rect.new(p.margins.left, p.margins.bottom, w - p.margins.right, h - p.margins.top)
 }
 
-/// Appends another page of the same size/orientation and makes it current.
+/// Añade una nueva página con el mismo tamaño y orientación y la convierte en la página actual.
 ///
 /// ```
-/// p.next_page()? // p now draws on the new page
+/// p.next_page()? // `p` dibuja ahora sobre la página recién creada
 /// ```
 pub fn PdfPage.next_page(mut p: PdfPage) fails { PdfError } {
     let margins = p.margins
@@ -633,7 +640,7 @@ pub fn PdfPage.next_page(mut p: PdfPage) fails { PdfError } {
     append_page_internal(mut p, paper, orient, margins)?
 }
 
-/// Appends a page with an explicit paper size, keeping current margins.
+/// Añade una nueva página con tamaño de papel explícito manteniendo los márgenes actuales.
 pub fn PdfPage.new_page(mut p: PdfPage, size: PaperSize) fails { PdfError } {
     let margins = p.margins
     append_page_internal(mut p, size, .Portrait, margins)?
@@ -663,17 +670,17 @@ priv fn append_page_internal(
     p.margins = margins
 }
 
-/// Closes the page session and returns the document facade.
+/// Cierra la sesión de página y devuelve el documento `Pdf` propietario.
 pub fn PdfPage.finish(move p: PdfPage) -> Pdf {
     Pdf { state: p.state }
 }
 
-/// Alias of `PdfPage.finish`.
+/// Alias de `PdfPage.finish`.
 pub fn PdfPage.to_pdf(move p: PdfPage) -> Pdf {
     Pdf { state: p.state }
 }
 
-/// Sets the four margins explicitly (left, bottom, right, top).
+/// Establece los cuatro márgenes explícitamente `(izquierdo, inferior, derecho, superior)`.
 pub fn PdfPage.set_margins_sides(
     mut p: PdfPage,
     left: f32,
@@ -684,7 +691,7 @@ pub fn PdfPage.set_margins_sides(
     p.margins = Margins.new(left, bottom, right, top)
 }
 
-/// Computes fitted box for `ImageFit` inside a target rectangle.
+/// Calcula la caja de destino ajustada según `ImageFit` dentro del rectángulo objetivo.
 priv fn fit_rect_for_image(
     x: f32, y: f32, w: f32, h: f32,
     image_w: f32, image_h: f32,
@@ -715,9 +722,9 @@ priv fn fit_rect_for_image(
     }
 }
 
-// --- Text ---
+// --- Texto ---
 
-/// Draws `text` at PDF coordinates `(x, y)` with `style`.
+/// Dibuja `text` (UTF-8) en las coordenadas PDF `(x, y)` con el estilo `style`.
 pub fn PdfPage.text(
     mut p: PdfPage,
     x: f32,
@@ -736,7 +743,7 @@ pub fn PdfPage.text(
     )?
 }
 
-/// Draws `text` centered horizontally inside `rect`.
+/// Dibuja `text` centrado horizontalmente dentro de `rect`.
 pub fn PdfPage.text_centered(
     mut p: PdfPage,
     rect: Rect,
@@ -754,7 +761,7 @@ pub fn PdfPage.text_centered(
     )?
 }
 
-/// Draws `text` right-aligned inside `rect`.
+/// Dibuja `text` alineado a la derecha dentro de `rect`.
 pub fn PdfPage.text_right(
     mut p: PdfPage,
     rect: Rect,
@@ -772,7 +779,8 @@ pub fn PdfPage.text_right(
     )?
 }
 
-/// Draws a wrapped paragraph inside `rect` using the style alignment.
+/// Dibuja un párrafo con ajuste de línea dentro de `rect` usando la alineación del estilo.
+/// Devuelve el número de bytes consumidos.
 pub fn PdfPage.paragraph(
     mut p: PdfPage,
     rect: Rect,
@@ -803,7 +811,7 @@ pub fn PdfPage.paragraph(
     )?
 }
 
-/// Computes the rendered width of `text` in points for `style`.
+/// Calcula el ancho renderizado de `text` en puntos PDF para el estilo `style`.
 pub fn PdfPage.text_width(
     mut p: PdfPage,
     text: str,
@@ -818,7 +826,7 @@ pub fn PdfPage.text_width(
         + style.char_space * tw.numchars.to_f32()
 }
 
-/// Measures how many encoded bytes of `text` fit in `width`.
+/// Mide cuántos bytes codificados de `text` caben en `width` (devuelve `(bytes, ancho_real)`).
 pub fn PdfPage.measure_text(
     mut p: PdfPage,
     text: str,
@@ -842,7 +850,7 @@ pub fn PdfPage.measure_text(
     )?
 }
 
-/// Draws a bold title near the top-left content margin.
+/// Dibuja un título en negrita (Helvetica Bold 18 pt) junto al margen superior izquierdo.
 pub fn PdfPage.title(mut p: PdfPage, text: str) needs { std.sys.Fs } fails { PdfError } {
     let h = p.height()
     let y = h - p.margins.top - 18.0
@@ -858,19 +866,19 @@ pub fn PdfPage.title(mut p: PdfPage, text: str) needs { std.sys.Fs } fails { Pdf
     )?
 }
 
-// --- Shapes, colors and graphics state ---
+// --- Formas, colores y estado gráfico ---
 
-/// Sets the active fill color.
+/// Establece el color activo de relleno.
 pub fn PdfPage.set_fill(mut p: PdfPage, color: Color) fails { PdfError } {
     set_fill_on_page(mut p.state.doc.pages_tree.pages[p.page_idx], color)?
 }
 
-/// Sets the active stroke color.
+/// Establece el color activo de trazo (contorno).
 pub fn PdfPage.set_stroke(mut p: PdfPage, color: Color) fails { PdfError } {
     set_stroke_on_page(mut p.state.doc.pages_tree.pages[p.page_idx], color)?
 }
 
-/// Sets the active line width in points.
+/// Establece el grosor activo de línea en puntos PDF.
 pub fn PdfPage.set_line_width(mut p: PdfPage, width: f32) fails { PdfError } {
     unwrap_core(
         try core_page_set_line_width(mut p.state.doc.pages_tree.pages[p.page_idx], width),
@@ -878,7 +886,7 @@ pub fn PdfPage.set_line_width(mut p: PdfPage, width: f32) fails { PdfError } {
     )?
 }
 
-/// Saves the current graphics state.
+/// Guarda el estado gráfico actual en la pila (`q`).
 pub fn PdfPage.save(mut p: PdfPage) fails { PdfError } {
     close_implicit_text(mut p)
     unwrap_core(
@@ -887,7 +895,7 @@ pub fn PdfPage.save(mut p: PdfPage) fails { PdfError } {
     )?
 }
 
-/// Restores the last saved graphics state.
+/// Restaura el último estado gráfico guardado (`Q`).
 pub fn PdfPage.restore(mut p: PdfPage) fails { PdfError } {
     close_implicit_text(mut p)
     unwrap_core(
@@ -896,7 +904,7 @@ pub fn PdfPage.restore(mut p: PdfPage) fails { PdfError } {
     )?
 }
 
-/// Fills a rectangle.
+/// Dibuja un rectángulo relleno con `color`.
 pub fn PdfPage.fill_rect(
     mut p: PdfPage,
     rect: Rect,
@@ -914,7 +922,7 @@ pub fn PdfPage.fill_rect(
     unwrap_core(try core_page_fill(mut p.state.doc.pages_tree.pages[p.page_idx]), "rellenar rectángulo")?
 }
 
-/// Strokes a rectangle with the given color and line width.
+/// Dibuja el contorno de un rectángulo con el color y grosor indicados.
 pub fn PdfPage.stroke_rect(
     mut p: PdfPage,
     rect: Rect,
@@ -937,13 +945,13 @@ pub fn PdfPage.stroke_rect(
     unwrap_core(try core_page_stroke(mut p.state.doc.pages_tree.pages[p.page_idx]), "trazar rectángulo")?
 }
 
-/// Draws a rectangle with fill, stroke, or both.
+/// Dibuja un rectángulo con relleno, trazo o ambos según `style`.
 pub fn PdfPage.rect(mut p: PdfPage, rect: Rect, style: ShapeStyle) fails { PdfError } {
     validate_rect(rect)?
     paint_page_path(mut p.state.doc.pages_tree.pages[p.page_idx], style, true, rect)?
 }
 
-/// Draws a straight line.
+/// Dibuja un segmento recto entre `(x1, y1)` y `(x2, y2)`.
 pub fn PdfPage.line(
     mut p: PdfPage,
     x1: f32, y1: f32, x2: f32, y2: f32,
@@ -967,7 +975,7 @@ pub fn PdfPage.line(
     unwrap_core(try core_page_stroke(mut p.state.doc.pages_tree.pages[p.page_idx]), "trazar línea")?
 }
 
-/// Fills a circle centered at `(x, y)`.
+/// Dibuja un círculo relleno centrado en `(x, y)`.
 pub fn PdfPage.fill_circle(
     mut p: PdfPage, x: f32, y: f32, radius: f32, color: Color
 ) fails { PdfError } {
@@ -981,7 +989,7 @@ pub fn PdfPage.fill_circle(
     unwrap_core(try core_page_fill(mut p.state.doc.pages_tree.pages[p.page_idx]), "rellenar círculo")?
 }
 
-/// Strokes a circle centered at `(x, y)`.
+/// Dibuja el contorno de un círculo centrado en `(x, y)`.
 pub fn PdfPage.stroke_circle(
     mut p: PdfPage, x: f32, y: f32, radius: f32, color: Color, width: f32
 ) fails { PdfError } {
@@ -999,7 +1007,7 @@ pub fn PdfPage.stroke_circle(
     unwrap_core(try core_page_stroke(mut p.state.doc.pages_tree.pages[p.page_idx]), "trazar círculo")?
 }
 
-/// Draws a circle with fill and/or stroke style.
+/// Dibuja un círculo con el estilo `ShapeStyle` indicado.
 pub fn PdfPage.circle(
     mut p: PdfPage, x: f32, y: f32, radius: f32, style: ShapeStyle
 ) fails { PdfError } {
@@ -1012,7 +1020,7 @@ pub fn PdfPage.circle(
     paint_after_shape(mut p.state.doc.pages_tree.pages[p.page_idx], style)?
 }
 
-/// Fills an ellipse centered at `(x, y)`.
+/// Dibuja una elipse rellena centrada en `(x, y)` con semiejes `xray` y `yray`.
 pub fn PdfPage.fill_ellipse(
     mut p: PdfPage, x: f32, y: f32, xray: f32, yray: f32, color: Color
 ) fails { PdfError } {
@@ -1027,7 +1035,7 @@ pub fn PdfPage.fill_ellipse(
     unwrap_core(try core_page_fill(mut p.state.doc.pages_tree.pages[p.page_idx]), "rellenar elipse")?
 }
 
-/// Strokes an ellipse centered at `(x, y)`.
+/// Dibuja el contorno de una elipse centrada en `(x, y)`.
 pub fn PdfPage.stroke_ellipse(
     mut p: PdfPage, x: f32, y: f32, xray: f32, yray: f32, color: Color, width: f32
 ) fails { PdfError } {
@@ -1046,7 +1054,7 @@ pub fn PdfPage.stroke_ellipse(
     unwrap_core(try core_page_stroke(mut p.state.doc.pages_tree.pages[p.page_idx]), "trazar elipse")?
 }
 
-/// Draws an ellipse with fill and/or stroke style.
+/// Dibuja una elipse con el estilo `ShapeStyle` indicado.
 pub fn PdfPage.ellipse(
     mut p: PdfPage, x: f32, y: f32, xray: f32, yray: f32, style: ShapeStyle
 ) fails { PdfError } {
@@ -1060,7 +1068,7 @@ pub fn PdfPage.ellipse(
     paint_after_shape(mut p.state.doc.pages_tree.pages[p.page_idx], style)?
 }
 
-/// Returns a new empty path builder.
+/// Devuelve un nuevo constructor de trazado vectorial vacío (`PdfPath`).
 pub fn PdfPage.path(_p: PdfPage) -> PdfPath {
     PdfPath.new()
 }
@@ -1135,7 +1143,7 @@ priv fn paint_page_path(
     paint_after_shape(mut page, style)?
 }
 
-/// Fills a path with `color`.
+/// Rellena un trazado `PdfPath` con `color`.
 pub fn PdfPage.fill_path(mut p: PdfPage, path: PdfPath, color: Color) fails { PdfError } {
     apply_shape_paint(
         mut p.state.doc.pages_tree.pages[p.page_idx],
@@ -1145,7 +1153,7 @@ pub fn PdfPage.fill_path(mut p: PdfPage, path: PdfPath, color: Color) fails { Pd
     unwrap_core(try core_page_fill(mut p.state.doc.pages_tree.pages[p.page_idx]), "rellenar path")?
 }
 
-/// Strokes a path with `color` and `width`.
+/// Traza el contorno de un `PdfPath` con `color` y `width`.
 pub fn PdfPage.stroke_path(
     mut p: PdfPage, path: PdfPath, color: Color, width: f32
 ) fails { PdfError } {
@@ -1157,7 +1165,7 @@ pub fn PdfPage.stroke_path(
     unwrap_core(try core_page_stroke(mut p.state.doc.pages_tree.pages[p.page_idx]), "trazar path")?
 }
 
-/// Fills and strokes a path.
+/// Rellena y traza el contorno de un `PdfPath`.
 pub fn PdfPage.fill_stroke_path(
     mut p: PdfPage, path: PdfPath, fill: Color, stroke: Color, width: f32
 ) fails { PdfError } {
@@ -1172,16 +1180,16 @@ pub fn PdfPage.fill_stroke_path(
     )?
 }
 
-/// Paints a path using a `ShapeStyle`.
+/// Pinta un trazado `PdfPath` aplicando `ShapeStyle`.
 pub fn PdfPage.draw_path(mut p: PdfPage, path: PdfPath, style: ShapeStyle) fails { PdfError } {
     apply_shape_paint(mut p.state.doc.pages_tree.pages[p.page_idx], style)?
     replay_path(mut p.state.doc.pages_tree.pages[p.page_idx], path)?
     paint_after_shape(mut p.state.doc.pages_tree.pages[p.page_idx], style)?
 }
 
-// --- Images ---
+// --- Imágenes ---
 
-/// Detects PNG/JPEG from magic bytes; returns `.Auto` when unknown.
+/// Detecta PNG o JPEG a partir de su firma mágica; devuelve `.Auto` si no coincide.
 priv fn detect_image_format(data: [u8]) -> ImageFormat {
     if data.len() >= 8
         && data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47
@@ -1194,7 +1202,7 @@ priv fn detect_image_format(data: [u8]) -> ImageFormat {
     .Auto
 }
 
-/// Loads an image from memory and returns an `ImageId` reusable across pages.
+/// Carga una imagen desde memoria y devuelve un `ImageId` reutilizable entre páginas.
 pub fn PdfPage.load_image(
     mut p: PdfPage,
     bytes: [u8],
@@ -1226,7 +1234,7 @@ pub fn PdfPage.load_image(
     ImageId { idx: idx }
 }
 
-/// Loads an image from disk (PNG/JPEG detected automatically).
+/// Carga una imagen desde disco (detectando PNG o JPEG automáticamente).
 pub fn PdfPage.load_image_file(
     mut p: PdfPage,
     path: str
@@ -1283,21 +1291,21 @@ priv fn image_fit_draw(
     }
 }
 
-/// Draws a previously loaded image inside the given box.
+/// Dibuja una imagen previamente cargada dentro del rectángulo `(x, y, w, h)` según `fit`.
 pub fn PdfPage.image(
     mut p: PdfPage, id: ImageId, x: f32, y: f32, w: f32, h: f32, fit: ImageFit
 ) fails { PdfError } {
     image_fit_draw(mut p, id, x, y, w, h, fit)?
 }
 
-/// Alias of `PdfPage.image` (draws a loaded image handle).
+/// Alias de `PdfPage.image` (dibuja un identificador `ImageId` ya cargado).
 pub fn PdfPage.image_loaded(
     mut p: PdfPage, id: ImageId, x: f32, y: f32, w: f32, h: f32, fit: ImageFit
 ) fails { PdfError } {
     image_fit_draw(mut p, id, x, y, w, h, fit)?
 }
 
-/// Loads an image from disk and draws it in a single call.
+/// Carga una imagen desde disco y la dibuja en una sola llamada.
 pub fn PdfPage.image_file(
     mut p: PdfPage, path: str, x: f32, y: f32, w: f32, h: f32, fit: ImageFit
 ) needs { std.sys.Fs } fails { PdfError } {
@@ -1305,7 +1313,7 @@ pub fn PdfPage.image_file(
     image_fit_draw(mut p, id, x, y, w, h, fit)?
 }
 
-/// Loads an image from memory and draws it in a single call.
+/// Carga una imagen desde memoria y la dibuja en una sola llamada.
 pub fn PdfPage.image_memory(
     mut p: PdfPage,
     bytes: [u8],
@@ -1317,7 +1325,7 @@ pub fn PdfPage.image_memory(
     image_fit_draw(mut p, id, x, y, w, h, fit)?
 }
 
-/// Loads a raw pixel image from memory and draws it in a single call.
+/// Carga una imagen de píxeles sin comprimir desde memoria y la dibuja en una sola llamada.
 pub fn PdfPage.image_raw(
     mut p: PdfPage,
     bytes: [u8],
@@ -1343,7 +1351,7 @@ pub fn PdfPage.image_raw(
     image_fit_draw(mut p, id, x, y, w, h, fit)?
 }
 
-// --- Bookmarks, links, background and rotation ---
+// --- Marcadores, enlaces, fondo y rotación ---
 
 priv fn ensure_utf_encoder_registered(
     mut doc: Document,
@@ -1363,7 +1371,7 @@ priv fn ensure_utf_encoder_for_outline(
     unwrap_core(try core_document_get_encoder(mut doc, ENCODING_UTF8), "obtener encoder UTF-8")?
 }
 
-/// Creates a top-level bookmark targeting the current page; returns its outline index.
+/// Crea un marcador de nivel superior apuntando a la página actual y devuelve su índice.
 pub fn PdfPage.bookmark(mut p: PdfPage, title: str) -> u64 fails { PdfError } {
     ensure_utf_encoder_registered(mut p.state.doc, mut p.state.fonts)?
     unwrap_core(
@@ -1374,7 +1382,7 @@ pub fn PdfPage.bookmark(mut p: PdfPage, title: str) -> u64 fails { PdfError } {
     )?
 }
 
-/// Creates a nested bookmark under `parent` outline index.
+/// Crea un marcador anidado bajo el índice padre `parent`.
 pub fn PdfPage.bookmark_child(
     mut p: PdfPage, title: str, parent: u64, opened: bool
 ) -> u64 fails { PdfError } {
@@ -1387,7 +1395,7 @@ pub fn PdfPage.bookmark_child(
     )?
 }
 
-/// Adds a URI link annotation over `rect`.
+/// Añade una anotación de enlace URI externo sobre el rectángulo `rect`.
 pub fn PdfPage.link_uri(mut p: PdfPage, rect: Rect, url: str) fails { PdfError } {
     validate_rect(rect)?
     let _ = unwrap_core(
@@ -1396,7 +1404,7 @@ pub fn PdfPage.link_uri(mut p: PdfPage, rect: Rect, url: str) fails { PdfError }
     )?
 }
 
-/// Adds an internal link annotation over `rect` targeting another page.
+/// Añade una anotación de enlace interno sobre `rect` apuntando a otra página `target`.
 pub fn PdfPage.link_page(mut p: PdfPage, rect: Rect, target: PageId) fails { PdfError } {
     validate_rect(rect)?
     if target.idx >= p.state.doc.pages_tree.pages.len()
@@ -1414,7 +1422,7 @@ pub fn PdfPage.link_page(mut p: PdfPage, rect: Rect, target: PageId) fails { Pdf
     )?
 }
 
-/// Adds a link from a `LinkSpec` (URI or page target; optional visible text).
+/// Añade un enlace a partir de `LinkSpec` (destino URI o página, con texto visible opcional).
 pub fn PdfPage.link_spec(
     mut p: PdfPage, spec: LinkSpec
 ) needs { std.sys.Fs } fails { PdfError } {
@@ -1440,14 +1448,14 @@ pub fn PdfPage.link_spec(
     }
 }
 
-/// Paints a full-page background rectangle (call before other content).
+/// Pinta un rectángulo de fondo que cubre toda la página (llamar antes de dibujar el contenido).
 pub fn PdfPage.set_background(mut p: PdfPage, color: Color) fails { PdfError } {
     let w = p.width()
     let h = p.height()
     p.fill_rect(Rect.new(0.0, 0.0, w, h), color)?
 }
 
-/// Sets page `/Rotate` in degrees (multiple of 90).
+/// Establece la rotación `/Rotate` de la página en grados (múltiplo de 90).
 pub fn PdfPage.set_rotation(mut p: PdfPage, degrees: u16) fails { PdfError } {
     unwrap_core(
         try core_page_set_rotate(mut p.state.doc.pages_tree.pages[p.page_idx], degrees),
@@ -1455,21 +1463,21 @@ pub fn PdfPage.set_rotation(mut p: PdfPage, degrees: u16) fails { PdfError } {
     )?
 }
 
-// --- Direct path operators (advanced escape-free equivalents) ---
+// --- Operadores directos de trazado (equivalentes avanzados sin escapes) ---
 
-/// Starts a new subpath at `(x, y)` (`m`).
+/// Inicia un nuevo subtrazado en `(x, y)` (`m`).
 pub fn PdfPage.move_to(mut p: PdfPage, x: f32, y: f32) fails { PdfError } {
     close_implicit_text(mut p)
     unwrap_core(try core_page_move_to(mut p.state.doc.pages_tree.pages[p.page_idx], x, y), "moveto")?
 }
 
-/// Adds a line to `(x, y)` (`l`).
+/// Añade un segmento recto hasta `(x, y)` (`l`).
 pub fn PdfPage.line_to(mut p: PdfPage, x: f32, y: f32) fails { PdfError } {
     close_implicit_text(mut p)
     unwrap_core(try core_page_line_to(mut p.state.doc.pages_tree.pages[p.page_idx], x, y), "lineto")?
 }
 
-/// Adds a cubic Bézier curve to the current path (`c`).
+/// Añade una curva de Bézier cúbica al trazado actual (`c`).
 pub fn PdfPage.curve_to_point(
     mut p: PdfPage,
     x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32
@@ -1481,13 +1489,13 @@ pub fn PdfPage.curve_to_point(
     )?
 }
 
-/// Closes the current subpath (`h`).
+/// Cierra el subtrazado actual (`h`).
 pub fn PdfPage.close_path(mut p: PdfPage) fails { PdfError } {
     close_implicit_text(mut p)
     unwrap_core(try core_page_close_path(mut p.state.doc.pages_tree.pages[p.page_idx]), "closepath")?
 }
 
-/// Adds a rectangle to the current path (`re`).
+/// Añade un rectángulo al trazado actual (`re`).
 pub fn PdfPage.rectangle_path(
     mut p: PdfPage, x: f32, y: f32, width: f32, height: f32
 ) fails { PdfError } {
@@ -1498,7 +1506,7 @@ pub fn PdfPage.rectangle_path(
     )?
 }
 
-/// Adds a circle subpath to the current path.
+/// Añade un subtrazado circular al trazado actual.
 pub fn PdfPage.circle_path(
     mut p: PdfPage, x: f32, y: f32, radius: f32
 ) fails { PdfError } {
@@ -1507,7 +1515,7 @@ pub fn PdfPage.circle_path(
     unwrap_core(try core_page_circle(mut p.state.doc.pages_tree.pages[p.page_idx], x, y, radius), "círculo")?
 }
 
-/// Adds an ellipse subpath to the current path.
+/// Añade un subtrazado elíptico al trazado actual.
 pub fn PdfPage.ellipse_path(
     mut p: PdfPage, x: f32, y: f32, xray: f32, yray: f32
 ) fails { PdfError } {
@@ -1520,25 +1528,25 @@ pub fn PdfPage.ellipse_path(
     )?
 }
 
-/// Strokes the current path (`S`).
+/// Traza el contorno del trazado actual (`S`).
 pub fn PdfPage.paint_stroke(mut p: PdfPage) fails { PdfError } {
     close_implicit_text(mut p)
     unwrap_core(try core_page_stroke(mut p.state.doc.pages_tree.pages[p.page_idx]), "trazo")?
 }
 
-/// Fills the current path (`f`).
+/// Rellena el trazado actual (`f`).
 pub fn PdfPage.paint_fill(mut p: PdfPage) fails { PdfError } {
     close_implicit_text(mut p)
     unwrap_core(try core_page_fill(mut p.state.doc.pages_tree.pages[p.page_idx]), "relleno")?
 }
 
-/// Fills and strokes the current path (`B`).
+/// Rellena y traza el contorno del trazado actual (`B`).
 pub fn PdfPage.paint_fill_stroke(mut p: PdfPage) fails { PdfError } {
     close_implicit_text(mut p)
     unwrap_core(try core_page_fill_stroke(mut p.state.doc.pages_tree.pages[p.page_idx]), "relleno y trazo")?
 }
 
-/// Resizes the current page (sets width and height).
+/// Redimensiona la página actual (establece ancho y alto en puntos PDF).
 pub fn PdfPage.resize(mut p: PdfPage, width: f32, height: f32) fails { PdfError } {
     validate_positive(width, "ancho de página")?
     validate_positive(height, "alto de página")?
@@ -1546,7 +1554,7 @@ pub fn PdfPage.resize(mut p: PdfPage, width: f32, height: f32) fails { PdfError 
     unwrap_core(try core_page_set_height(mut p.state.doc.pages_tree.pages[p.page_idx], height), "alto")?
 }
 
-/// Changes current page paper size and orientation.
+/// Cambia el tamaño de papel y la orientación de la página actual.
 pub fn PdfPage.set_paper(
     mut p: PdfPage, size: PaperSize, orientation: PageOrientation
 ) fails { PdfError } {
@@ -1556,7 +1564,7 @@ pub fn PdfPage.set_paper(
     p.orientation = orientation
 }
 
-/// Renders width for raw encoded bytes with `style`.
+/// Calcula el ancho en puntos de bytes ya codificados según el estilo `style`.
 pub fn PdfPage.text_width_bytes(
     mut p: PdfPage, bytes: [u8], style: TextStyle
 ) -> f32 needs { std.sys.Fs } fails { PdfError } {
@@ -1568,7 +1576,7 @@ pub fn PdfPage.text_width_bytes(
         + style.char_space * tw.numchars.to_f32()
 }
 
-/// Measures raw encoded bytes against `width`.
+/// Mide cuántos bytes ya codificados caben en `width`.
 pub fn PdfPage.measure_text_bytes(
     mut p: PdfPage,
     bytes: [u8],
@@ -1586,7 +1594,7 @@ pub fn PdfPage.measure_text_bytes(
     )?
 }
 
-/// Draws a wrapped paragraph from raw already-encoded bytes.
+/// Dibuja un párrafo con ajuste de línea a partir de bytes ya codificados.
 pub fn PdfPage.paragraph_bytes(
     mut p: PdfPage,
     rect: Rect,
@@ -1606,7 +1614,7 @@ pub fn PdfPage.paragraph_bytes(
     )?
 }
 
-/// Returns metrics for the currently active font, if any.
+/// Devuelve las métricas de la fuente activa en la página, si hay una seleccionada.
 pub fn PdfPage.active_font_metrics(p: PdfPage) -> Option<FontMetrics> {
     let page = p.state.doc.pages_tree.pages[p.page_idx]
     if !core_page_validate(page) {
@@ -1630,7 +1638,7 @@ pub fn PdfPage.active_font_metrics(p: PdfPage) -> Option<FontMetrics> {
     .None
 }
 
-/// Returns the active fill color if it can be represented by a color space.
+/// Devuelve el color de relleno activo si puede representarse como `Color`.
 pub fn PdfPage.current_fill_color(p: PdfPage) -> Option<Color> {
     let page = p.state.doc.pages_tree.pages[p.page_idx]
     match core_page_get_filling_color_space(page) {
@@ -1647,7 +1655,7 @@ pub fn PdfPage.current_fill_color(p: PdfPage) -> Option<Color> {
     }
 }
 
-/// Returns the active stroke color if it can be represented by a color space.
+/// Devuelve el color de trazo activo si puede representarse como `Color`.
 pub fn PdfPage.current_stroke_color(p: PdfPage) -> Option<Color> {
     let page = p.state.doc.pages_tree.pages[p.page_idx]
     match core_page_get_stroking_color_space(page) {

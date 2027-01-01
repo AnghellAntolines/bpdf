@@ -2,6 +2,7 @@ namespace bpdf
 
 // Inserción de PNG, JPEG y píxeles crudos con distintos modos de ajuste.
 
+/// Genera en `out_path` un PDF que demuestra PNG, JPEG y píxeles crudos con `.Contain`, `.Cover` y `.Stretch`.
 pub fn example_imagenes(out_path: str) needs { std.sys.Fs } fails { PdfError } {
     let pdf = Pdf.new()
         .compression(.All)

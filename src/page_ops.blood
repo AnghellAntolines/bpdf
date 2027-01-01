@@ -1,17 +1,17 @@
 namespace bpdf
 
-// Page content stream operators ported from `src/hpdf_page_operator.c`.
+// Operadores de flujo de contenido de página portados de `src/hpdf_page_operator.c`.
 
 priv const KAPPA: f32 = 0.552
 
-/// Item in a PDF `TJ` text positioning array.
+/// Elemento dentro de un arreglo de posicionamiento de texto PDF `TJ`.
 priv enum TextArrayItem {
     Text(str),
     TextBytes(Vec<u8>),
     Kern(f32),
 }
 
-// --- Direct-to-MemStream operator formatting helpers (zero intermediate buffers) ---
+// --- Auxiliares de formato directo a MemStream (sin buffers intermedios) ---
 
 @inline
 priv fn write_op_0(mut s: MemStream, op: str) {
@@ -102,9 +102,9 @@ priv fn top_gs_idx(p: Page) -> u64 {
     p.gstate.states.len() - 1
 }
 
-// --- General graphics state ---
+// --- Estado gráfico general ---
 
-/// `w`: Sets line width (`line_width >= 0.0`).
+/// `w`: Fija el ancho de línea (`line_width >= 0.0`).
 priv fn core_page_set_line_width(mut p: Page, line_width: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if line_width < 0.0 {
@@ -115,7 +115,7 @@ priv fn core_page_set_line_width(mut p: Page, line_width: f32) fails { Error } {
     p.gstate.states[gi].line_width = line_width
 }
 
-/// `J`: Sets line cap style.
+/// `J`: Fija el estilo de remate de línea.
 priv fn core_page_set_line_cap(mut p: Page, line_cap: LineCap) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     let code: i32 = match line_cap {
@@ -128,7 +128,7 @@ priv fn core_page_set_line_cap(mut p: Page, line_cap: LineCap) fails { Error } {
     p.gstate.states[gi].line_cap = line_cap
 }
 
-/// `j`: Sets line join style.
+/// `j`: Fija el estilo de unión de línea.
 priv fn core_page_set_line_join(mut p: Page, line_join: LineJoin) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     let code: i32 = match line_join {
@@ -141,7 +141,7 @@ priv fn core_page_set_line_join(mut p: Page, line_join: LineJoin) fails { Error 
     p.gstate.states[gi].line_join = line_join
 }
 
-/// `M`: Sets miter limit (`miter_limit >= 1.0`).
+/// `M`: Fija el límite de inglete (`miter_limit >= 1.0`).
 priv fn core_page_set_miter_limit(mut p: Page, miter_limit: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if miter_limit < 1.0 {
@@ -152,7 +152,7 @@ priv fn core_page_set_miter_limit(mut p: Page, miter_limit: f32) fails { Error }
     p.gstate.states[gi].miter_limit = miter_limit
 }
 
-/// `d`: Sets dash pattern (up to 8 dash segments, `[] 0 d` resets to solid).
+/// `d`: Fija el patrón de guiones (hasta 8 segmentos; `[] 0 d` restablece línea continua).
 priv fn core_page_set_dash(mut p: Page, dash_ptn: [f32], phase: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     let num_param = dash_ptn.len()
@@ -169,7 +169,7 @@ priv fn core_page_set_dash(mut p: Page, dash_ptn: [f32], phase: f32) fails { Err
         }
     }
 
-    core_mem_stream_write_byte(mut p.active_stream, 0x5B) // '['
+    core_mem_stream_write_byte(mut p.active_stream, 0x5B) // corchete '['
     for i in 0..num_param {
         core_mem_stream_write_real(mut p.active_stream, dash_ptn[i])
         core_mem_stream_write_byte(mut p.active_stream, 0x20)
@@ -190,7 +190,7 @@ priv fn core_page_set_dash(mut p: Page, dash_ptn: [f32], phase: f32) fails { Err
     p.gstate.states[gi].dash_mode = mode
 }
 
-/// `i`: Sets flatness tolerance (`0.0..=100.0`).
+/// `i`: Fija la tolerancia de planitud (`0.0..=100.0`).
 priv fn core_page_set_flat(mut p: Page, flatness: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if flatness < 0.0 || flatness > 100.0 {
@@ -201,13 +201,13 @@ priv fn core_page_set_flat(mut p: Page, flatness: f32) fails { Error } {
     p.gstate.states[gi].flatness = flatness
 }
 
-/// `ri`: Sets color rendering intent (e.g. `"RelativeColorimetric"`).
+/// `ri`: Fija la intención de renderizado de color (p. ej. `"RelativeColorimetric"`).
 priv fn core_page_set_rendering_intent(mut p: Page, intent: str) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_op_name(mut p.active_stream, intent, "ri")
 }
 
-/// `gs`: Applies an `/ExtGState` resource and marks it read-only.
+/// `gs`: Aplica un recurso `/ExtGState` y lo marca como de solo lectura.
 priv fn core_page_set_ext_gstate(mut p: Page, mut eg: ExtGState) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION)?
     if !core_ext_gstate_validate(eg) {
@@ -218,14 +218,14 @@ priv fn core_page_set_ext_gstate(mut p: Page, mut eg: ExtGState) fails { Error }
     core_ext_gstate_mark_read_only(mut eg)
 }
 
-/// `sh`: Paints a shading pattern referenced by `shading_ref`.
+/// `sh`: Pinta un patrón de sombreado referenciado por `shading_ref`.
 priv fn core_page_set_shading_ref(mut p: Page, shading_ref: ObjRef) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION)?
     let local_name = core_page_get_shading_name(mut p, shading_ref)?
     write_op_name(mut p.active_stream, local_name, "sh")
 }
 
-/// `sh`: Paints a validated `Shading` pattern (`HPDF_Page_SetShading`).
+/// `sh`: Pinta un patrón `Shading` validado (`HPDF_Page_SetShading`).
 priv fn core_page_set_shading(mut p: Page, shading: Shading) fails { Error } {
     if !core_shading_validate(shading) {
         fail .InvalidObject
@@ -233,23 +233,23 @@ priv fn core_page_set_shading(mut p: Page, shading: Shading) fails { Error } {
     core_page_set_shading_ref(mut p, shading.self_ref)?
 }
 
-// --- Special graphics state operators ---
+// --- Operadores especiales de estado gráfico ---
 
-/// `q`: Saves the current graphics state on the stack.
+/// `q`: Guarda el estado gráfico actual en la pila.
 priv fn core_page_gsave(mut p: Page) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION)?
     core_g_state_stack_save(mut p.gstate)?
     write_op_0(mut p.active_stream, "q")
 }
 
-/// `Q`: Restores the previously saved graphics state.
+/// `Q`: Restaura el estado gráfico guardado previamente.
 priv fn core_page_grestore(mut p: Page) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION)?
     core_g_state_stack_restore(mut p.gstate)?
     write_op_0(mut p.active_stream, "Q")
 }
 
-/// `cm`: Concatenates `[a b 0; c d 0; x y 1]` to the current transformation matrix.
+/// `cm`: Concatena `[a b 0; c d 0; x y 1]` a la matriz de transformación actual.
 priv fn core_page_concat(mut p: Page, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION)?
     write_op_6f(mut p.active_stream, a, b, c, d, x, y, "cm")
@@ -265,9 +265,9 @@ priv fn core_page_concat(mut p: Page, a: f32, b: f32, c: f32, d: f32, x: f32, y:
     }
 }
 
-// --- Path construction operators ---
+// --- Operadores de construcción de trazos ---
 
-/// `m`: Begins a new subpath at `(x, y)`.
+/// `m`: Inicia un nuevo subtrazo en `(x, y)` (entra en `GMODE_PATH_OBJECT`).
 priv fn core_page_move_to(mut p: Page, x: f32, y: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_PATH_OBJECT)?
     write_op_2f(mut p.active_stream, x, y, "m")
@@ -276,14 +276,14 @@ priv fn core_page_move_to(mut p: Page, x: f32, y: f32) fails { Error } {
     p.gmode = GMODE_PATH_OBJECT
 }
 
-/// `l`: Appends a straight line segment from current point to `(x, y)`.
+/// `l`: Añade un segmento recto desde el punto actual hasta `(x, y)`.
 priv fn core_page_line_to(mut p: Page, x: f32, y: f32) fails { Error } {
     core_page_check_state(p, GMODE_PATH_OBJECT)?
     write_op_2f(mut p.active_stream, x, y, "l")
     p.cur_pos = Point.new(x, y)
 }
 
-/// `c`: Appends a cubic Bezier curve using control points `(x1, y1)`, `(x2, y2)` to `(x3, y3)`.
+/// `c`: Añade una curva de Bézier cúbica usando los puntos de control `(x1, y1)`, `(x2, y2)` hasta `(x3, y3)`.
 priv fn core_page_curve_to(
     mut p: Page,
     x1: f32,
@@ -298,28 +298,28 @@ priv fn core_page_curve_to(
     p.cur_pos = Point.new(x3, y3)
 }
 
-/// `v`: Appends a cubic Bezier curve with initial point replicated as first control point.
+/// `v`: Añade una curva de Bézier cúbica replicando el punto inicial como primer punto de control.
 priv fn core_page_curve_to2(mut p: Page, x2: f32, y2: f32, x3: f32, y3: f32) fails { Error } {
     core_page_check_state(p, GMODE_PATH_OBJECT)?
     write_op_4f(mut p.active_stream, x2, y2, x3, y3, "v")
     p.cur_pos = Point.new(x3, y3)
 }
 
-/// `y`: Appends a cubic Bezier curve with final point replicated as second control point.
+/// `y`: Añade una curva de Bézier cúbica replicando el punto final como segundo punto de control.
 priv fn core_page_curve_to3(mut p: Page, x1: f32, y1: f32, x3: f32, y3: f32) fails { Error } {
     core_page_check_state(p, GMODE_PATH_OBJECT)?
     write_op_4f(mut p.active_stream, x1, y1, x3, y3, "y")
     p.cur_pos = Point.new(x3, y3)
 }
 
-/// `h`: Closes the current subpath back to its start point.
+/// `h`: Cierra el subtrazo actual regresando a su punto de inicio.
 priv fn core_page_close_path(mut p: Page) fails { Error } {
     core_page_check_state(p, GMODE_PATH_OBJECT)?
     write_op_0(mut p.active_stream, "h")
     p.cur_pos = p.str_pos
 }
 
-/// `re`: Appends a rectangle subpath at `(x, y)` of size `(width, height)`.
+/// `re`: Añade un subtrazo rectangular en `(x, y)` de tamaño `(width, height)`.
 priv fn core_page_rectangle(mut p: Page, x: f32, y: f32, width: f32, height: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_PATH_OBJECT)?
     write_op_4f(mut p.active_stream, x, y, width, height, "re")
@@ -328,7 +328,7 @@ priv fn core_page_rectangle(mut p: Page, x: f32, y: f32, width: f32, height: f32
     p.gmode = GMODE_PATH_OBJECT
 }
 
-// --- Path painting operators ---
+// --- Operadores de pintado de trazos ---
 
 priv fn finish_path_paint(mut p: Page, op: str) fails { Error } {
     core_page_check_state(p, GMODE_PATH_OBJECT | GMODE_CLIPPING_PATH)?
@@ -337,75 +337,75 @@ priv fn finish_path_paint(mut p: Page, op: str) fails { Error } {
     p.cur_pos = Point.new(0.0, 0.0)
 }
 
-/// `S`: Strokes the current path.
+/// `S`: Traza el contorno del camino actual y vuelve a `GMODE_PAGE_DESCRIPTION`.
 priv fn core_page_stroke(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "S")?
 }
 
-/// `s`: Closes and strokes the current path.
+/// `s`: Cierra y traza el camino actual.
 priv fn core_page_close_path_stroke(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "s")?
 }
 
-/// `f`: Fills the current path using the nonzero winding rule.
+/// `f`: Rellena el camino actual usando la regla de devanado distinto de cero.
 priv fn core_page_fill(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "f")?
 }
 
-/// `f*`: Fills the current path using the even-odd rule.
+/// `f*`: Rellena el camino actual usando la regla par-impar.
 priv fn core_page_eofill(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "f*")?
 }
 
-/// `B`: Fills and strokes the current path (nonzero winding rule).
+/// `B`: Rellena y traza el camino actual (regla de devanado distinto de cero).
 priv fn core_page_fill_stroke(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "B")?
 }
 
-/// `B*`: Fills and strokes the current path (even-odd rule).
+/// `B*`: Rellena y traza el camino actual (regla par-impar).
 priv fn core_page_eofill_stroke(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "B*")?
 }
 
-/// `b`: Closes, fills, and strokes the current path (nonzero winding rule).
+/// `b`: Cierra, rellena y traza el camino actual (regla de devanado distinto de cero).
 priv fn core_page_close_path_fill_stroke(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "b")?
 }
 
-/// `b*`: Closes, fills, and strokes the current path (even-odd rule).
+/// `b*`: Cierra, rellena y traza el camino actual (regla par-impar).
 priv fn core_page_close_path_eofill_stroke(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "b*")?
 }
 
-/// `n`: Ends the current path without filling or stroking (often after `clip`).
+/// `n`: Finaliza el camino actual sin rellenar ni trazar (habitual tras `clip`).
 priv fn core_page_end_path(mut p: Page) fails { Error } {
     finish_path_paint(mut p, "n")?
 }
 
-// --- Clipping path operators ---
+// --- Operadores de ruta de recorte ---
 
-/// `W`: Intersects the current clipping path using the nonzero winding rule.
+/// `W`: Interseca la ruta de recorte actual usando la regla de devanado distinto de cero (pasa a `GMODE_CLIPPING_PATH`).
 priv fn core_page_clip(mut p: Page) fails { Error } {
     core_page_check_state(p, GMODE_PATH_OBJECT)?
     write_op_0(mut p.active_stream, "W")
     p.gmode = GMODE_CLIPPING_PATH
 }
 
-/// `W*`: Intersects the current clipping path using the even-odd rule.
+/// `W*`: Interseca la ruta de recorte actual usando la regla par-impar (pasa a `GMODE_CLIPPING_PATH`).
 priv fn core_page_eoclip(mut p: Page) fails { Error } {
     core_page_check_state(p, GMODE_PATH_OBJECT)?
     write_op_0(mut p.active_stream, "W*")
     p.gmode = GMODE_CLIPPING_PATH
 }
 
-// --- Combined geometric curves & arcs ---
+// --- Curvas y arcos geométricos combinados ---
 
-/// Appends a circle centered at `(x, y)` with radius `ray` using 4 cubic Beziers.
+/// Añade un círculo centrado en `(x, y)` de radio `ray` usando 4 curvas de Bézier cúbicas.
 priv fn core_page_circle(mut p: Page, x: f32, y: f32, ray: f32) fails { Error } {
     core_page_ellipse(mut p, x, y, ray, ray)?
 }
 
-/// Appends an ellipse centered at `(x, y)` with radii `(xray, yray)`.
+/// Añade una elipse centrada en `(x, y)` con semiejes `(xray, yray)`.
 priv fn core_page_ellipse(mut p: Page, x: f32, y: f32, xray: f32, yray: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_PATH_OBJECT)?
     let kx = xray * KAPPA
@@ -480,7 +480,7 @@ priv fn internal_arc(
     p.gmode = GMODE_PATH_OBJECT
 }
 
-/// Appends a circular arc centered at `(x, y)` of radius `ray` from `ang1` to `ang2` degrees.
+/// Añade un arco circular centrado en `(x, y)` de radio `ray` desde `ang1` hasta `ang2` grados.
 priv fn core_page_arc(mut p: Page, x: f32, y: f32, ray: f32, ang1: f32, ang2: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_PATH_OBJECT)?
     if (ang2 - ang1).abs() >= 360.0 {
@@ -510,13 +510,13 @@ priv fn core_page_arc(mut p: Page, x: f32, y: f32, ray: f32, ang1: f32, ang2: f3
     }
 }
 
-// --- Color operators ---
+// --- Operadores de color ---
 
 priv fn valid_unit_color(v: f32) -> bool {
     v >= 0.0 && v <= 1.0
 }
 
-/// `g`: Sets DeviceGray fill color (`0.0..=1.0`).
+/// `g`: Fija color de relleno DeviceGray (`0.0..=1.0`).
 priv fn core_page_set_gray_fill(mut p: Page, gray: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if !valid_unit_color(gray) {
@@ -528,7 +528,7 @@ priv fn core_page_set_gray_fill(mut p: Page, gray: f32) fails { Error } {
     p.gstate.states[gi].cs_fill = .DeviceGray
 }
 
-/// `G`: Sets DeviceGray stroke color (`0.0..=1.0`).
+/// `G`: Fija color de trazo DeviceGray (`0.0..=1.0`).
 priv fn core_page_set_gray_stroke(mut p: Page, gray: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if !valid_unit_color(gray) {
@@ -540,7 +540,7 @@ priv fn core_page_set_gray_stroke(mut p: Page, gray: f32) fails { Error } {
     p.gstate.states[gi].cs_stroke = .DeviceGray
 }
 
-/// `rg`: Sets DeviceRGB fill color (`r, g, b` in `0.0..=1.0`).
+/// `rg`: Fija color de relleno DeviceRGB (`r, g, b` en `0.0..=1.0`).
 priv fn core_page_set_rgb_fill(mut p: Page, r: f32, g: f32, b: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if !valid_unit_color(r) || !valid_unit_color(g) || !valid_unit_color(b) {
@@ -552,7 +552,7 @@ priv fn core_page_set_rgb_fill(mut p: Page, r: f32, g: f32, b: f32) fails { Erro
     p.gstate.states[gi].cs_fill = .DeviceRgb
 }
 
-/// `RG`: Sets DeviceRGB stroke color (`r, g, b` in `0.0..=1.0`).
+/// `RG`: Fija color de trazo DeviceRGB (`r, g, b` en `0.0..=1.0`).
 priv fn core_page_set_rgb_stroke(mut p: Page, r: f32, g: f32, b: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if !valid_unit_color(r) || !valid_unit_color(g) || !valid_unit_color(b) {
@@ -564,7 +564,7 @@ priv fn core_page_set_rgb_stroke(mut p: Page, r: f32, g: f32, b: f32) fails { Er
     p.gstate.states[gi].cs_stroke = .DeviceRgb
 }
 
-/// `k`: Sets DeviceCMYK fill color (`c, m, y, k` in `0.0..=1.0`).
+/// `k`: Fija color de relleno DeviceCMYK (`c, m, y, k` en `0.0..=1.0`).
 priv fn core_page_set_cmyk_fill(mut p: Page, c: f32, m: f32, y: f32, k: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if !valid_unit_color(c) || !valid_unit_color(m) || !valid_unit_color(y) || !valid_unit_color(k) {
@@ -576,7 +576,7 @@ priv fn core_page_set_cmyk_fill(mut p: Page, c: f32, m: f32, y: f32, k: f32) fai
     p.gstate.states[gi].cs_fill = .DeviceCmyk
 }
 
-/// `K`: Sets DeviceCMYK stroke color (`c, m, y, k` in `0.0..=1.0`).
+/// `K`: Fija color de trazo DeviceCMYK (`c, m, y, k` en `0.0..=1.0`).
 priv fn core_page_set_cmyk_stroke(mut p: Page, c: f32, m: f32, y: f32, k: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if !valid_unit_color(c) || !valid_unit_color(m) || !valid_unit_color(y) || !valid_unit_color(k) {
@@ -604,7 +604,7 @@ priv fn color_space_name(cs: ColorSpace) -> str {
     }
 }
 
-/// `cs`: Sets non-stroking color space by name.
+/// `cs`: Fija el espacio de color sin trazo (relleno) por nombre.
 priv fn core_page_set_color_space_fill(mut p: Page, cs: ColorSpace) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_op_name(mut p.active_stream, color_space_name(cs), "cs")
@@ -612,7 +612,7 @@ priv fn core_page_set_color_space_fill(mut p: Page, cs: ColorSpace) fails { Erro
     p.gstate.states[gi].cs_fill = cs
 }
 
-/// `CS`: Sets stroking color space by name.
+/// `CS`: Fija el espacio de color de trazo por nombre.
 priv fn core_page_set_color_space_stroke(mut p: Page, cs: ColorSpace) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_op_name(mut p.active_stream, color_space_name(cs), "CS")
@@ -636,25 +636,25 @@ priv fn write_sc_components(mut s: MemStream, comps: [f32], pattern_name: Option
     core_mem_stream_write_byte(mut s, 0x0A)
 }
 
-/// `sc`: Sets non-stroking color components for the current color space.
+/// `sc`: Fija componentes de color de relleno para el espacio de color actual.
 priv fn core_page_set_color_fill_sc(mut p: Page, comps: [f32]) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_sc_components(mut p.active_stream, comps, .None, "sc")?
 }
 
-/// `SC`: Sets stroking color components for the current color space.
+/// `SC`: Fija componentes de color de trazo para el espacio de color actual.
 priv fn core_page_set_color_stroke_sc(mut p: Page, comps: [f32]) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_sc_components(mut p.active_stream, comps, .None, "SC")?
 }
 
-/// `scn`: Sets non-stroking color components (and optional pattern name).
+/// `scn`: Fija componentes de color de relleno (y nombre de patrón opcional).
 priv fn core_page_set_color_fill_scn(mut p: Page, comps: [f32], pattern_name: Option<str>) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_sc_components(mut p.active_stream, comps, pattern_name, "scn")?
 }
 
-/// `SCN`: Sets stroking color components (and optional pattern name).
+/// `SCN`: Fija componentes de color de trazo (y nombre de patrón opcional).
 priv fn core_page_set_color_stroke_scn(mut p: Page, comps: [f32], pattern_name: Option<str>) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_sc_components(mut p.active_stream, comps, pattern_name, "SCN")?
@@ -662,7 +662,7 @@ priv fn core_page_set_color_stroke_scn(mut p: Page, comps: [f32], pattern_name: 
 
 // --- XObjects ---
 
-/// `Do`: Executes a validated `XObject` (`HPDF_Page_ExecuteXObject`).
+/// `Do`: Ejecuta un `XObject` validado (`HPDF_Page_ExecuteXObject`).
 priv fn core_page_execute_xobject(mut p: Page, obj: XObject) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION)?
     if !core_x_object_validate(obj) {
@@ -672,7 +672,7 @@ priv fn core_page_execute_xobject(mut p: Page, obj: XObject) fails { Error } {
     write_op_name(mut p.active_stream, local_name, "Do")
 }
 
-/// `Do`: Executes a validated `Image` XObject (`HPDF_Page_ExecuteXObject` with an `Image`).
+/// `Do`: Ejecuta un `XObject` de tipo `Image` validado (`HPDF_Page_ExecuteXObject` con una `Image`).
 priv fn core_page_execute_image(mut p: Page, image: Image) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION)?
     if !core_image_validate(image) {
@@ -681,7 +681,7 @@ priv fn core_page_execute_image(mut p: Page, image: Image) fails { Error } {
     core_page_execute_xobject(mut p, core_image_as_xobject(image))?
 }
 
-/// Draws a validated `Image` at `(x, y)` scaled to `(width, height)` (`HPDF_Page_DrawImage`).
+/// Dibuja una `Image` validada en `(x, y)` escalada a `(width, height)` (`HPDF_Page_DrawImage`).
 priv fn core_page_draw_image(
     mut p: Page,
     image: Image,
@@ -700,14 +700,14 @@ priv fn core_page_draw_image(
     core_page_grestore(mut p)?
 }
 
-/// `Do`: Executes an XObject referenced by `xobj_ref` (F2 low-level helper).
+/// `Do`: Ejecuta un XObject referenciado por `xobj_ref` (auxiliar de bajo nivel F2).
 priv fn core_page_execute_xobject_ref(mut p: Page, xobj_ref: ObjRef) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION)?
     let local_name = core_page_get_xobject_name(mut p, xobj_ref)?
     write_op_name(mut p.active_stream, local_name, "Do")
 }
 
-/// Draws an image/form XObject at `(x, y)` scaled to `(width, height)` (F2 low-level helper).
+/// Dibuja un XObject de imagen o formulario en `(x, y)` escalado a `(width, height)` (auxiliar de bajo nivel F2).
 priv fn core_page_draw_image_ref(
     mut p: Page,
     image_ref: ObjRef,
@@ -722,9 +722,9 @@ priv fn core_page_draw_image_ref(
     core_page_grestore(mut p)?
 }
 
-// --- Text object & text state operators ---
+// --- Operadores de objeto de texto y estado de texto ---
 
-/// `BT`: Begins a PDF text object (`GMODE_TEXT_OBJECT`).
+/// `BT`: Inicia un objeto de texto PDF (`GMODE_TEXT_OBJECT`) y reinicia `text_pos` y `text_matrix`.
 priv fn core_page_begin_text(mut p: Page) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION)?
     write_op_0(mut p.active_stream, "BT")
@@ -734,7 +734,7 @@ priv fn core_page_begin_text(mut p: Page) fails { Error } {
     p.text_matrix = TransMatrix.identity()
 }
 
-/// `ET`: Ends the active PDF text object (`GMODE_PAGE_DESCRIPTION`).
+/// `ET`: Finaliza el objeto de texto PDF activo (vuelve a `GMODE_PAGE_DESCRIPTION`).
 priv fn core_page_end_text(mut p: Page) fails { Error } {
     core_page_check_state(p, GMODE_TEXT_OBJECT)?
     write_op_0(mut p.active_stream, "ET")
@@ -743,7 +743,7 @@ priv fn core_page_end_text(mut p: Page) fails { Error } {
     p.implicit_text = false
 }
 
-/// `Tc`: Sets character spacing (`MIN_CHARSPACE..=MAX_CHARSPACE`).
+/// `Tc`: Fija el espaciado entre caracteres (`MIN_CHARSPACE..=MAX_CHARSPACE`).
 priv fn core_page_set_char_space(mut p: Page, value: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if value < MIN_CHARSPACE || value > MAX_CHARSPACE {
@@ -754,7 +754,7 @@ priv fn core_page_set_char_space(mut p: Page, value: f32) fails { Error } {
     p.gstate.states[gi].char_space = value
 }
 
-/// `Tw`: Sets word spacing (`MIN_WORDSPACE..=MAX_WORDSPACE`).
+/// `Tw`: Fija el espaciado entre palabras (`MIN_WORDSPACE..=MAX_WORDSPACE`).
 priv fn core_page_set_word_space(mut p: Page, value: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if value < MIN_WORDSPACE || value > MAX_WORDSPACE {
@@ -765,7 +765,7 @@ priv fn core_page_set_word_space(mut p: Page, value: f32) fails { Error } {
     p.gstate.states[gi].word_space = value
 }
 
-/// `Tz`: Sets horizontal text scaling percentage (`MIN_HORIZONTALSCALING..=MAX_HORIZONTALSCALING`).
+/// `Tz`: Fija el escalado horizontal de texto en porcentaje (`MIN_HORIZONTALSCALING..=MAX_HORIZONTALSCALING`).
 priv fn core_page_set_horizontal_scalling(mut p: Page, value: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if value < MIN_HORIZONTALSCALING || value > MAX_HORIZONTALSCALING {
@@ -780,7 +780,7 @@ priv fn core_page_set_horizontal_scaling(mut p: Page, value: f32) fails { Error 
     core_page_set_horizontal_scalling(mut p, value)?
 }
 
-/// `TL`: Sets text leading.
+/// `TL`: Fija el interlineado del texto.
 priv fn core_page_set_text_leading(mut p: Page, value: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_op_1f(mut p.active_stream, value, "TL")
@@ -788,7 +788,7 @@ priv fn core_page_set_text_leading(mut p: Page, value: f32) fails { Error } {
     p.gstate.states[gi].text_leading = value
 }
 
-/// `Tf`: Sets the active `Font` and `size` in points (`HPDF_Page_SetFontAndSize`).
+/// `Tf`: Fija la `Font` activa y su tamaño `size` en puntos (`HPDF_Page_SetFontAndSize`).
 priv fn core_page_set_font_and_size(mut p: Page, font: Font, size: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     if !core_font_validate(font) {
@@ -811,7 +811,7 @@ priv fn core_page_set_font_and_size(mut p: Page, font: Font, size: f32) fails { 
     p.gstate.states[gi].writing_mode = font.writing_mode
 }
 
-/// `Tf`: Low-level font & size operator taking a font `ObjRef` and `WritingMode` (F2 compatibility).
+/// `Tf`: Operador de fuente y tamaño de bajo nivel con `ObjRef` y `WritingMode` (compatibilidad F2).
 priv fn core_page_set_font_and_size_ref(
     mut p: Page,
     font_ref: ObjRef,
@@ -843,7 +843,7 @@ priv fn core_page_set_font_and_size_ref(
     p.gstate.states[gi].writing_mode = writing_mode
 }
 
-/// `Tr`: Sets text rendering mode.
+/// `Tr`: Fija el modo de renderizado de texto.
 priv fn core_page_set_text_rendering_mode(mut p: Page, mode: TextRenderingMode) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     let code: i32 = match mode {
@@ -861,7 +861,7 @@ priv fn core_page_set_text_rendering_mode(mut p: Page, mode: TextRenderingMode) 
     p.gstate.states[gi].rendering_mode = mode
 }
 
-/// `Ts`: Sets text rise.
+/// `Ts`: Fija el desplazamiento vertical del texto (text rise).
 priv fn core_page_set_text_rise(mut p: Page, value: f32) fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     write_op_1f(mut p.active_stream, value, "Ts")
@@ -873,7 +873,7 @@ priv fn core_page_set_text_raise(mut p: Page, value: f32) fails { Error } {
     core_page_set_text_rise(mut p, value)?
 }
 
-// --- Text positioning operators ---
+// --- Operadores de posicionamiento de texto ---
 
 @inline
 priv fn advance_text_line(mut p: Page, x: f32, y: f32) {
@@ -883,14 +883,14 @@ priv fn advance_text_line(mut p: Page, x: f32, y: f32) {
     p.text_pos.y = p.text_matrix.y
 }
 
-/// `Td`: Moves to the start of the next line offset by `(x, y)`.
+/// `Td`: Desplaza al inicio de la línea siguiente con desplazamiento relativo `(x, y)`.
 priv fn core_page_move_text_pos(mut p: Page, x: f32, y: f32) fails { Error } {
     core_page_check_state(p, GMODE_TEXT_OBJECT)?
     write_op_2f(mut p.active_stream, x, y, "Td")
     advance_text_line(mut p, x, y)
 }
 
-/// `TD`: Moves to the start of the next line `(x, y)` and sets leading to `-y`.
+/// `TD`: Desplaza al inicio de la línea siguiente `(x, y)` y fija el interlineado en `-y`.
 priv fn core_page_move_text_pos2(mut p: Page, x: f32, y: f32) fails { Error } {
     core_page_check_state(p, GMODE_TEXT_OBJECT)?
     write_op_2f(mut p.active_stream, x, y, "TD")
@@ -899,7 +899,7 @@ priv fn core_page_move_text_pos2(mut p: Page, x: f32, y: f32) fails { Error } {
     p.gstate.states[gi].text_leading = -y
 }
 
-/// `Tm`: Sets the text matrix and text line matrix directly.
+/// `Tm`: Fija directamente la matriz de texto y la matriz de línea de texto.
 priv fn core_page_set_text_matrix(
     mut p: Page,
     a: f32,
@@ -918,7 +918,7 @@ priv fn core_page_set_text_matrix(
     p.text_pos = Point.new(x, y)
 }
 
-/// `T*`: Moves to the start of the next line using current text leading.
+/// `T*`: Avanza al inicio de la línea siguiente usando el interlineado actual.
 priv fn core_page_move_to_next_line(mut p: Page) fails { Error } {
     core_page_check_state(p, GMODE_TEXT_OBJECT)?
     write_op_0(mut p.active_stream, "T*")
@@ -928,7 +928,7 @@ priv fn core_page_move_to_next_line(mut p: Page) fails { Error } {
     p.text_pos = Point.new(p.text_matrix.x, p.text_matrix.y)
 }
 
-// --- Low-level text showing operators (F3 provides full Font metric widths & encoders) ---
+// --- Operadores de muestra de texto de bajo nivel (F3 aporta métricas completas de Font y codificadores) ---
 
 @inline
 priv fn advance_text_pos_by_width(mut p: Page, tw: f32) {
@@ -941,7 +941,7 @@ priv fn advance_text_pos_by_width(mut p: Page, tw: f32) {
     }
 }
 
-/// `Tj`: Low-level text showing operator with explicit advance width (0.0 if unknown in F2).
+/// `Tj`: Operador de bajo nivel para mostrar texto con ancho de avance explícito (`0.0` si se desconoce en F2).
 priv fn core_page_show_text_with_advance(mut p: Page, text: str, advance_width: f32) fails { Error } {
     core_page_check_state(p, GMODE_TEXT_OBJECT)?
     if text.is_empty() {
@@ -955,8 +955,8 @@ priv fn core_page_show_text_with_advance(mut p: Page, text: str, advance_width: 
     advance_text_pos_by_width(mut p, advance_width)
 }
 
-/// Encoded-bytes variant of `ShowTextWithAdvance` (records glyph usage and
-/// handles Type0/TrueType/UTF-8 fonts correctly).
+/// Variante de `ShowTextWithAdvance` con bytes codificados (registra uso de glifos
+/// y maneja correctamente fuentes Type0/TrueType/UTF-8).
 priv fn core_page_show_text_with_advance_bytes(mut p: Page, text: [u8], advance_width: f32) fails { Error } {
     core_page_check_state(p, GMODE_TEXT_OBJECT)?
     if text.is_empty() {
@@ -968,18 +968,18 @@ priv fn core_page_show_text_with_advance_bytes(mut p: Page, text: [u8], advance_
     advance_text_pos_by_width(mut p, advance_width)
 }
 
-/// `Tj`: Low-level text showing operator (without F3 font metric advance).
+/// `Tj`: Operador de bajo nivel para mostrar texto (sin avance por métricas F3).
 priv fn core_page_show_text_raw(mut p: Page, text: str) fails { Error } {
     core_page_show_text_with_advance(mut p, text, 0.0)?
 }
 
-/// `TJ`: Low-level text array showing operator (`[(text) kern ...] TJ`).
+/// `TJ`: Operador de bajo nivel para mostrar arreglos de texto (`[(texto) kern ...] TJ`).
 priv fn core_page_show_text_array_raw(mut p: Page, items: [TextArrayItem]) fails { Error } {
     core_page_check_state(p, GMODE_TEXT_OBJECT)?
     if core_g_state_stack_current(p.gstate).font_ref.is_none() {
         fail .PageFontNotFound
     }
-    core_mem_stream_write_byte(mut p.active_stream, 0x5B) // '['
+    core_mem_stream_write_byte(mut p.active_stream, 0x5B) // corchete '['
     for i in 0..items.len() {
         match items[i] {
             .Text(s) => core_mem_stream_write_escape_str(mut p.active_stream, s),
@@ -993,7 +993,7 @@ priv fn core_page_show_text_array_raw(mut p: Page, items: [TextArrayItem]) fails
     core_mem_stream_write_str(mut p.active_stream, "] TJ\n")
 }
 
-/// `'`: Moves to the next line and shows `text` (without F3 font metric advance).
+/// `'`: Pasa a la línea siguiente y muestra `text` (sin avance por métricas F3).
 priv fn core_page_show_text_next_line_raw(mut p: Page, text: str) fails { Error } {
     core_page_check_state(p, GMODE_TEXT_OBJECT)?
     if core_g_state_stack_current(p.gstate).font_ref.is_none() {
@@ -1011,7 +1011,7 @@ priv fn core_page_show_text_next_line_raw(mut p: Page, text: str) fails { Error 
     p.text_pos = Point.new(p.text_matrix.x, p.text_matrix.y)
 }
 
-/// `"`: Sets word/char spacing, moves to next line, and shows `text` (without F3 font metric advance).
+/// `"`: Fija espaciado de palabra/carácter, pasa a la línea siguiente y muestra `text` (sin avance por métricas F3).
 priv fn core_page_show_text_next_line_ex_raw(
     mut p: Page,
     word_space: f32,
@@ -1048,10 +1048,10 @@ priv fn core_page_show_text_next_line_ex_raw(
     p.text_pos = Point.new(p.text_matrix.x, p.text_matrix.y)
 }
 
-/// Converts absolute user-space text position to relative `Td` coordinates under `text_matrix`.
+/// Convierte una posición absoluta de texto en espacio de usuario a coordenadas relativas `Td` bajo `text_matrix`.
 @inline
 priv fn text_pos_abs_to_rel(tm: TransMatrix, x_abs: f32, y_abs: f32) -> (f32, f32) {
-    // Common untransformed text matrix: avoid divisions in the hot path.
+    // Matriz de texto sin transformar habitual: evitar divisiones en la ruta crítica.
     if tm.a == 1.0 && tm.b == 0.0 && tm.c == 0.0 && tm.d == 1.0 {
         return (x_abs - tm.x, y_abs - tm.y)
     }
@@ -1066,7 +1066,7 @@ priv fn text_pos_abs_to_rel(tm: TransMatrix, x_abs: f32, y_abs: f32) -> (f32, f3
     }
 }
 
-/// Low-level `TextOut` moving to `(xpos, ypos)` and emitting `Tj` (F2 compatibility).
+/// `TextOut` de bajo nivel que mueve a `(xpos, ypos)` y emite `Tj` (compatibilidad F2).
 priv fn core_page_text_out_raw(mut p: Page, xpos: f32, ypos: f32, text: str) fails { Error } {
     core_page_check_state(p, GMODE_TEXT_OBJECT)?
     let rel = text_pos_abs_to_rel(p.text_matrix, xpos, ypos)
@@ -1074,7 +1074,7 @@ priv fn core_page_text_out_raw(mut p: Page, xpos: f32, ypos: f32, text: str) fai
     core_page_show_text_raw(mut p, text)?
 }
 
-// --- Full F3 font-metric & encoder-aware text showing operators ---
+// --- Operadores de muestra de texto completos con métricas de fuente F3 y codificador ---
 
 @inline
 priv fn active_font_idx(p: Page) -> u64 fails { Error } {
@@ -1092,7 +1092,7 @@ priv fn active_font_idx(p: Page) -> u64 fails { Error } {
 priv fn internal_write_text_bytes(mut p: Page, fidx: u64, text: [u8]) {
     let ftype = p.page_fonts[fidx].font_type
     if ftype is .Type0Tt | .Type0Cid {
-        core_mem_stream_write_byte(mut p.active_stream, 0x3C) // '<'
+        core_mem_stream_write_byte(mut p.active_stream, 0x3C) // delimitador hexadecimal '<'
         if p.page_fonts[fidx].is_utf8 {
             if p.page_fonts[fidx].custom_font is .Some(cf_box) {
                 let encoded = core_encoder_encode_text(cf_box.view().encoder, text)
@@ -1101,7 +1101,7 @@ priv fn internal_write_text_bytes(mut p: Page, fidx: u64, text: [u8]) {
         } else {
             core_mem_stream_write_binary(mut p.active_stream, text)
         }
-        core_mem_stream_write_byte(mut p.active_stream, 0x3E) // '>'
+        core_mem_stream_write_byte(mut p.active_stream, 0x3E) // delimitador hexadecimal '>'
     } else {
         core_mem_stream_write_escape_text(mut p.active_stream, text)
     }
@@ -1116,8 +1116,8 @@ priv fn page_text_width_for_entry(p: Page, fidx: u64, text: [u8]) -> f32 fails {
         + cur.char_space * tw.numchars.to_f32()
 }
 
-/// `Tj`: Shows `text` bytes at the current text position using the active `Font`
-/// and advances `text_pos` by the computed width (`HPDF_Page_ShowText`).
+/// `Tj`: Muestra `text` en bytes en la posición actual usando la `Font` activa
+/// y avanza `text_pos` según el ancho calculado (`HPDF_Page_ShowText`).
 priv fn core_page_show_text_bytes(mut p: Page, text: [u8]) fails { Error } {
     core_page_check_state(p, GMODE_TEXT_OBJECT)?
     if text.is_empty() {
@@ -1133,18 +1133,18 @@ priv fn core_page_show_text_bytes(mut p: Page, text: [u8]) fails { Error } {
     advance_text_pos_by_width(mut p, tw)
 }
 
-/// `Tj`: Shows UTF-8/ASCII `text` using the active `Font` (`HPDF_Page_ShowText`).
+/// `Tj`: Muestra `text` UTF-8/ASCII usando la `Font` activa (`HPDF_Page_ShowText`).
 priv fn core_page_show_text(mut p: Page, text: str) fails { Error } {
     let bytes: [u8] = text
     core_page_show_text_bytes(mut p, bytes)?
 }
 
-/// `TJ`: Emits a text positioning array encoding each `.Text` item with the active `Font`
-/// and recording rendered glyphs for TrueType subsetting.
+/// `TJ`: Emite un arreglo de posicionamiento codificando cada elemento `.Text` con la `Font` activa
+/// y registrando los glifos renderizados para subsetting TrueType.
 priv fn core_page_show_text_array(mut p: Page, items: [TextArrayItem]) fails { Error } {
     core_page_check_state(p, GMODE_TEXT_OBJECT)?
     let fidx = active_font_idx(p)?
-    core_mem_stream_write_byte(mut p.active_stream, 0x5B) // '['
+    core_mem_stream_write_byte(mut p.active_stream, 0x5B) // corchete '['
     for i in 0..items.len() {
         match items[i] {
             .Text(s) => {
@@ -1173,7 +1173,7 @@ priv fn internal_show_text_next_line(mut p: Page, fidx: u64, text: [u8]) fails {
     advance_text_pos_by_width(mut p, tw)
 }
 
-/// `'`: Moves to next line using `text_leading` and shows `text` (`HPDF_Page_ShowTextNextLine`).
+/// `'`: Avanza a la línea siguiente usando `text_leading` y muestra `text` (`HPDF_Page_ShowTextNextLine`).
 priv fn core_page_show_text_next_line_bytes(mut p: Page, text: [u8]) fails { Error } {
     core_page_check_state(p, GMODE_TEXT_OBJECT)?
     let fidx = active_font_idx(p)?
@@ -1184,13 +1184,13 @@ priv fn core_page_show_text_next_line_bytes(mut p: Page, text: [u8]) fails { Err
     internal_show_text_next_line(mut p, fidx, text)?
 }
 
-/// `'`: Moves to next line and shows `text` (`HPDF_Page_ShowTextNextLine`).
+/// `'`: Avanza a la línea siguiente y muestra `text` (`HPDF_Page_ShowTextNextLine`).
 priv fn core_page_show_text_next_line(mut p: Page, text: str) fails { Error } {
     let bytes: [u8] = text
     core_page_show_text_next_line_bytes(mut p, bytes)?
 }
 
-/// `"`: Sets word/char spacing, moves to next line, and shows `text` (`HPDF_Page_ShowTextNextLineEx`).
+/// `"`: Fija espaciado de palabra/carácter, avanza a la línea siguiente y muestra `text` (`HPDF_Page_ShowTextNextLineEx`).
 priv fn core_page_show_text_next_line_ex_bytes(
     mut p: Page,
     word_space: f32,
@@ -1227,7 +1227,7 @@ priv fn core_page_show_text_next_line_ex_bytes(
     advance_text_pos_by_width(mut p, tw)
 }
 
-/// `"`: Sets word/char spacing, moves to next line, and shows `text` (`HPDF_Page_ShowTextNextLineEx`).
+/// `"`: Fija espaciado de palabra/carácter, avanza a la línea siguiente y muestra `text` (`HPDF_Page_ShowTextNextLineEx`).
 priv fn core_page_show_text_next_line_ex(
     mut p: Page,
     word_space: f32,
@@ -1322,8 +1322,8 @@ priv fn emit_single_byte_tt_fast(
     (wsum, numspace, true)
 }
 
-/// Fast single-pass `TextOut` for unescaped printable ASCII (`0x20..=0x7E`) using single-byte fonts.
-/// Returns `false` (rolling back cleanly) if any byte falls outside `0x20..=0x7E`.
+/// Ruta rápida `TextOut` de una sola pasada para ASCII imprimible sin escapes (`0x20..=0x7E`) con fuentes de un byte.
+/// Devuelve `false` (revirtiendo limpiamente `active_stream`, `text_matrix` y `text_pos`) si algún byte cae fuera de `0x20..=0x7E`.
 priv fn core_page_text_out_ascii_fast(
     mut p: Page,
     xpos: f32,
@@ -1353,7 +1353,7 @@ priv fn core_page_text_out_ascii_fast(
     write_op_2f(mut p.active_stream, rel.0, rel.1, "Td")
     advance_text_line(mut p, rel.0, rel.1)
     let start_len = core_mem_stream_len(p.active_stream)
-    core_mem_stream_write_byte(mut p.active_stream, 0x28) // '('
+    core_mem_stream_write_byte(mut p.active_stream, 0x28) // paréntesis '('
     let ws_slice = p.page_fonts[fidx].widths.view_of()[0..256]
     let res: (u64, u64, bool) = if ftype == .TrueType {
         let ub = p.page_fonts[fidx].used_bytes
@@ -1376,7 +1376,7 @@ priv fn core_page_text_out_ascii_fast(
         }
         r
     }
-    core_mem_stream_write_byte(mut p.active_stream, 0x29) // ')'
+    core_mem_stream_write_byte(mut p.active_stream, 0x29) // paréntesis ')'
     let cur = core_g_state_stack_current(p.gstate)
     let tw = cur.word_space * res.1.to_f32()
         + res.0.to_f32() * cur.font_size / 1000.0
@@ -1390,7 +1390,7 @@ priv fn core_page_text_out_ascii_fast(
     true
 }
 
-/// Moves to `(xpos, ypos)` and displays `text` (`HPDF_Page_TextOut`).
+/// Mueve a `(xpos, ypos)` y muestra `text` (`HPDF_Page_TextOut`).
 priv fn core_page_text_out_bytes(mut p: Page, xpos: f32, ypos: f32, text: [u8]) fails { Error } {
     core_page_check_state(p, GMODE_TEXT_OBJECT)?
     let rel = text_pos_abs_to_rel(p.text_matrix, xpos, ypos)
@@ -1401,16 +1401,16 @@ priv fn core_page_text_out_bytes(mut p: Page, xpos: f32, ypos: f32, text: [u8]) 
     }
     let fidx = active_font_idx(p)?
     let ftype = p.page_fonts[fidx].font_type
-    // Fused single-byte path: compute width, escape/emit text and (for
-    // TrueType) mark used codes in one pass, avoiding duplicate scans over
-    // every line of text.
+    // Ruta fusionada de un byte: calcula ancho, escapa/emite el texto y (para
+    // TrueType) marca códigos usados en una sola pasada, evitando escaneos
+    // duplicados en cada línea de texto.
     if p.page_fonts[fidx].custom_font is .None
         && (ftype is .Type1 | .TrueType)
         && p.page_fonts[fidx].widths.len() >= 256
     {
         p.active_stream.buf.reserve(text.len() + 12)
         let start_len = core_mem_stream_len(p.active_stream)
-        core_mem_stream_write_byte(mut p.active_stream, 0x28) // '('
+        core_mem_stream_write_byte(mut p.active_stream, 0x28) // paréntesis '('
         let ws_slice = p.page_fonts[fidx].widths.view_of()[0..256]
         let res: (u64, u64, bool) = if ftype == .TrueType {
             let ub = p.page_fonts[fidx].used_bytes
@@ -1420,13 +1420,13 @@ priv fn core_page_text_out_bytes(mut p: Page, xpos: f32, ypos: f32, text: [u8]) 
         } else {
             emit_single_byte_non_tt_fast(ws_slice, text, mut p.active_stream.buf, 2)
         }
-        core_mem_stream_write_byte(mut p.active_stream, 0x29) // ')'
+        core_mem_stream_write_byte(mut p.active_stream, 0x29) // paréntesis ')'
         let cur = core_g_state_stack_current(p.gstate)
         let tw = cur.word_space * res.1.to_f32()
             + res.0.to_f32() * cur.font_size / 1000.0
             + cur.char_space * text.len().to_f32()
         if tw == 0.0 {
-            // Match the original behavior: no Tj emitted for zero-width text.
+            // Conservar el comportamiento original: no emitir Tj para texto de ancho cero.
             p.active_stream.buf.truncate(start_len)
             return
         }
@@ -1443,7 +1443,7 @@ priv fn core_page_text_out_bytes(mut p: Page, xpos: f32, ypos: f32, text: [u8]) 
     advance_text_pos_by_width(mut p, tw)
 }
 
-/// Moves to `(xpos, ypos)` and displays `text` (`HPDF_Page_TextOut`).
+/// Mueve a `(xpos, ypos)` y muestra `text` (`HPDF_Page_TextOut`).
 priv fn core_page_text_out(mut p: Page, xpos: f32, ypos: f32, text: str) fails { Error } {
     let bytes: [u8] = text
     core_page_text_out_bytes(mut p, xpos, ypos, bytes)?
@@ -1488,9 +1488,9 @@ priv fn count_non_trail_chars_entry(e: PageFontEntry, slice: [u8]) -> u64 {
     }
 }
 
-/// Renders `text` bytes inside `(left, top, right, bottom)` with word-wrapping and `align`
-/// (`HPDF_Page_TextRect`). Returns total bytes consumed; fails with `.PageInsufficientSpace`
-/// if the rectangle cannot fit the full text.
+/// Renderiza `text` en bytes dentro de `(left, top, right, bottom)` con ajuste de línea y `align`
+/// (`HPDF_Page_TextRect`). Devuelve el total de bytes consumidos; falla con `.PageInsufficientSpace`
+/// si el rectángulo no puede alojar todo el texto.
 priv fn core_page_text_rect_bytes(
     mut p: Page,
     left: f32,
@@ -1629,7 +1629,7 @@ priv fn core_page_text_rect_bytes(
     rendered_len
 }
 
-/// String wrapper around `Page.text_rect_bytes` (`HPDF_Page_TextRect`).
+/// Envoltorio de cadena sobre `core_page_text_rect_bytes` (`HPDF_Page_TextRect`).
 priv fn core_page_text_rect(
     mut p: Page,
     left: f32,
@@ -1643,9 +1643,9 @@ priv fn core_page_text_rect(
     core_page_text_rect_bytes(mut p, left, top, right, bottom, bytes, align)?
 }
 
-// --- Slide show transition & multi-stream management ---
+// --- Transiciones de presentación y gestión de múltiples flujos ---
 
-/// Configures page `/Trans` and `/Dur` presentation transition metadata.
+/// Configura los metadatos de transición de presentación `/Trans` y `/Dur` de la página.
 priv fn core_page_set_slide_show(
     mut p: Page,
     style: TransitionStyle,
@@ -1743,8 +1743,8 @@ priv fn core_page_set_slide_show(
     core_pdf_dict_add(mut p.dict, "Trans", .Dict(move trans))?
 }
 
-/// Seals the current content stream and starts a fresh stream bound to `new_ref`.
-/// Returns the previous sealed stream's `ObjRef` (useful for sharing via `insert_shared_content_stream`).
+/// Sella el flujo de contenido actual en `sealed_streams` e inicia un nuevo `MemStream` activo asociado a `new_ref`.
+/// Devuelve el `ObjRef` del flujo sellado anterior (útil para compartirlo mediante `insert_shared_content_stream`).
 priv fn core_page_new_content_stream(mut p: Page, new_ref: ObjRef) -> ObjRef fails { Error } {
     core_page_check_state(p, GMODE_PAGE_DESCRIPTION | GMODE_TEXT_OBJECT)?
     let prev_ref = p.active_stream_ref
@@ -1759,7 +1759,7 @@ priv fn core_page_new_content_stream(mut p: Page, new_ref: ObjRef) -> ObjRef fai
     prev_ref
 }
 
-/// Appends a shared `shared_ref` content stream into `/Contents` and continues on `next_ref`.
+/// Sella el flujo actual, inserta un flujo compartido `shared_ref` en `/Contents` y continúa sobre `next_ref`.
 priv fn core_page_insert_shared_content_stream(
     mut p: Page,
     shared_ref: ObjRef,
@@ -1846,17 +1846,17 @@ test "page_ops shapes, colors, gstate and clipping" {
 test "page_ops gmode validation errors" {
     let p = core_page_new(core_obj_ref_new(3, 0), core_obj_ref_new(4, 0))?
 
-    // line_to without move_to/path must fail with PageInvalidGmode
+    // line_to sin move_to/trazo previo debe fallar con PageInvalidGmode
     assert (try core_page_line_to(mut p, 10.0, 10.0)) == .Err(.PageInvalidGmode)
 
-    // move_to enters PATH_OBJECT; gsave is illegal inside PATH_OBJECT
+    // move_to entra en PATH_OBJECT; gsave es ilegal dentro de PATH_OBJECT
     core_page_move_to(mut p, 0.0, 0.0)?
     assert core_page_get_gmode(p) == GMODE_PATH_OBJECT
     assert (try core_page_gsave(mut p)) == .Err(.PageInvalidGmode)
     core_page_end_path(mut p)?
     assert core_page_get_gmode(p) == GMODE_PAGE_DESCRIPTION
 
-    // begin_text enters TEXT_OBJECT; rectangle is illegal inside TEXT_OBJECT
+    // begin_text entra en TEXT_OBJECT; rectangle es ilegal dentro de TEXT_OBJECT
     core_page_begin_text(mut p)?
     assert core_page_get_gmode(p) == GMODE_TEXT_OBJECT
     assert (try core_page_rectangle(mut p, 0.0, 0.0, 10.0, 10.0)) == .Err(.PageInvalidGmode)
@@ -1889,7 +1889,7 @@ test "page_ops gmode validation errors" {
     assert txt.contains("0.5 0.2 (Line 3) \"\n")
     assert txt.contains("ET\n")
 
-    // Invalid ranges
+    // Rangos inválidos
     assert (try core_page_set_line_width(mut p, -1.0)) == .Err(.PageOutOfRange)
     assert (try core_page_set_rgb_fill(mut p, 1.2, 0.0, 0.0)) == .Err(.PageOutOfRange)
     assert (try core_page_arc(mut p, 0.0, 0.0, 10.0, 0.0, 400.0)) == .Err(.PageOutOfRange)
@@ -1927,7 +1927,7 @@ test "page_ops F3 fonts, text_width, measure_text, show_text, text_out, and text
     )?
 
     let p = core_page_new(core_xref_reserve(mut xref)?, core_xref_reserve(mut xref)?)?
-    // Calling show_text before setting font fails PageFontNotFound
+    // Llamar a show_text antes de fijar fuente falla con PageFontNotFound
     core_page_begin_text(mut p)?
     assert (try core_page_show_text(mut p, "Hi")) == .Err(.PageFontNotFound)
 
@@ -1964,7 +1964,7 @@ test "page_ops F3 fonts, text_width, measure_text, show_text, text_out, and text
     assert stream_txt.contains("(Next) '\n")
     assert stream_txt.contains("1 0.5 (Spaced) \"\n")
 
-    // Test TextRect across all 4 alignments + overflow error
+    // Probar TextRect en las 4 alineaciones + error por desbordamiento
     let p_rect = core_page_new(core_xref_reserve(mut xref)?, core_xref_reserve(mut xref)?)?
     core_page_begin_text(mut p_rect)?
     core_page_set_font_and_size(mut p_rect, helv, 10.0)?

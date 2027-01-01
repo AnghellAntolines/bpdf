@@ -3,6 +3,7 @@ namespace bpdf
 // Libro breve con marcadores, índice con enlaces internos, enlaces URI,
 // adjunto y numeración automática de páginas.
 
+/// Genera en `out_path` un documento de ejemplo con marcadores anidados, enlaces internos/URI, adjunto y numeración.
 pub fn example_libro_con_indice(out_path: str) needs { std.sys.Fs } fails { PdfError } {
     let pdf = Pdf.new()
         .compression(.All)

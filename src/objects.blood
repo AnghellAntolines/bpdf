@@ -1,11 +1,11 @@
 namespace bpdf
 
-// PDF object model ported from `include/hpdf_objects.h` and:
+// Modelo de objetos PDF portado de `include/hpdf_objects.h` y:
 // - `src/hpdf_objects.c`, `hpdf_null.c`, `hpdf_boolean.c`, `hpdf_number.c`,
 //   `hpdf_real.c`, `hpdf_name.c`, `hpdf_string.c`, `hpdf_binary.c`,
 //   `hpdf_direct.c`, `hpdf_array.c`, `hpdf_dict.c`.
 
-/// Indirect object reference (`id gen R`).
+/// Referencia a objeto indirecto (`id gen R`).
 @derive(Copy, Eq, Show)
 priv struct ObjRef {
     pub id: u32,
@@ -16,7 +16,7 @@ priv fn ObjRef.new(id: u32, gen: u16) -> ObjRef {
     ObjRef { id: id, gen: gen }
 }
 
-/// Object class tags matching `HPDF_OCLASS_*`.
+/// Etiquetas de clase de objeto equivalentes a `HPDF_OCLASS_*`.
 @derive(Copy, Eq, Show)
 priv enum ObjClass {
     Null,
@@ -32,7 +32,7 @@ priv enum ObjClass {
     Ref,
 }
 
-/// Reusable workspace for compressing PDF streams across an entire save pass.
+/// Área de trabajo reutilizable para comprimir flujos PDF durante toda una pasada de guardado.
 priv struct PdfWriteScratch {
     pub deflate_scratch: Option<std.compress.deflate.CompressScratch>,
     pub flate_buf: Vec<u8>,
@@ -45,14 +45,14 @@ priv fn PdfWriteScratch.new() -> PdfWriteScratch {
     }
 }
 
-/// Key-value entry in a `PdfDict`.
+/// Entrada clave-valor dentro de un `PdfDict`.
 priv struct DictEntry {
     pub key: str,
     pub value: PdfObj,
     pub hidden: bool,
 }
 
-/// PDF dictionary object, optionally carrying a content stream.
+/// Objeto diccionario PDF, que opcionalmente transporta un flujo de contenido.
 priv struct PdfDict {
     pub entries: Vec<DictEntry>,
     pub stream: Option<MemStream>,
@@ -62,12 +62,12 @@ priv struct PdfDict {
     pub is_encrypt_dict: bool,
 }
 
-/// PDF array object.
+/// Objeto arreglo PDF.
 priv struct PdfArray {
     pub items: Vec<PdfObj>,
 }
 
-/// Unified PDF object value.
+/// Valor unificado de objeto PDF.
 priv enum PdfObj {
     Null,
     Boolean(bool),
@@ -83,7 +83,7 @@ priv enum PdfObj {
     Dict(PdfDict),
 }
 
-// --- Constructors & validation ---
+// --- Constructores y validación ---
 
 priv fn PdfObj.null() -> PdfObj {
     .Null
@@ -128,6 +128,7 @@ priv fn PdfObj.string_from_bytes(b: [u8]) -> PdfObj fails { Error } {
     .String(b.to_vec())
 }
 
+/// Codifica un `str` UTF-8 como secuencia UTF-16BE con BOM (`0xFE 0xFF`) para cadenas PDF.
 priv fn encode_utf16be_pdf_string(s: str) -> Vec<u8> {
     let raw: [u8] = s
     let out = std.bytes.Bytes.with_capacity(2 + raw.len() * 2)
@@ -170,9 +171,9 @@ priv fn PdfObj.string_utf16be(s: str) -> PdfObj fails { Error } {
     .StringEncoded(move raw, move encoded)
 }
 
-/// Creates a PDF string object whose serialized bytes are UTF-16BE (`<FEFF...>`)
-/// produced by `e` from a Blood UTF-8 `str`, while retaining the UTF-8 bytes for
-/// `get_attr`. For single-byte encoders the scalars are mapped through the code page.
+/// Crea un objeto cadena PDF cuyos bytes serializados son UTF-16BE (`<FEFF...>`)
+/// generados por `e` a partir de un `str` UTF-8 de Blood, conservando los bytes UTF-8
+/// para `get_attr`. Para codificadores de un byte, los escalares se mapean por su página de códigos.
 priv fn PdfObj.string_with_encoder(s: str, e: Encoder) -> PdfObj fails { Error } {
     if s.len() > LIMIT_MAX_STRING_LEN {
         fail .StringOutOfRange
@@ -194,7 +195,7 @@ priv fn PdfObj.string_with_encoder(s: str, e: Encoder) -> PdfObj fails { Error }
     .StringEncoded(move raw, move encoded)
 }
 
-/// Byte-slice variant of `PdfObj.string_with_encoder` for non-UTF-8 single/double-byte encodings.
+/// Variante sobre slice de bytes de `PdfObj.string_with_encoder` para codificaciones no UTF-8 de uno o dos bytes.
 priv fn PdfObj.string_from_bytes_with_encoder(b: [u8], e: Encoder) -> PdfObj fails { Error } {
     if b.len() > LIMIT_MAX_STRING_LEN {
         fail .StringOutOfRange
@@ -226,6 +227,7 @@ priv fn PdfObj.indirect_ref(id: u32, gen: u16) -> PdfObj {
     .Ref(ObjRef.new(id, gen))
 }
 
+/// Devuelve la clase `ObjClass` correspondiente a `obj`.
 priv fn PdfObj.obj_class(obj: view PdfObj) -> ObjClass {
     match obj {
         .Null => .Null,
@@ -242,7 +244,7 @@ priv fn PdfObj.obj_class(obj: view PdfObj) -> ObjClass {
     }
 }
 
-/// Compares two byte slices lexicographically (matching `HPDF_String_Cmp`).
+/// Compara dos slices de bytes lexicográficamente (equivalente a `HPDF_String_Cmp`).
 priv fn string_cmp(a: [u8], b: [u8]) -> Ordering {
     std.bytes.cmp(a, b)
 }
@@ -257,6 +259,7 @@ priv fn PdfArray.with_capacity(cap: u64) -> PdfArray {
     PdfArray { items: Vec.with_capacity(cap) }
 }
 
+/// Construye un arreglo PDF de 4 elementos `[left bottom right top]` a partir de un `Rect`.
 priv fn PdfArray.from_box(r: Rect) -> PdfArray fails { Error } {
     let arr = PdfArray.with_capacity(4)
     arr.add_real(r.left)?
@@ -281,8 +284,8 @@ priv fn PdfArray.add(mut arr: PdfArray, move item: PdfObj) fails { Error } {
     arr.items.push(move item)
 }
 
-/// Inserts `item` before `index` (`HPDF_Array_Insert`). In Blood the target is
-/// identified by position instead of by object pointer identity.
+/// Inserta `item` antes de `index` (`HPDF_Array_Insert`). En Blood el destino se
+/// identifica por posición en lugar de por identidad de puntero de objeto.
 priv fn PdfArray.insert(mut arr: PdfArray, index: u64, move item: PdfObj) fails { Error } {
     if index >= arr.items.len() {
         fail .ArrayItemNotFound
@@ -387,7 +390,7 @@ priv fn PdfDict.find_index(d: PdfDict, key: str) -> Option<u64> {
     .None
 }
 
-/// Inserts or replaces `key` in `d` (matching `HPDF_Dict_Add`).
+/// Inserta o reemplaza `key` en `d` (equivalente a `HPDF_Dict_Add`).
 priv fn PdfDict.add(mut d: PdfDict, key: str, move value: PdfObj) fails { Error } {
     if key.len() == 0 || key.len() > LIMIT_MAX_NAME_LEN {
         fail .NameOutOfRange
@@ -403,7 +406,7 @@ priv fn PdfDict.add(mut d: PdfDict, key: str, move value: PdfObj) fails { Error 
     d.entries.push(DictEntry { key: key.clone(), value: move value, hidden: false })
 }
 
-/// Inserts or replaces a hidden entry (skipped during serialization, matching `HPDF_OTYPE_HIDDEN`).
+/// Inserta o reemplaza una entrada oculta (omitida al serializar, equivalente a `HPDF_OTYPE_HIDDEN`).
 priv fn PdfDict.add_hidden(mut d: PdfDict, key: str, move value: PdfObj) fails { Error } {
     if key.len() == 0 || key.len() > LIMIT_MAX_NAME_LEN {
         fail .NameOutOfRange
@@ -419,7 +422,7 @@ priv fn PdfDict.add_hidden(mut d: PdfDict, key: str, move value: PdfObj) fails {
     d.entries.push(DictEntry { key: key.clone(), value: move value, hidden: true })
 }
 
-/// Attaches a `/DecodeParms` parameter dictionary for stream filters (matching `HPDF_Dict_Add_FilterParams`).
+/// Adjunta un diccionario de parámetros `/DecodeParms` para filtros de flujo (equivalente a `HPDF_Dict_Add_FilterParams`).
 priv fn PdfDict.add_filter_params(mut d: PdfDict, move params: PdfDict) fails { Error } {
     if d.filter_params.len() >= LIMIT_MAX_ARRAY {
         fail .ArrayCountErr
@@ -456,7 +459,7 @@ priv fn PdfDict.get_view(d: PdfDict, key: str) -> Option<view PdfObj> {
     .None
 }
 
-/// Finds the first key in `d` whose value is `PdfObj.Ref(target)`.
+/// Busca la primera clave en `d` cuyo valor sea `PdfObj.Ref(target)`.
 priv fn PdfDict.find_key_by_ref(d: PdfDict, target: ObjRef) -> Option<str> {
     for i in 0..d.entries.len() {
         if d.entries[i].value is .Ref(r) {
@@ -468,6 +471,7 @@ priv fn PdfDict.find_key_by_ref(d: PdfDict, target: ObjRef) -> Option<str> {
     .None
 }
 
+/// Elimina `key` de `d` por intercambio con el último elemento; devuelve `true` si existía.
 priv fn PdfDict.remove(mut d: PdfDict, key: str) -> bool {
     if d.find_index(key) is .Some(idx) {
         let last = d.entries.len() - 1
@@ -482,7 +486,7 @@ priv fn PdfDict.remove(mut d: PdfDict, key: str) -> bool {
     false
 }
 
-// --- Serialization to MemStream ---
+// --- Serialización a MemStream ---
 
 priv fn PdfArray.write(arr: PdfArray, mut out: MemStream) fails { Error } {
     let no_enc: Option<Encrypt> = .None
@@ -490,7 +494,7 @@ priv fn PdfArray.write(arr: PdfArray, mut out: MemStream) fails { Error } {
     arr.write_encrypted_with_scratch(mut out, mut no_enc, mut ws)?
 }
 
-/// Serializes `arr` into `out`, encrypting string/binary elements when `enc` is `.Some`.
+/// Serializa `arr` en `out`, cifrando elementos cadena/binario cuando `enc` es `.Some`.
 priv fn PdfArray.write_encrypted(
     arr: PdfArray,
     mut out: MemStream,
@@ -500,7 +504,7 @@ priv fn PdfArray.write_encrypted(
     arr.write_encrypted_with_scratch(mut out, mut enc, mut ws)?
 }
 
-/// Serializes `arr` into `out` reusing `ws` across stream writes.
+/// Serializa `arr` en `out` reutilizando `ws` entre escrituras de flujos.
 priv fn PdfArray.write_encrypted_with_scratch(
     arr: PdfArray,
     mut out: MemStream,
@@ -523,8 +527,8 @@ priv fn PdfDict.write(d: PdfDict, mut out: MemStream) fails { Error } {
     d.write_encrypted_with_scratch(mut out, mut no_enc, mut ws)?
 }
 
-/// Serializes `d` (and any attached stream) into `out`, encrypting when `enc` is `.Some`
-/// unless `d.is_encrypt_dict` is true.
+/// Serializa `d` (y cualquier flujo adjunto) en `out`, cifrando cuando `enc` es `.Some`
+/// salvo que `d.is_encrypt_dict` sea `true`.
 priv fn PdfDict.write_encrypted(
     d: PdfDict,
     mut out: MemStream,
@@ -534,7 +538,7 @@ priv fn PdfDict.write_encrypted(
     d.write_encrypted_with_scratch(mut out, mut enc, mut ws)?
 }
 
-/// Serializes `d` (and any attached stream) into `out`, reusing `ws` for Flate compression.
+/// Serializa `d` (y cualquier flujo adjunto) en `out`, reutilizando `ws` para la compresión Flate.
 priv fn PdfDict.write_encrypted_with_scratch(
     d: PdfDict,
     mut out: MemStream,
@@ -545,9 +549,9 @@ priv fn PdfDict.write_encrypted_with_scratch(
         return
     }
 
-    // Prepare stream payload length and Flate buffer if this dict has a stream.
-    // The compressed buffer is detached from `ws` while dictionary entries are
-    // written so nested stream dictionaries cannot overwrite it.
+    // Prepara la longitud de la carga del flujo y el búfer Flate si este diccionario tiene flujo.
+    // El búfer comprimido se desacopla temporalmente de `ws` mientras se escriben las
+    // entradas del diccionario para que diccionarios de flujo anidados no lo sobrescriban.
     let has_stream = d.stream.is_some()
     let has_flate = has_stream && (d.filter & STREAM_FILTER_FLATE_DECODE) != 0
     let stream_len: u64 = 0
@@ -575,10 +579,10 @@ priv fn PdfDict.write_encrypted_with_scratch(
 
     core_mem_stream_write_str(mut out, "<<\n")
 
-    // Mirrors HPDF_Dict_Write: when a stream is present, `/Filter` is derived
-    // from `filter` as an array of names (Flate, DCT, CCITT in that order).
-    // Note: `Length` is written as a direct integer here (valid PDF) rather
-    // than requiring an indirect `Length` object as libharu does.
+    // Refleja `HPDF_Dict_Write`: cuando hay un flujo presente, `/Filter` se deriva
+    // de `filter` como un arreglo de nombres (Flate, DCT, CCITT en ese orden).
+    // Nota: `Length` se escribe aquí como entero directo (PDF válido) en lugar
+    // de exigir un objeto indirecto `Length` como hace libharu.
     if has_stream && d.filter != STREAM_FILTER_NONE {
         core_mem_stream_write_str(mut out, "/Filter [")
         let first = true
@@ -666,7 +670,7 @@ priv fn PdfDict.write_encrypted_with_scratch(
     }
 }
 
-/// Serializes all non-hidden entries of `d` (`key value\n`) without emitting enclosing `<<` / `>>`.
+/// Serializa todas las entradas no ocultas de `d` (`clave valor\n`) sin emitir `<<` / `>>` envolventes.
 priv fn PdfDict.write_entries_encrypted_with_scratch(
     d: PdfDict,
     mut out: MemStream,
@@ -689,7 +693,7 @@ priv fn PdfDict.write_entries_encrypted_with_scratch(
     }
 }
 
-/// Serializes a stream-only dictionary directly from `st` and `filter` without cloning.
+/// Serializa un diccionario que solo contiene flujo directamente desde `st` y `filter` sin clonar.
 priv fn write_mem_stream_dict_direct(
     st: MemStream,
     filter: u32,
@@ -754,14 +758,14 @@ priv fn write_mem_stream_dict_direct(
     core_mem_stream_write_str(mut out, "\nendstream")
 }
 
-/// Serializes any `PdfObj` into `out` in PDF syntax.
+/// Serializa cualquier `PdfObj` en `out` usando sintaxis PDF.
 priv fn PdfObj.write(obj: PdfObj, mut out: MemStream) fails { Error } {
     let no_enc: Option<Encrypt> = .None
     let ws = PdfWriteScratch.new()
     obj.write_encrypted_with_scratch(mut out, mut no_enc, mut ws)?
 }
 
-/// Serializes any `PdfObj` into `out`, encrypting string/binary/stream payloads when `enc` is `.Some`.
+/// Serializa cualquier `PdfObj` en `out`, cifrando cadenas, binarios y flujos cuando `enc` es `.Some`.
 priv fn PdfObj.write_encrypted(
     obj: PdfObj,
     mut out: MemStream,
@@ -771,7 +775,7 @@ priv fn PdfObj.write_encrypted(
     obj.write_encrypted_with_scratch(mut out, mut enc, mut ws)?
 }
 
-/// Serializes any `PdfObj` into `out` reusing `ws` for Flate compression.
+/// Serializa cualquier `PdfObj` en `out` reutilizando `ws` para la compresión Flate.
 priv fn PdfObj.write_encrypted_with_scratch(
     obj: PdfObj,
     mut out: MemStream,
@@ -1177,7 +1181,7 @@ test "objects dict hidden entry and DecodeParms" {
     assert text.contains("/DecodeParms [<<\n/K -1\n/Columns 32\n/Rows 32\n/BlackIs1 true\n>>]")
     assert !text.contains("_FILE_NAME")
 
-    // Repeated write must stay identical (idempotent DecodeParms)
+    // La escritura repetida debe permanecer idéntica (DecodeParms idempotente)
     let s2 = core_mem_stream_new()
     dict.write(mut s2)?
     assert s2.buf.to_str()? == text
@@ -1231,7 +1235,7 @@ test "objects array insert, dict remove and validation errors" {
 
 test "objects encoded string serialization" {
     let win = core_encoder_new_basic(ENCODING_WIN_ANSI)?
-    // Euro sign (0x80 -> U+20AC) and 'A' (0x41 -> U+0041) in WinAnsiEncoding
+    // Signo del euro (0x80 -> U+20AC) y 'A' (0x41 -> U+0041) en WinAnsiEncoding
     let win_bytes: [u8; 2] = [0x80, 0x41]
     let obj_win = PdfObj.string_from_bytes_with_encoder(win_bytes, win)?
     assert obj_win.obj_class() == .String
@@ -1240,7 +1244,7 @@ test "objects encoded string serialization" {
     assert ms1.buf.to_str()? == "<FEFF20AC0041>"
 
     let iso2 = core_encoder_new_basic(ENCODING_ISO8859_2)?
-    let iso_bytes: [u8; 1] = [0xA1] // Aogonek U+0104
+    let iso_bytes: [u8; 1] = [0xA1] // A con ogonek U+0104
     let obj_iso = PdfObj.string_from_bytes_with_encoder(iso_bytes, iso2)?
     let ms2 = core_mem_stream_new()
     obj_iso.write(mut ms2)?
@@ -1252,7 +1256,7 @@ test "objects encoded string serialization" {
     obj_utf.write(mut ms3)?
     assert ms3.buf.to_str()? == "<FEFF00430061006600E9>"
 
-    // Blood str input is UTF-8: a single-byte encoder maps the scalars to its code page.
+    // La entrada `str` de Blood es UTF-8: un codificador de un byte mapea los escalares a su página de códigos.
     let obj_win_text = PdfObj.string_with_encoder("Caf\u{00E9} \u{20AC}", win)?
     let ms4 = core_mem_stream_new()
     obj_win_text.write(mut ms4)?

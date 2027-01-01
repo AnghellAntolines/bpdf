@@ -3,6 +3,7 @@ namespace bpdf
 // Factura de ejemplo con encabezado, tabla paginada, totales y pie con
 // numeración automática de páginas (menos de 80 líneas).
 
+/// Genera en `out_path` una factura multipágina con cabecera, tabla paginada y pie numerado.
 pub fn example_factura(out_path: str) needs { std.sys.Fs } fails { PdfError } {
     let pdf = Pdf.new()
         .compression(.All)

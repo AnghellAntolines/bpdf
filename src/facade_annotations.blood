@@ -1,13 +1,13 @@
 namespace bpdf
 
-// Complete friendly annotation coverage: creation on page sessions and
-// configuration through `AnnotationId` handles on `Pdf`.
+// Cobertura completa de anotaciones en la fachada: creación sobre sesiones de
+// página y configuración posterior en `Pdf` mediante identificadores `AnnotationId`.
 
-/// Handle to an annotation registered in the document.
+/// Identificador estable de una anotación registrada en el documento.
 @derive(Copy, Eq, Show)
 pub struct AnnotationId { priv idx: u64 }
 
-/// Annotation flag set merged into `/F`.
+/// Conjunto de banderas de anotación combinadas en `/F`.
 @derive(Copy, Eq, Show)
 pub struct AnnotationFlags {
     pub invisible: bool,
@@ -19,7 +19,7 @@ pub struct AnnotationFlags {
     pub read_only: bool,
 }
 
-/// Default flags: printable.
+/// Banderas por defecto: imprimible (`print: true`).
 pub fn AnnotationFlags.default() -> AnnotationFlags {
     AnnotationFlags {
         invisible: false, hidden: false, print: true, no_zoom: false,
@@ -27,7 +27,7 @@ pub fn AnnotationFlags.default() -> AnnotationFlags {
     }
 }
 
-/// All annotation flags enabled.
+/// Todas las banderas de anotación activadas.
 pub fn AnnotationFlags.all() -> AnnotationFlags {
     AnnotationFlags {
         invisible: true, hidden: true, print: true, no_zoom: true,
@@ -35,37 +35,37 @@ pub fn AnnotationFlags.all() -> AnnotationFlags {
     }
 }
 
-/// Annotation border subtype.
+/// Subtipo de borde de anotación (`/BS`).
 @derive(Copy, Eq, Show)
 pub enum AnnotationBorder { Solid, Dashed, Beveled, Inset, Underlined }
 
-/// Link highlight mode.
+/// Modo de resaltado al pulsar sobre una anotación de enlace (`/H`).
 @derive(Copy, Eq, Show)
 pub enum LinkHighlight { None, InvertBox, InvertBorder, DownAppearance }
 
-/// Text note icon.
+/// Icono mostrado para anotaciones de nota de texto.
 @derive(Copy, Eq, Show)
 pub enum NoteIcon { Comment, Key, Note, Help, NewParagraph, Paragraph, Insert }
 
-/// Markup annotation intent.
+/// Intención semántica (`/IT`) de una anotación de marcado.
 @derive(Copy, Eq, Show)
 pub enum MarkupIntent {
     FreeTextCallout, FreeTextTypewriter, LinearArrow, LineDimension,
     PolygonCloud, PolyLineDimension, PolygonDimension,
 }
 
-/// Line annotation ending style.
+/// Estilo de extremo (`/LE`) para líneas y anotaciones FreeText con llamada.
 @derive(Copy, Eq, Show)
 pub enum LineEnd {
     None, Square, Circle, Diamond, OpenArrow, ClosedArrow, Butt,
     ROpenArrow, RClosedArrow, Slash,
 }
 
-/// Line annotation caption position.
+/// Posición de la leyenda en una anotación de línea (`/CP`).
 @derive(Copy, Eq, Show)
 pub enum LineCaptionPosition { Inline, Top }
 
-/// Stamp annotation name.
+/// Nombre estándar de sello para anotaciones Stamp.
 @derive(Copy, Eq, Show)
 pub enum StampKind {
     Approved, Experimental, NotApproved, AsIs, Expired, NotForPublicRelease,
@@ -73,7 +73,7 @@ pub enum StampKind {
     ForPublicRelease,
 }
 
-/// Text markup kind.
+/// Tipo de anotación de marcado de texto.
 @derive(Copy, Eq, Show)
 pub enum MarkupKind { Highlight, Underline, Squiggly, StrikeOut }
 
@@ -162,9 +162,9 @@ priv fn check_annotation(doc: Document, id: AnnotationId) fails { PdfError } {
     }
 }
 
-// --- Creation on the current page ---
+// --- Creación sobre la página actual ---
 
-/// Creates a sticky-note Text annotation and returns its handle.
+/// Crea una anotación de nota adhesiva (`Text`) con texto UTF-8 y devuelve su identificador.
 pub fn PdfPage.add_text_note(
     mut p: PdfPage, rect: Rect, text: str
 ) -> AnnotationId fails { PdfError } {
@@ -177,7 +177,7 @@ pub fn PdfPage.add_text_note(
     AnnotationId { idx: idx }
 }
 
-/// Creates a Text annotation from raw encoded bytes.
+/// Crea una anotación `Text` a partir de bytes ya codificados según el encoder activo.
 pub fn PdfPage.add_text_note_bytes(
     mut p: PdfPage, rect: Rect, text: [u8]
 ) -> AnnotationId fails { PdfError } {
@@ -189,7 +189,7 @@ pub fn PdfPage.add_text_note_bytes(
     AnnotationId { idx: idx }
 }
 
-/// Creates a FreeText annotation.
+/// Crea una anotación `FreeText` con contenido UTF-8 sobre `rect`.
 pub fn PdfPage.add_free_text(
     mut p: PdfPage, rect: Rect, text: str
 ) -> AnnotationId fails { PdfError } {
@@ -202,7 +202,7 @@ pub fn PdfPage.add_free_text(
     AnnotationId { idx: idx }
 }
 
-/// Creates a Line annotation.
+/// Crea una anotación de línea (`Line`) con contenido UTF-8.
 pub fn PdfPage.add_line_note(
     mut p: PdfPage, text: str
 ) -> AnnotationId fails { PdfError } {
@@ -214,7 +214,7 @@ pub fn PdfPage.add_line_note(
     AnnotationId { idx: idx }
 }
 
-/// Creates a Widget annotation.
+/// Crea una anotación `Widget` sobre `rect`.
 pub fn PdfPage.add_widget(
     mut p: PdfPage, rect: Rect
 ) -> AnnotationId fails { PdfError } {
@@ -226,7 +226,7 @@ pub fn PdfPage.add_widget(
     AnnotationId { idx: idx }
 }
 
-/// Creates a print-only white Widget annotation.
+/// Crea una anotación `Widget` blanca visible únicamente al imprimir.
 pub fn PdfPage.add_widget_print_only(
     mut p: PdfPage, rect: Rect
 ) -> AnnotationId fails { PdfError } {
@@ -238,7 +238,7 @@ pub fn PdfPage.add_widget_print_only(
     AnnotationId { idx: idx }
 }
 
-/// Creates a Link annotation to an optional destination and returns its handle.
+/// Crea una anotación de enlace (`Link`) hacia un destino opcional y devuelve su identificador.
 pub fn PdfPage.add_link(
     mut p: PdfPage, rect: Rect, destination: Option<DestinationId>
 ) -> AnnotationId fails { PdfError } {
@@ -259,7 +259,7 @@ pub fn PdfPage.add_link(
     AnnotationId { idx: idx }
 }
 
-/// Creates a URI Link annotation and returns its handle.
+/// Crea una anotación de enlace URI externo y devuelve su identificador.
 pub fn PdfPage.add_uri_link(
     mut p: PdfPage, rect: Rect, url: str
 ) -> AnnotationId fails { PdfError } {
@@ -271,7 +271,7 @@ pub fn PdfPage.add_uri_link(
     AnnotationId { idx: idx }
 }
 
-/// Creates a text markup annotation (highlight/underline/squiggly/strikeout).
+/// Crea una anotación de marcado de texto (resaltado, subrayado, ondulado o tachado).
 pub fn PdfPage.add_text_markup(
     mut p: PdfPage, rect: Rect, text: str, kind: MarkupKind
 ) -> AnnotationId fails { PdfError } {
@@ -286,35 +286,35 @@ pub fn PdfPage.add_text_markup(
     AnnotationId { idx: idx }
 }
 
-/// Creates a Highlight annotation.
+/// Crea una anotación de resaltado (`Highlight`).
 pub fn PdfPage.add_highlight(
     mut p: PdfPage, rect: Rect, text: str
 ) -> AnnotationId fails { PdfError } {
     p.add_text_markup(rect, text, .Highlight)?
 }
 
-/// Creates an Underline annotation.
+/// Crea una anotación de subrayado (`Underline`).
 pub fn PdfPage.add_underline(
     mut p: PdfPage, rect: Rect, text: str
 ) -> AnnotationId fails { PdfError } {
     p.add_text_markup(rect, text, .Underline)?
 }
 
-/// Creates a Squiggly annotation.
+/// Crea una anotación de subrayado ondulado (`Squiggly`).
 pub fn PdfPage.add_squiggly(
     mut p: PdfPage, rect: Rect, text: str
 ) -> AnnotationId fails { PdfError } {
     p.add_text_markup(rect, text, .Squiggly)?
 }
 
-/// Creates a StrikeOut annotation.
+/// Crea una anotación de tachado (`StrikeOut`).
 pub fn PdfPage.add_strikeout(
     mut p: PdfPage, rect: Rect, text: str
 ) -> AnnotationId fails { PdfError } {
     p.add_text_markup(rect, text, .StrikeOut)?
 }
 
-/// Creates a Popup annotation referencing `parent`.
+/// Crea una anotación emergente (`Popup`) asociada a la anotación padre `parent`.
 pub fn PdfPage.add_popup(
     mut p: PdfPage, rect: Rect, parent: AnnotationId
 ) -> AnnotationId fails { PdfError } {
@@ -326,7 +326,7 @@ pub fn PdfPage.add_popup(
     AnnotationId { idx: idx }
 }
 
-/// Creates a Stamp annotation.
+/// Crea una anotación de sello (`Stamp`).
 pub fn PdfPage.add_stamp(
     mut p: PdfPage, rect: Rect, stamp: StampKind, text: str
 ) -> AnnotationId fails { PdfError } {
@@ -341,7 +341,7 @@ pub fn PdfPage.add_stamp(
     AnnotationId { idx: idx }
 }
 
-/// Creates a Projection annotation.
+/// Crea una anotación de proyección (`Projection`).
 pub fn PdfPage.add_projection(
     mut p: PdfPage, rect: Rect, text: str
 ) -> AnnotationId fails { PdfError } {
@@ -354,7 +354,7 @@ pub fn PdfPage.add_projection(
     AnnotationId { idx: idx }
 }
 
-/// Creates a Square annotation.
+/// Crea una anotación rectangular (`Square`).
 pub fn PdfPage.add_square(
     mut p: PdfPage, rect: Rect, text: str
 ) -> AnnotationId fails { PdfError } {
@@ -367,7 +367,7 @@ pub fn PdfPage.add_square(
     AnnotationId { idx: idx }
 }
 
-/// Creates a Circle annotation.
+/// Crea una anotación elíptica/circular (`Circle`).
 pub fn PdfPage.add_circle(
     mut p: PdfPage, rect: Rect, text: str
 ) -> AnnotationId fails { PdfError } {
@@ -380,14 +380,14 @@ pub fn PdfPage.add_circle(
     AnnotationId { idx: idx }
 }
 
-// --- Configuration on Pdf ---
+// --- Configuración de anotaciones sobre `Pdf` ---
 
-/// Validates an annotation handle.
+/// Comprueba si el identificador `AnnotationId` corresponde a una anotación válida.
 pub fn Pdf.annotation_is_valid(pdf: Pdf, id: AnnotationId) -> bool {
     id.idx < pdf.state.doc.annotations.len() && core_annotation_validate(pdf.state.doc.annotations[id.idx])
 }
 
-/// Sets `/F` annotation flags.
+/// Establece las banderas `/F` de la anotación.
 pub fn Pdf.annotation_set_flags(
     mut pdf: Pdf, id: AnnotationId, flags: AnnotationFlags
 ) fails { PdfError } {
@@ -398,7 +398,7 @@ pub fn Pdf.annotation_set_flags(
     )?
 }
 
-/// Sets `/BS` generic border style.
+/// Establece el estilo de borde `/BS` genérico de la anotación.
 pub fn Pdf.annotation_set_border(
     mut pdf: Pdf,
     id: AnnotationId,
@@ -417,7 +417,7 @@ pub fn Pdf.annotation_set_border(
     )?
 }
 
-/// Sets `/Border` on a Link annotation.
+/// Establece `/Border` en una anotación de enlace (`Link`).
 pub fn Pdf.annotation_link_set_border(
     mut pdf: Pdf,
     id: AnnotationId,
@@ -432,7 +432,7 @@ pub fn Pdf.annotation_link_set_border(
     )?
 }
 
-/// Sets `/H` highlight mode on a Link annotation.
+/// Establece el modo de resaltado `/H` en una anotación de enlace (`Link`).
 pub fn Pdf.annotation_link_set_highlight(
     mut pdf: Pdf, id: AnnotationId, mode: LinkHighlight
 ) fails { PdfError } {
@@ -443,7 +443,7 @@ pub fn Pdf.annotation_link_set_highlight(
     )?
 }
 
-/// Sets icon on a Text annotation.
+/// Establece el icono de una anotación de nota de texto (`Text`).
 pub fn Pdf.annotation_text_set_icon(
     mut pdf: Pdf, id: AnnotationId, icon: NoteIcon
 ) fails { PdfError } {
@@ -454,7 +454,7 @@ pub fn Pdf.annotation_text_set_icon(
     )?
 }
 
-/// Sets opened state on a Text annotation.
+/// Indica si una nota de texto aparece abierta inicialmente.
 pub fn Pdf.annotation_text_set_opened(
     mut pdf: Pdf, id: AnnotationId, opened: bool
 ) fails { PdfError } {
@@ -465,7 +465,7 @@ pub fn Pdf.annotation_text_set_opened(
     )?
 }
 
-/// Sets opened state on a Popup annotation.
+/// Indica si una ventana emergente `Popup` aparece abierta inicialmente.
 pub fn Pdf.annotation_popup_set_opened(
     mut pdf: Pdf, id: AnnotationId, opened: bool
 ) fails { PdfError } {
@@ -476,7 +476,7 @@ pub fn Pdf.annotation_popup_set_opened(
     )?
 }
 
-/// Sets `/C` color on an annotation (`None` = transparent/no color).
+/// Establece el color `/C` de una anotación (`None` = transparente/sin color).
 pub fn Pdf.annotation_set_color(
     mut pdf: Pdf, id: AnnotationId, color: Option<Color>
 ) fails { PdfError } {
@@ -505,7 +505,7 @@ pub fn Pdf.annotation_set_color(
     }
 }
 
-/// Sets markup `/T` title.
+/// Establece el título `/T` de una anotación de marcado.
 pub fn Pdf.annotation_markup_set_title(
     mut pdf: Pdf, id: AnnotationId, title: str
 ) fails { PdfError } {
@@ -516,7 +516,7 @@ pub fn Pdf.annotation_markup_set_title(
     )?
 }
 
-/// Sets markup `/Subj` subject.
+/// Establece el asunto `/Subj` de una anotación de marcado.
 pub fn Pdf.annotation_markup_set_subject(
     mut pdf: Pdf, id: AnnotationId, subject: str
 ) fails { PdfError } {
@@ -527,7 +527,7 @@ pub fn Pdf.annotation_markup_set_subject(
     )?
 }
 
-/// Sets markup `/CreationDate`.
+/// Establece la fecha de creación `/CreationDate` de una anotación de marcado.
 pub fn Pdf.annotation_markup_set_creation_date(
     mut pdf: Pdf, id: AnnotationId, value: PdfDate
 ) fails { PdfError } {
@@ -538,7 +538,7 @@ pub fn Pdf.annotation_markup_set_creation_date(
     )?
 }
 
-/// Sets markup `/CA` transparency (`0.0..=1.0`).
+/// Establece la opacidad `/CA` de una anotación de marcado (`0.0..=1.0`).
 pub fn Pdf.annotation_markup_set_transparency(
     mut pdf: Pdf, id: AnnotationId, value: f32
 ) fails { PdfError } {
@@ -549,7 +549,7 @@ pub fn Pdf.annotation_markup_set_transparency(
     )?
 }
 
-/// Sets markup `/IT` intent.
+/// Establece la intención `/IT` de una anotación de marcado.
 pub fn Pdf.annotation_markup_set_intent(
     mut pdf: Pdf, id: AnnotationId, intent: MarkupIntent
 ) fails { PdfError } {
@@ -560,7 +560,7 @@ pub fn Pdf.annotation_markup_set_intent(
     )?
 }
 
-/// Sets markup `/RD` rect diff.
+/// Establece las diferencias de rectángulo `/RD` de una anotación de marcado.
 pub fn Pdf.annotation_markup_set_rect_diff(
     mut pdf: Pdf, id: AnnotationId, rect: Rect
 ) fails { PdfError } {
@@ -571,7 +571,7 @@ pub fn Pdf.annotation_markup_set_rect_diff(
     )?
 }
 
-/// Sets markup `/BE` cloud effect intensity.
+/// Establece la intensidad del efecto nube `/BE` de una anotación de marcado.
 pub fn Pdf.annotation_markup_set_cloud_effect(
     mut pdf: Pdf, id: AnnotationId, intensity: i32
 ) fails { PdfError } {
@@ -582,7 +582,7 @@ pub fn Pdf.annotation_markup_set_cloud_effect(
     )?
 }
 
-/// Sets markup `/IC` interior color (`None` = transparent).
+/// Establece el color interior `/IC` de una anotación de marcado (`None` = transparente).
 pub fn Pdf.annotation_markup_set_interior_color(
     mut pdf: Pdf, id: AnnotationId, color: Option<Color>
 ) fails { PdfError } {
@@ -613,7 +613,7 @@ pub fn Pdf.annotation_markup_set_interior_color(
     }
 }
 
-/// Sets `/QuadPoints` on a text markup annotation.
+/// Establece `/QuadPoints` en una anotación de marcado de texto.
 pub fn Pdf.annotation_set_quad_points(
     mut pdf: Pdf, id: AnnotationId,
     left_bottom: Point, right_bottom: Point, left_top: Point, right_top: Point
@@ -627,7 +627,7 @@ pub fn Pdf.annotation_set_quad_points(
     )?
 }
 
-/// Sets `/LE` line endings on a FreeText annotation.
+/// Establece los extremos de línea `/LE` en una anotación `FreeText`.
 pub fn Pdf.annotation_free_text_set_line_endings(
     mut pdf: Pdf, id: AnnotationId, start: LineEnd, end: LineEnd
 ) fails { PdfError } {
@@ -640,7 +640,7 @@ pub fn Pdf.annotation_free_text_set_line_endings(
     )?
 }
 
-/// Sets `/DS` default style on a FreeText annotation.
+/// Establece la cadena de estilo por defecto `/DS` en una anotación `FreeText`.
 pub fn Pdf.annotation_free_text_set_default_style(
     mut pdf: Pdf, id: AnnotationId, style: str
 ) fails { PdfError } {
@@ -651,7 +651,7 @@ pub fn Pdf.annotation_free_text_set_default_style(
     )?
 }
 
-/// Sets a 3-point callout line on a FreeText annotation.
+/// Establece una línea de llamada (`callout`) de 3 puntos en una anotación `FreeText`.
 pub fn Pdf.annotation_free_text_set_callout_3(
     mut pdf: Pdf, id: AnnotationId, start: Point, knee: Point, end: Point
 ) fails { PdfError } {
@@ -662,7 +662,7 @@ pub fn Pdf.annotation_free_text_set_callout_3(
     )?
 }
 
-/// Sets a 2-point callout line on a FreeText annotation.
+/// Establece una línea de llamada (`callout`) de 2 puntos en una anotación `FreeText`.
 pub fn Pdf.annotation_free_text_set_callout_2(
     mut pdf: Pdf, id: AnnotationId, start: Point, end: Point
 ) fails { PdfError } {
@@ -673,7 +673,7 @@ pub fn Pdf.annotation_free_text_set_callout_2(
     )?
 }
 
-/// Sets position/endings on a Line annotation.
+/// Establece puntos inicial/final y estilos de extremo de una anotación `Line`.
 pub fn Pdf.annotation_line_set_position(
     mut pdf: Pdf, id: AnnotationId,
     start: Point, start_style: LineEnd, end: Point, end_style: LineEnd
@@ -687,7 +687,7 @@ pub fn Pdf.annotation_line_set_position(
     )?
 }
 
-/// Sets leader lengths on a Line annotation.
+/// Establece las longitudes de línea guía (`leader`) en una anotación `Line`.
 pub fn Pdf.annotation_line_set_leader(
     mut pdf: Pdf, id: AnnotationId,
     leader_len: i32, leader_ext_len: i32, leader_offset_len: i32
@@ -701,7 +701,7 @@ pub fn Pdf.annotation_line_set_leader(
     )?
 }
 
-/// Sets caption options on a Line annotation.
+/// Configura la leyenda y su desplazamiento en una anotación `Line`.
 pub fn Pdf.annotation_line_set_caption(
     mut pdf: Pdf, id: AnnotationId,
     show_caption: bool, position: LineCaptionPosition,
@@ -716,7 +716,7 @@ pub fn Pdf.annotation_line_set_caption(
     )?
 }
 
-/// Binds a JavaScript action to a link annotation.
+/// Vincula una acción JavaScript a una anotación de enlace (`Link`).
 pub fn Pdf.annotation_link_set_javascript(
     mut pdf: Pdf, id: AnnotationId, js: JavaScriptId
 ) fails { PdfError } {
@@ -727,7 +727,7 @@ pub fn Pdf.annotation_link_set_javascript(
     )?
 }
 
-/// Binds a popup annotation to a markup annotation.
+/// Vincula una anotación `Popup` a una anotación de marcado.
 pub fn Pdf.annotation_markup_set_popup(
     mut pdf: Pdf, id: AnnotationId, popup: AnnotationId
 ) fails { PdfError } {
@@ -738,7 +738,7 @@ pub fn Pdf.annotation_markup_set_popup(
     )?
 }
 
-/// Binds a 3D view to an annotation.
+/// Vincula una vista 3D a una anotación.
 pub fn Pdf.annotation_set_3d_view(
     mut pdf: Pdf, id: AnnotationId, annot_3d: AnnotationId, view: View3dId
 ) fails { PdfError } {
@@ -749,7 +749,7 @@ pub fn Pdf.annotation_set_3d_view(
     )?
 }
 
-/// Binds ExData to a projection annotation.
+/// Vincula un diccionario `ExData` a una anotación de proyección.
 pub fn Pdf.annotation_projection_set_exdata(
     mut pdf: Pdf, id: AnnotationId, exdata: ExDataId
 ) fails { PdfError } {

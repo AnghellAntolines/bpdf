@@ -1,10 +1,10 @@
 namespace bpdf
 
-// Friendly document facade. Keeps a core `Document` plus facade-only state
-// (font cache, default margins, deferred page-number footer) behind small
-// ergonomic methods.
+// Fachada amigable de documento (`Pdf`). Mantiene el `Document` del núcleo junto
+// con estado exclusivo de la fachada (caché de fuentes, márgenes por defecto y
+// pie de numeración diferido) detrás de métodos ergonómicos.
 
-/// Mutable facade state shared by `Pdf` and `PdfPage` sessions.
+/// Estado mutable compartido entre las sesiones `Pdf` y `PdfPage`.
 priv struct FacadeState {
     pub doc: Document,
     pub fonts: FontRegistry,
@@ -14,23 +14,29 @@ priv struct FacadeState {
     pub footer_pages: Vec<u64>,
 }
 
-/// High-level PDF document builder.
+/// Constructor de documentos PDF de alto nivel.
+///
+/// Centraliza la configuración del documento (compresión, metadatos, cifrado,
+/// PDF/A, adjuntos, marcadores) y crea sesiones de página (`PdfPage`) mediante
+/// `begin_page` y `finish`.
 ///
 /// ```
-/// let pdf = Pdf.new().compression(.all)
-/// let p = pdf.begin_page(.A4)?
-/// p.text(72.0, 750.0, "Hola mundo", TextStyle.default())?
-/// let pdf = p.finish()
-/// pdf.save_to_file("salida.pdf")?
+/// provide { std.sys.Host } {
+///     let pdf = Pdf.new().compression(.All)
+///     let p = pdf.begin_page(.A4)?
+///     p.text(72.0, 750.0, "Hola mundo", TextStyle.default())?
+///     let pdf = p.finish()
+///     pdf.save_to_file("salida.pdf")?
+/// }
 /// ```
 pub struct Pdf {
     priv state: FacadeState,
 }
 
-/// Creates an empty PDF document ready to accept pages.
+/// Crea un documento PDF vacío listo para recibir páginas.
 pub fn Pdf.new() -> Pdf {
-    // `Document.new()` only fails on internal invariant violations; retry is a
-    // practically unreachable safety net that keeps `Pdf.new()` infallible.
+    // `core_document_new()` solo falla ante violaciones de invariantes internas;
+    // el reintento actúa como red de seguridad inalcanzable para que `Pdf.new()` sea infalible.
     let doc = loop {
         match try core_document_new() {
             .Ok(d) => break d,
@@ -49,14 +55,15 @@ pub fn Pdf.new() -> Pdf {
     }
 }
 
-/// Selects the compression mode and returns the updated document.
+/// Selecciona el modo de compresión (`None`, `Text`, `Image`, `Metadata`, `All`)
+/// y devuelve el documento actualizado para encadenamiento fluido.
 pub fn Pdf.compression(move pdf: Pdf, mode: Compression) -> Pdf {
     let out = pdf
     out.state.doc.compression_mode = compression_bits(mode)
     out
 }
 
-/// Applies document metadata and returns the updated document.
+/// Aplica los metadatos `/Info` (en UTF-8) y devuelve el documento actualizado.
 pub fn Pdf.metadata(move pdf: Pdf, meta: Metadata) -> Pdf fails { PdfError } {
     let out = pdf
     out.set_metadata(meta)?
@@ -74,7 +81,7 @@ priv fn set_meta_field(
     }
 }
 
-/// Applies `/Info` metadata in place.
+/// Aplica los metadatos `/Info` del documento in situ (registrando UTF-8 si hace falta).
 pub fn Pdf.set_metadata(mut pdf: Pdf, meta: Metadata) fails { PdfError } {
     if !pdf.state.fonts.utf_ready {
         unwrap_core(
@@ -121,27 +128,28 @@ priv fn pdf_date_to_core(d: PdfDate) -> Date {
     }
 }
 
-/// Default margins used by helpers like `title`, `header`, `footer` and tables.
+/// Devuelve los márgenes por defecto usados por `title`, `header`, `footer` y tablas.
 pub fn Pdf.default_margins(pdf: Pdf) -> Margins {
     pdf.state.default_margins
 }
 
-/// Sets the default margins for subsequently created pages.
+/// Establece los márgenes por defecto para las páginas que se creen a continuación.
 pub fn Pdf.set_default_margins(mut pdf: Pdf, margins: Margins) {
     pdf.state.default_margins = margins
 }
 
-/// Starts a portrait page and returns a `PdfPage` session.
+/// Inicia una página vertical (`.Portrait`) y devuelve una sesión `PdfPage`.
+/// Llama a `finish()` en la página para recuperar el `Pdf`.
 pub fn Pdf.begin_page(move pdf: Pdf, size: PaperSize) -> PdfPage fails { PdfError } {
     pdf.begin_page_oriented(size, .Portrait)?
 }
 
-/// Alias of `Pdf.begin_page` for the imperative page-session pattern.
+/// Alias de `Pdf.begin_page` para el patrón imperativo de sesión de página.
 pub fn Pdf.add_page(move pdf: Pdf, size: PaperSize) -> PdfPage fails { PdfError } {
     pdf.begin_page(size)?
 }
 
-/// Starts a page with explicit orientation and returns a `PdfPage` session.
+/// Inicia una página con orientación explícita y devuelve una sesión `PdfPage`.
 pub fn Pdf.begin_page_oriented(
     move pdf: Pdf,
     size: PaperSize,
@@ -164,7 +172,7 @@ pub fn Pdf.begin_page_oriented(
     }
 }
 
-/// Convenience: starts a landscape page.
+/// Atajo conveniente para iniciar una página horizontal (`.Landscape`).
 pub fn Pdf.begin_landscape_page(
     move pdf: Pdf,
     size: PaperSize
@@ -172,12 +180,12 @@ pub fn Pdf.begin_landscape_page(
     pdf.begin_page_oriented(size, .Landscape)?
 }
 
-/// Returns the current number of pages.
+/// Devuelve el número actual de páginas del documento.
 pub fn Pdf.page_count(pdf: Pdf) -> u64 {
     core_document_page_count(pdf.state.doc)
 }
 
-/// Returns `PageId` for the page at logical order `order` (0-based).
+/// Devuelve el `PageId` de la página en la posición lógica `order` (base 0).
 pub fn Pdf.page_id_at(pdf: Pdf, order: u64) -> PageId fails { PdfError } {
     let idx = unwrap_core(try core_document_get_page_by_index(pdf.state.doc, order), "página por índice")?
     PageId { idx: idx }
@@ -227,42 +235,42 @@ priv fn finalize_auto_footer(mut pdf: Pdf) needs { std.sys.Fs } fails { PdfError
     }
 }
 
-/// Saves the PDF to disk (applying the deferred page-number footer if configured).
+/// Guarda el PDF en disco (aplicando antes el pie diferido "Página X de Y" si se configuró).
 pub fn Pdf.save_to_file(mut pdf: Pdf, path: str) needs { std.sys.Fs } fails { PdfError } {
     finalize_auto_footer(mut pdf)?
     unwrap_core(try core_document_save_to_file(mut pdf.state.doc, path), path)?
 }
 
-/// Serializes the PDF and returns its bytes.
+/// Serializa el PDF completo en memoria y devuelve sus bytes.
 pub fn Pdf.to_bytes(mut pdf: Pdf) -> Vec<u8> needs { std.sys.Fs } fails { PdfError } {
     finalize_auto_footer(mut pdf)?
     unwrap_core(try core_document_get_contents(mut pdf.state.doc), "serializar PDF")?
 }
 
-/// Serializes the PDF into the document's internal stream (`save_to_stream`).
+/// Serializa el PDF en el stream interno del documento (`read_stream`).
 pub fn Pdf.save_to_stream(mut pdf: Pdf) needs { std.sys.Fs } fails { PdfError } {
     finalize_auto_footer(mut pdf)?
     unwrap_core(try core_document_save_to_stream(mut pdf.state.doc), "guardar en stream")?
 }
 
-/// Returns the byte length of the internal saved stream.
+/// Devuelve la longitud en bytes del stream interno serializado.
 pub fn Pdf.stream_size(pdf: Pdf) -> u64 {
     core_document_get_stream_size(pdf.state.doc)
 }
 
-/// Releases the core document state.
+/// Libera explícitamente el estado interno del documento.
 pub fn Pdf.close(mut pdf: Pdf) {
     core_document_close(mut pdf.state.doc)
 }
 
-// --- Attachments ---
+// --- Archivos adjuntos ---
 
-/// Attaches a file from disk (embedded under its path).
+/// Adjunta un archivo desde disco (incrustado con su propia ruta como nombre).
 pub fn Pdf.attach_file(mut pdf: Pdf, path: str) needs { std.sys.Fs } fails { PdfError } {
     let _ = unwrap_core(try core_document_attach_file(mut pdf.state.doc, path), path)?
 }
 
-/// Attaches a file from disk under an explicit embedded name.
+/// Adjunta un archivo desde disco incrustándolo con el nombre `name`.
 pub fn Pdf.attach_file_as(
     mut pdf: Pdf,
     path: str,
@@ -277,7 +285,7 @@ pub fn Pdf.attach_file_as(
     )?
 }
 
-/// Attaches an in-memory payload under `name`.
+/// Adjunta un bloque de bytes en memoria bajo el nombre `name`.
 pub fn Pdf.attach_bytes(mut pdf: Pdf, name: str, data: [u8]) fails { PdfError } {
     let _ = unwrap_core(
         try core_document_attach_file_from_mem(mut pdf.state.doc, name, data),
@@ -285,9 +293,9 @@ pub fn Pdf.attach_bytes(mut pdf: Pdf, name: str, data: [u8]) fails { PdfError } 
     )?
 }
 
-// --- Outlines and links from document level ---
+// --- Marcadores (outlines) y enlaces a nivel de documento ---
 
-/// Creates a bookmark from an `OutlineSpec` and returns its outline index.
+/// Crea un marcador en el panel de esquema a partir de `OutlineSpec` y devuelve su índice.
 pub fn Pdf.outline(mut pdf: Pdf, spec: OutlineSpec) -> u64 fails { PdfError } {
     ensure_utf_encoder_registered(mut pdf.state.doc, mut pdf.state.fonts)?
     unwrap_core(
@@ -298,7 +306,7 @@ pub fn Pdf.outline(mut pdf: Pdf, spec: OutlineSpec) -> u64 fails { PdfError } {
     )?
 }
 
-/// Adds a URI link annotation on `page` over `rect`.
+/// Añade una anotación de enlace URI externo en `page` sobre el rectángulo `rect`.
 pub fn Pdf.link(
     mut pdf: Pdf,
     page: PageId,
@@ -317,7 +325,7 @@ pub fn Pdf.link(
     )?
 }
 
-/// Adds an internal link annotation on `page` targeting `target`.
+/// Añade una anotación de enlace interno en `page` apuntando a `target`.
 pub fn Pdf.link_page(
     mut pdf: Pdf,
     page: PageId,
@@ -345,7 +353,7 @@ pub fn Pdf.link_page(
     )?
 }
 
-/// Adds a link described by `LinkSpec` on `page`.
+/// Añade un enlace descrito mediante `LinkSpec` sobre `page` (opcionalmente dibujando su etiqueta).
 pub fn Pdf.link_spec(
     mut pdf: Pdf,
     page: PageId,
@@ -373,7 +381,7 @@ pub fn Pdf.link_spec(
     }
 }
 
-// --- Encryption ---
+// --- Cifrado ---
 
 priv fn permissions_mask(p: Permissions) -> u32 {
     let mask: u32 = ENABLE_READ
@@ -384,7 +392,7 @@ priv fn permissions_mask(p: Permissions) -> u32 {
     mask
 }
 
-/// Configures encryption, passwords and permissions.
+/// Configura cifrado RC4, contraseñas de propietario/usuario y permisos del PDF.
 pub fn Pdf.encrypt(mut pdf: Pdf, spec: EncryptionSpec) fails { PdfError } {
     unwrap_core(
         try core_document_set_password(mut pdf.state.doc, spec.owner, spec.user),
@@ -408,7 +416,7 @@ pub fn Pdf.encrypt(mut pdf: Pdf, spec: EncryptionSpec) fails { PdfError } {
     )?
 }
 
-// --- PDF/A and ICC helpers ---
+// --- Auxiliares PDF/A e ICC ---
 
 priv fn map_pdfa(c: PdfAConformance) -> PdfAType {
     match c {
@@ -427,7 +435,7 @@ priv fn map_pdfa(c: PdfAConformance) -> PdfAType {
     }
 }
 
-/// Sets the PDF/A conformance level.
+/// Establece el nivel de conformidad PDF/A del documento.
 pub fn Pdf.set_pdfa(mut pdf: Pdf, conformance: PdfAConformance) fails { PdfError } {
     unwrap_core(
         try core_document_set_pdfa_conformance(mut pdf.state.doc, map_pdfa(conformance)),
@@ -435,7 +443,7 @@ pub fn Pdf.set_pdfa(mut pdf: Pdf, conformance: PdfAConformance) fails { PdfError
     )?
 }
 
-/// Adds a raw XMP extension XML snippet (useful for ZUGFeRD/Factur-X).
+/// Añade un fragmento XML crudo de extensión XMP (útil para ZUGFeRD/Factur-X).
 pub fn Pdf.add_pdfa_xmp_extension(mut pdf: Pdf, xml: str) fails { PdfError } {
     unwrap_core(
         try core_document_add_pdfa_xmp_extension(mut pdf.state.doc, xml),
@@ -443,7 +451,7 @@ pub fn Pdf.add_pdfa_xmp_extension(mut pdf: Pdf, xml: str) fails { PdfError } {
     )?
 }
 
-/// Loads a PDF/A ICC profile from disk and registers an OutputIntent.
+/// Carga un perfil ICC de PDF/A desde disco y registra su `OutputIntent`.
 pub fn Pdf.add_icc_profile_file(
     mut pdf: Pdf,
     path: str,
@@ -460,7 +468,7 @@ pub fn Pdf.add_icc_profile_file(
     )?
 }
 
-/// Loads a PDF/A ICC profile from memory and registers an OutputIntent.
+/// Carga un perfil ICC de PDF/A desde memoria y registra su `OutputIntent`.
 pub fn Pdf.add_icc_profile_mem(
     mut pdf: Pdf,
     data: [u8],

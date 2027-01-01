@@ -1,11 +1,15 @@
 namespace bpdf
 
-// Base font definition structures and lifecycle ported from
-// `src/hpdf_fontdef.c` and `include/hpdf_fontdef.h`.
+// Estructuras base de definición de fuentes y ciclo de vida.
+// Portado desde `src/hpdf_fontdef.c` y `include/hpdf_fontdef.h`.
+//
+// Define el registro unificado `FontDef` (`HPDF_FontDef_Rec`), las banderas
+// del diccionario `/FontDescriptor`, los atributos específicos de Type1, TrueType
+// y CID, y la clonación ligera que evita duplicar flujos binarios en `Page`.
 
 priv const FONTDEF_SIG_BYTES: u32 = 0x464F4E54
 
-// PDF FontDescriptor flags (`include/hpdf_fontdef.h`)
+// Banderas de FontDescriptor en PDF (`include/hpdf_fontdef.h`)
 priv const FONT_FIXED_WIDTH: u32 = 1
 priv const FONT_SERIF: u32 = 2
 priv const FONT_SYMBOLIC: u32 = 4
@@ -205,7 +209,7 @@ priv struct CIDFontDefAttr {
     pub dw2: [i16; 2],
 }
 
-/// Unified font definition (`HPDF_FontDef_Rec`).
+/// Definición unificada de fuente (`HPDF_FontDef_Rec`).
 priv struct FontDef {
     pub sig_bytes: u32,
     pub base_font: str,
@@ -229,12 +233,12 @@ priv struct FontDef {
     pub cid: Option<CIDFontDefAttr>,
 }
 
-/// Validates a `FontDef` signature (`HPDF_FontDef_Validate`).
+/// Valida la firma de un `FontDef` (`HPDF_FontDef_Validate`).
 priv fn FontDef.validate(fd: FontDef) -> bool {
     fd.sig_bytes == FONTDEF_SIG_BYTES
 }
 
-/// Resets per-document cached descriptor and glyph usage marks (`HPDF_FontDef_Cleanup`).
+/// Restablece el descriptor en caché por documento y las marcas de uso de glifos (`HPDF_FontDef_Cleanup`).
 priv fn FontDef.cleanup(mut fd: FontDef) {
     if !fd.validate() {
         return
@@ -255,7 +259,7 @@ priv fn FontDef.cleanup(mut fd: FontDef) {
     }
 }
 
-/// Clears internal buffers and invalidates `fd` (`HPDF_FontDef_Free`).
+/// Limpia los búferes internos e invalida `fd` (`HPDF_FontDef_Free`).
 priv fn FontDef.free(mut fd: FontDef) {
     fd.descriptor_ref = .None
     fd.valid = false
@@ -265,8 +269,8 @@ priv fn FontDef.free(mut fd: FontDef) {
     fd.cid = .None
 }
 
-/// Clones `fd` without raw embedded font streams (`font_data` / `tt.stream`),
-/// so `Page` font handles never duplicate binary font files on graphics state clones.
+/// Clona `fd` sin los flujos binarios de fuente incrustada (`font_data` / `tt.stream`),
+/// para que los manejadores de fuente en `Page` nunca dupliquen archivos binarios al clonar el estado gráfico.
 priv fn FontDef.clone_lightweight(fd: FontDef) -> FontDef {
     let type1_light: Option<Type1FontDefAttr> = match fd.type1 {
         .Some(t1) => .Some(Type1FontDefAttr {

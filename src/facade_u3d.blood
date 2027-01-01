@@ -1,38 +1,42 @@
 namespace bpdf
 
-// Complete friendly coverage for JavaScript actions, U3D/PRC models,
-// 3D views/nodes, 3D measurements and ExData.
+// Cobertura completa de la fachada para acciones JavaScript, modelos U3D/PRC,
+// vistas/nodos 3D, mediciones 3D y diccionarios ExData.
 
-/// Handle to a JavaScript action stream.
+/// Identificador estable de un stream de acción JavaScript en el documento.
 @derive(Copy, Eq, Show)
 pub struct JavaScriptId { priv idx: u64 }
 
-/// Handle to a U3D/PRC 3D model.
+/// Identificador estable de un modelo 3D U3D/PRC registrado en el documento.
 @derive(Copy, Eq, Show)
 pub struct U3dId { priv idx: u64 }
 
-/// Handle to a registered 3D view.
+/// Identificador estable de una vista 3D registrada.
 @derive(Copy, Eq, Show)
 pub struct View3dId { priv idx: u64 }
 
-/// Handle to a 3D measurement.
+/// Identificador estable de una medición 3D (3DC o PD3).
 @derive(Copy, Eq, Show)
 pub struct Measure3dId { priv idx: u64 }
 
-/// Handle to an ExData dictionary.
+/// Identificador estable de un diccionario ExData asociado a anotaciones 3D.
 @derive(Copy, Eq, Show)
 pub struct ExDataId { priv idx: u64 }
 
-/// Node configuration for `Pdf.view_add_node`.
+/// Configuración de un nodo 3D para `Pdf.view_add_node`.
 @derive(Copy, Show)
 pub struct Node3DOptions {
+    /// Opacidad del nodo en el rango `0.0..=1.0`.
     pub opacity: f32,
+    /// Visibilidad inicial del nodo en la vista.
     pub visible: bool,
+    /// Si es `true`, aplica `matrix` al nodo dentro de la vista.
     pub use_matrix: bool,
+    /// Matriz de transformación 3D del nodo (usada si `use_matrix` es `true`).
     pub matrix: Matrix3D,
 }
 
-/// Default 3D node: opaque, visible, identity matrix.
+/// Configuración de nodo 3D por defecto: opaco, visible y matriz identidad.
 pub fn Node3DOptions.default() -> Node3DOptions {
     Node3DOptions {
         opacity: 1.0,
@@ -44,13 +48,13 @@ pub fn Node3DOptions.default() -> Node3DOptions {
 
 // --- JavaScript ---
 
-/// Registers a JavaScript action from source code.
+/// Registra una acción JavaScript en el documento a partir de código fuente.
 pub fn Pdf.add_javascript(mut pdf: Pdf, code: str) -> JavaScriptId fails { PdfError } {
     let idx = unwrap_core(try core_document_create_javascript(mut pdf.state.doc, code), "JavaScript")?
     JavaScriptId { idx: idx }
 }
 
-/// Registers a JavaScript action from a file.
+/// Registra una acción JavaScript leyendo el código fuente desde un archivo.
 pub fn Pdf.add_javascript_file(
     mut pdf: Pdf, path: str
 ) -> JavaScriptId needs { std.sys.Fs } fails { PdfError } {
@@ -58,15 +62,15 @@ pub fn Pdf.add_javascript_file(
     JavaScriptId { idx: idx }
 }
 
-// --- U3D / PRC models ---
+// --- Modelos 3D U3D / PRC ---
 
-/// Loads a U3D/PRC model from memory.
+/// Carga un modelo 3D U3D o PRC desde un slice de bytes en memoria.
 pub fn Pdf.add_u3d_memory(mut pdf: Pdf, data: [u8]) -> U3dId fails { PdfError } {
     let idx = unwrap_core(try core_document_load_u3d_from_mem(mut pdf.state.doc, data), "cargar U3D")?
     U3dId { idx: idx }
 }
 
-/// Loads a U3D/PRC model from a file.
+/// Carga un modelo 3D U3D o PRC desde disco.
 pub fn Pdf.add_u3d_file(
     mut pdf: Pdf, path: str
 ) -> U3dId needs { std.sys.Fs } fails { PdfError } {
@@ -74,12 +78,12 @@ pub fn Pdf.add_u3d_file(
     U3dId { idx: idx }
 }
 
-/// Validates a U3D model handle.
+/// Comprueba si un identificador `U3dId` apunta a un modelo 3D válido.
 pub fn Pdf.u3d_is_valid(pdf: Pdf, id: U3dId) -> bool {
     id.idx < pdf.state.doc.u3ds.len() && core_u3d_validate(pdf.state.doc.u3ds[id.idx])
 }
 
-/// Sets default 3D view name on a U3D model.
+/// Establece el nombre de la vista 3D por defecto de un modelo U3D.
 pub fn Pdf.u3d_set_default_view(
     mut pdf: Pdf, id: U3dId, name: str
 ) fails { PdfError } {
@@ -90,7 +94,7 @@ pub fn Pdf.u3d_set_default_view(
     )?
 }
 
-/// Adds a registered 3D view to a U3D model.
+/// Asocia una vista 3D registrada a un modelo U3D.
 pub fn Pdf.u3d_add_view(
     mut pdf: Pdf, u3d: U3dId, view: View3dId
 ) fails { PdfError } {
@@ -103,7 +107,7 @@ pub fn Pdf.u3d_add_view(
     )?
 }
 
-/// Binds an on-instantiate JavaScript action to a U3D model.
+/// Vincula una acción JavaScript que se ejecuta al instanciar el modelo U3D.
 pub fn Pdf.u3d_add_on_instantiate(
     mut pdf: Pdf, u3d: U3dId, js: JavaScriptId
 ) fails { PdfError } {
@@ -114,15 +118,15 @@ pub fn Pdf.u3d_add_on_instantiate(
     )?
 }
 
-// --- 3D views and nodes ---
+// --- Vistas y nodos 3D ---
 
-/// Creates a registered 3D view.
+/// Crea y registra una vista 3D con el nombre indicado.
 pub fn Pdf.add_3d_view(mut pdf: Pdf, name: str) -> View3dId fails { PdfError } {
     let idx = unwrap_core(try core_document_create_3d_view(mut pdf.state.doc, name), "crear vista 3D")?
     View3dId { idx: idx }
 }
 
-/// Adds a configured node to a 3D view.
+/// Añade un nodo configurado a una vista 3D existente.
 pub fn Pdf.view_add_node(
     mut pdf: Pdf, view: View3dId, name: str, options: Node3DOptions
 ) fails { PdfError } {
@@ -142,7 +146,7 @@ pub fn Pdf.view_add_node(
     )?
 }
 
-/// Sets the lighting scheme on a 3D view.
+/// Establece el esquema de iluminación en una vista 3D (p. ej. `"CAD"`, `"Day"`, `"Night"`).
 pub fn Pdf.view_set_lighting(
     mut pdf: Pdf, view: View3dId, scheme: str
 ) fails { PdfError } {
@@ -150,7 +154,7 @@ pub fn Pdf.view_set_lighting(
     unwrap_core(try core_view_3d_set_lighting(mut pdf.state.doc.views_3d[view.idx], scheme), "iluminación 3D")?
 }
 
-/// Sets background color on a 3D view.
+/// Establece el color de fondo de una vista 3D.
 pub fn Pdf.view_set_background(
     mut pdf: Pdf, view: View3dId, color: Color
 ) fails { PdfError } {
@@ -162,7 +166,7 @@ pub fn Pdf.view_set_background(
     )?
 }
 
-/// Sets perspective projection on a 3D view.
+/// Configura proyección en perspectiva con ángulo de visión `fov` en una vista 3D.
 pub fn Pdf.view_set_perspective(
     mut pdf: Pdf, view: View3dId, fov: f32
 ) fails { PdfError } {
@@ -173,7 +177,7 @@ pub fn Pdf.view_set_perspective(
     )?
 }
 
-/// Sets orthogonal projection on a 3D view.
+/// Configura proyección ortogonal con factor `magnification` en una vista 3D.
 pub fn Pdf.view_set_orthogonal(
     mut pdf: Pdf, view: View3dId, magnification: f32
 ) fails { PdfError } {
@@ -184,7 +188,7 @@ pub fn Pdf.view_set_orthogonal(
     )?
 }
 
-/// Sets the camera on a 3D view.
+/// Configura la cámara 3D mediante centro de órbita, vector dirección, distancia y giro.
 pub fn Pdf.view_set_camera(
     mut pdf: Pdf, view: View3dId,
     coox: f32, cooy: f32, cooz: f32,
@@ -200,7 +204,7 @@ pub fn Pdf.view_set_camera(
     )?
 }
 
-/// Sets the camera from a matrix on a 3D view.
+/// Configura la cámara 3D a partir de una matriz `Matrix3D` y distancia orbital `co`.
 pub fn Pdf.view_set_camera_matrix(
     mut pdf: Pdf, view: View3dId, matrix: Matrix3D, co: f32
 ) fails { PdfError } {
@@ -211,7 +215,7 @@ pub fn Pdf.view_set_camera_matrix(
     )?
 }
 
-/// Enables cross-section on a 3D view.
+/// Activa el plano de corte transversal en una vista 3D.
 pub fn Pdf.view_set_cross_section_on(
     mut pdf: Pdf, view: View3dId,
     center: Point3D, roll: f32, pitch: f32, opacity: f32, show_intersection: bool
@@ -225,7 +229,7 @@ pub fn Pdf.view_set_cross_section_on(
     )?
 }
 
-/// Disables cross-section on a 3D view.
+/// Desactiva el plano de corte transversal en una vista 3D.
 pub fn Pdf.view_set_cross_section_off(
     mut pdf: Pdf, view: View3dId
 ) fails { PdfError } {
@@ -236,7 +240,7 @@ pub fn Pdf.view_set_cross_section_off(
     )?
 }
 
-/// Creates a 3D view bound to a page, U3D model and annotation.
+/// Crea una vista 3D vinculada a la página, al modelo U3D y a su anotación 3D.
 pub fn PdfPage.add_3d_view(
     mut p: PdfPage, u3d: U3dId, annot_3d: AnnotationId, name: str
 ) -> View3dId fails { PdfError } {
@@ -248,9 +252,9 @@ pub fn PdfPage.add_3d_view(
     View3dId { idx: idx }
 }
 
-// --- 3D annotations and ExData ---
+// --- Anotaciones 3D y ExData ---
 
-/// Creates a 3D annotation on the current page.
+/// Crea una anotación 3D incrustada en la página actual sobre el rectángulo `rect`.
 pub fn PdfPage.add_3d_annotation(
     mut p: PdfPage,
     rect: Rect,
@@ -280,7 +284,7 @@ pub fn PdfPage.add_3d_annotation(
     AnnotationId { idx: idx }
 }
 
-/// Creates an ExData dictionary bound to the current page.
+/// Crea un diccionario ExData vinculado a la página actual.
 pub fn PdfPage.add_3d_exdata(mut p: PdfPage) -> ExDataId fails { PdfError } {
     let idx = unwrap_core(
         try core_document_page_create_3d_annot_ex_data(mut p.state.doc, p.page_idx),
@@ -289,7 +293,7 @@ pub fn PdfPage.add_3d_exdata(mut p: PdfPage) -> ExDataId fails { PdfError } {
     ExDataId { idx: idx }
 }
 
-/// Binds a 3D measurement to an ExData dictionary.
+/// Asocia una medición 3D a un diccionario ExData.
 pub fn Pdf.exdata_set_measurement(
     mut pdf: Pdf, exdata: ExDataId, measure: Measure3dId
 ) fails { PdfError } {
@@ -300,9 +304,9 @@ pub fn Pdf.exdata_set_measurement(
     )?
 }
 
-// --- 3D measurements ---
+// --- Mediciones 3D ---
 
-/// Creates a 3DC measurement on the current page.
+/// Crea una medición 3D lineal/comentario (`3DC`) en la página actual.
 pub fn PdfPage.add_3d_measure_3dc(
     mut p: PdfPage, first_anchor: Point3D, text_anchor: Point3D
 ) -> Measure3dId fails { PdfError } {
@@ -313,7 +317,7 @@ pub fn PdfPage.add_3d_measure_3dc(
     Measure3dId { idx: idx }
 }
 
-/// Creates a PD3 measurement on the current page.
+/// Crea una medición 3D perpendicular/distancia (`PD3`) en la página actual.
 pub fn PdfPage.add_3d_measure_pd3(
     mut p: PdfPage,
     annotation_plane_normal: Point3D,
@@ -335,7 +339,7 @@ pub fn PdfPage.add_3d_measure_pd3(
     Measure3dId { idx: idx }
 }
 
-/// Adds a measurement to a registered 3D view.
+/// Añade una medición 3D a una vista 3D registrada.
 pub fn Pdf.view_add_measure(
     mut pdf: Pdf, view: View3dId, measure: Measure3dId
 ) fails { PdfError } {
@@ -348,7 +352,7 @@ pub fn Pdf.view_add_measure(
     )?
 }
 
-/// Binds a measure to a projection annotation.
+/// Vincula una medición 3D con una anotación de proyección.
 pub fn Pdf.measure_set_projection_annotation(
     mut pdf: Pdf, measure: Measure3dId, annot: AnnotationId
 ) fails { PdfError } {
@@ -359,7 +363,7 @@ pub fn Pdf.measure_set_projection_annotation(
     )?
 }
 
-/// Sets color on a 3D measurement.
+/// Establece el color de trazado de una medición 3D.
 pub fn Pdf.measure_set_color(
     mut pdf: Pdf, measure: Measure3dId, color: Color
 ) fails { PdfError } {
@@ -371,7 +375,7 @@ pub fn Pdf.measure_set_color(
     )?
 }
 
-/// Sets text size on a 3D measurement.
+/// Establece el tamaño de texto de una medición 3D.
 pub fn Pdf.measure_set_text_size(
     mut pdf: Pdf, measure: Measure3dId, size: f32
 ) fails { PdfError } {
@@ -382,7 +386,7 @@ pub fn Pdf.measure_set_text_size(
     )?
 }
 
-/// Sets name (`TRL`) on a 3D measurement.
+/// Establece el nombre (`TRL`) de una medición 3D.
 pub fn Pdf.measure_set_name(
     mut pdf: Pdf, measure: Measure3dId, name: str
 ) fails { PdfError } {
@@ -393,7 +397,7 @@ pub fn Pdf.measure_set_name(
     )?
 }
 
-/// Sets text box size on a 3DC measurement.
+/// Establece el tamaño del cuadro de texto en una medición `3DC`.
 pub fn Pdf.measure_set_text_box_size(
     mut pdf: Pdf, measure: Measure3dId, width: i32, height: i32
 ) fails { PdfError } {
@@ -404,7 +408,7 @@ pub fn Pdf.measure_set_text_box_size(
     )?
 }
 
-/// Sets annotation text on a 3DC measurement.
+/// Establece el texto descriptivo (UTF-8) en una medición `3DC`.
 pub fn Pdf.measure_set_text(
     mut pdf: Pdf, measure: Measure3dId, text: str
 ) fails { PdfError } {

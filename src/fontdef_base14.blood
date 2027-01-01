@@ -1,7 +1,11 @@
 namespace bpdf
 
-// Standard Base14 font definitions and metric tables ported from
-// `src/hpdf_fontdef_base14.c`.
+// Definiciones de las 14 fuentes estándar Base14 y sus tablas métricas.
+// Portado desde `src/hpdf_fontdef_base14.c`.
+//
+// Contiene los metadatos y tablas `CHAR_DATA_*` de Courier, Helvetica,
+// Times-Roman (con variantes Bold, Italic y Oblique), Symbol y ZapfDingbats,
+// junto con la búsqueda binaria de anchos de avance por código Unicode.
 
 priv const FONT_COURIER: str = "Courier"
 priv const FONT_COURIER_BOLD: str = "Courier-Bold"
@@ -4350,7 +4354,7 @@ priv fn bsearch_char_data(arr: [CharData], unicode: u16, fallback: i16) -> i16 {
     fallback
 }
 
-/// Looks up the advance width for `unicode` in a Base14 `CHAR_DATA_*` table.
+/// Busca el ancho de avance para `unicode` en una tabla Base14 `CHAR_DATA_*`.
 priv fn base14_get_width(id: Base14Id, unicode: u16, fallback: i16) -> i16 {
     match id {
         .Courier => bsearch_char_data(CHAR_DATA_COURIER, unicode, fallback),
@@ -4371,7 +4375,7 @@ priv fn base14_get_width(id: Base14Id, unicode: u16, fallback: i16) -> i16 {
     }
 }
 
-/// Creates a standard Base14 font definition (`HPDF_Base14FontDef_New`).
+/// Crea una definición estándar de fuente Base14 (`HPDF_Base14FontDef_New`).
 priv fn core_font_def_new_base14(font_name: str) -> FontDef fails { Error } {
     let meta = find_base14_meta(font_name) ?? fail .InvalidFontName
     let fd = core_font_def_new_type1()
@@ -4421,9 +4425,9 @@ test "fontdef_base14 all 14 fonts metrics and widths" {
     let helv = core_font_def_new_base14(FONT_HELVETICA)?
     assert helv.ascent == 718 && helv.descent == -207
     assert helv.cap_height == 718 && helv.x_height == 523
-    assert core_font_def_type1_get_width(helv, 0x0041) == 667 // 'A' in Helvetica
-    assert core_font_def_type1_get_width(helv, 0x0020) == 278 // ' ' in Helvetica
-    assert core_font_def_type1_get_width(helv, 0x0069) == 222 // 'i' in Helvetica
+    assert core_font_def_type1_get_width(helv, 0x0041) == 667 // 'A' en Helvetica
+    assert core_font_def_type1_get_width(helv, 0x0020) == 278 // ' ' en Helvetica
+    assert core_font_def_type1_get_width(helv, 0x0069) == 222 // 'i' en Helvetica
 
     let cour = core_font_def_new_base14(FONT_COURIER)?
     assert core_font_def_type1_get_width(cour, 0x0041) == 600

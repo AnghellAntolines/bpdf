@@ -1,9 +1,13 @@
 namespace bpdf
 
-// TrueType single-byte font object, metrics, and PDF serialization ported from
-// `src/hpdf_font_tt.c`.
+// Objeto de fuente TrueType de un solo byte, métricas y serialización PDF.
+// Portado desde `src/hpdf_font_tt.c`.
+//
+// Gestiona la tabla de anchos de 256 entradas, el marcado de glifos usados para
+// la generación de subconjuntos (subsetting) y la materialización en `Xref` del
+// diccionario `/Font` junto con `/Widths`, `/Encoding` y `/FontDescriptor`.
 
-/// Creates a single-byte TrueType `Font` instance (`HPDF_TTFont_New`).
+/// Crea una instancia `Font` TrueType de un solo byte (`HPDF_TTFont_New`).
 priv fn core_font_new_tt(
     self_ref: ObjRef,
     move fontdef: FontDef,
@@ -67,7 +71,7 @@ priv fn tt_char_width_pure(f: Font, code: u8) -> i16 {
     0
 }
 
-/// Marks single-byte `code` used in both `f` and `fontdef`, caching its width.
+/// Marca el código de un byte `code` como usado tanto en `f` como en `fontdef`, guardando en caché su ancho.
 priv fn core_font_tt_mark_code_used(mut f: Font, mut fontdef: FontDef, code: u8) {
     let idx = code.to_u64()
     if idx < f.used.len() && f.used[idx] == 0 {
@@ -77,7 +81,7 @@ priv fn core_font_tt_mark_code_used(mut f: Font, mut fontdef: FontDef, code: u8)
     }
 }
 
-/// Computes `TextWidth` for a single-byte TrueType font (`TextWidth` in `hpdf_font_tt.c`).
+/// Calcula `TextWidth` para una fuente TrueType de un solo byte (`TextWidth` en `hpdf_font_tt.c`).
 priv fn tt_font_text_width(f: Font, text: [u8]) -> TextWidth fails { Error } {
     if f.widths.len() < 256 {
         fail .FontInvalidWidthsTable
@@ -102,7 +106,7 @@ priv fn tt_font_text_width(f: Font, text: [u8]) -> TextWidth fails { Error } {
     tw
 }
 
-/// Measures text fitting inside `width` (`MeasureText` in `hpdf_font_tt.c`).
+/// Mide el texto que cabe dentro de `width` (`MeasureText` en `hpdf_font_tt.c`).
 priv fn tt_font_measure_text(
     f: Font,
     text: [u8],
@@ -141,10 +145,10 @@ priv fn tt_font_measure_text(
     (text.len(), w.to_f32())
 }
 
-/// Materializes the TrueType `/Font` dictionary, `/Widths`, `/Encoding`, and `/FontDescriptor`
-/// (with embedded `FontFile2` if `embedding == true`) into `xref`.
+/// Materializa en `xref` el diccionario `/Font` TrueType, `/Widths`, `/Encoding` y `/FontDescriptor`
+/// (con `FontFile2` incrustado si `embedding == true`).
 priv fn core_font_tt_write_to_xref(mut f: Font, mut fontdef: FontDef, mut xref: Xref) fails { Error } {
-    // Sync BaseFont if tag name was assigned after Font creation
+    // Sincronizar BaseFont si se asignó una etiqueta de subconjunto tras crear Font
     let base_font = if fontdef.tt is .Some(tt) {
         if !tt.base_font.is_empty() { tt.base_font.clone() } else { fontdef.base_font.clone() }
     } else {
@@ -205,10 +209,10 @@ test "font_tt single-byte metrics, subsetting and PDF serialization" {
         assert out.contains("/FirstChar 32")
         assert out.contains("/LastChar 255")
         assert out.contains("/Widths [")
-        // Real metric widths are emitted for every code, not just used glyphs:
-        // 'A' (code 65) = 667 followed by unmapped 'B' (code 66) = missing_width 500.
+        // Se emiten los anchos métricos reales para cada código, no solo los glifos usados:
+        // 'A' (código 65) = 667 seguido de 'B' sin mapear (código 66) = missing_width 500.
         assert out.contains("667 500")
-        // 'H' (code 72) = 722 followed by unmapped 'I' (code 73) = 500.
+        // 'H' (código 72) = 722 seguido de 'I' sin mapear (código 73) = 500.
         assert out.contains("722 500")
         assert out.contains("/FontDescriptor ")
         assert out.contains("/Encoding /WinAnsiEncoding")

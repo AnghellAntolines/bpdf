@@ -1,7 +1,7 @@
 namespace bpdf
 
-// PDF/A conformance, XMP metadata streams, and ICC/OutputIntent support ported from
-// `src/hpdf_pdfa.c`, `include/hpdf_pdfa.h`, and ICC helpers in `src/hpdf_doc.c`.
+// Conformidad PDF/A, flujos de metadatos XMP y soporte ICC/OutputIntent portados desde
+// `src/hpdf_pdfa.c`, `include/hpdf_pdfa.h` y utilidades ICC en `src/hpdf_doc.c`.
 
 priv const XMP_HEADER: str = "<?xpacket begin='' id='W5M0MpCehiHzreSzNTczkc9d'?><x:xmpmeta xmlns:x='adobe:ns:meta/' x:xmptk='XMP toolkit 2.9.1-13, framework 1.6'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#' xmlns:iX='http://ns.adobe.com/iX/1.0/'>"
 priv const XMP_DC_HEADER: str = "<rdf:Description xmlns:dc='http://purl.org/dc/elements/1.1/' rdf:about=''>"
@@ -12,6 +12,7 @@ priv const XMP_PDF_HEADER: str = "<rdf:Description xmlns:pdf='http://ns.adobe.co
 priv const XMP_PDF_FOOTER: str = "</rdf:Description>"
 priv const XMP_FOOTER: str = "</rdf:RDF></x:xmpmeta><?xpacket end='w'?>"
 
+/// Devuelve el fragmento RDF `pdfaid` y la versión mínima de PDF requerida para cada nivel `PdfAType`.
 priv fn pdfa_id_tag(pdfa_type: PdfAType) -> (str, PdfVer) {
     match pdfa_type {
         .NonPdfA => ("", .V13),
@@ -29,10 +30,10 @@ priv fn pdfa_id_tag(pdfa_type: PdfAType) -> (str, PdfVer) {
     }
 }
 
-/// Converts a PDF date string (`D:YYYYMMDDHHmmSS...`) to XMP ISO-8601 format (`ConvertDateToXMDate`).
+/// Convierte una fecha en formato PDF (`D:YYYYMMDDHHmmSS...`) a formato ISO-8601 para XMP (`ConvertDateToXMDate`).
 priv fn convert_date_to_xm_date(pdf_date: str) -> str fails { Error } {
     let b = std.bytes.of_str(pdf_date)
-    if b.len() < 16 || b[0] != 0x44 || b[1] != 0x3A { // "D:"
+    if b.len() < 16 || b[0] != 0x44 || b[1] != 0x3A { // Prefijo "D:"
         fail .InvalidParameter
     }
     let out = std.bytes.Bytes.with_capacity(28)
@@ -42,18 +43,18 @@ priv fn convert_date_to_xm_date(pdf_date: str) -> str fails { Error } {
     out.push_bytes(b[6..8])
     out.push_byte(0x2D)
     out.push_bytes(b[8..10])
-    out.push_byte(0x54) // 'T'
+    out.push_byte(0x54) // Carácter 'T'
     out.push_bytes(b[10..12])
     out.push_byte(0x3A)
     out.push_bytes(b[12..14])
     out.push_byte(0x3A)
     out.push_bytes(b[14..16])
 
-    if b.len() == 16 || b[16] == 0 || b[16] == 0x5A { // 'Z'
+    if b.len() == 16 || b[16] == 0 || b[16] == 0x5A { // Sufijo UTC 'Z'
         out.push_byte(0x5A)
         return out.to_str() catch { Malformed { .. } => fail .InvalidParameter }
     }
-    if b[16] == 0x2B || b[16] == 0x2D { // '+' or '-'
+    if b[16] == 0x2B || b[16] == 0x2D { // Desplazamiento horario '+' o '-'
         if b.len() < 22 {
             fail .InvalidParameter
         }
@@ -65,15 +66,16 @@ priv fn convert_date_to_xm_date(pdf_date: str) -> str fails { Error } {
     fail .InvalidParameter
 }
 
+/// Escribe `s` en `out` escapando los caracteres reservados XML (`&`, `<`, `>`).
 priv fn push_xml_escaped(mut out: std.bytes.Bytes, s: str) {
     let b = std.bytes.of_str(s)
     for i in 0..b.len() {
         let c = b[i]
-        if c == 0x26 { // '&'
+        if c == 0x26 { // Carácter '&'
             out.push_str("&amp;")
-        } else if c == 0x3C { // '<'
+        } else if c == 0x3C { // Carácter '<'
             out.push_str("&lt;")
-        } else if c == 0x3E { // '>'
+        } else if c == 0x3E { // Carácter '>'
             out.push_str("&gt;")
         } else {
             out.push_byte(c)
@@ -81,9 +83,9 @@ priv fn push_xml_escaped(mut out: std.bytes.Bytes, s: str) {
     }
 }
 
-/// Builds the XMP metadata XML packet and returns `(xml_bytes, min_pdf_ver)`.
-/// Returns `None` if `pdfa_type == .NonPdfA` or if no document info trigger attributes exist
-/// (matching `HPDF_PDFA_AddXmpMetadata`).
+/// Construye el paquete XML de metadatos XMP y devuelve `(xml_bytes, min_pdf_ver)`.
+/// Devuelve `None` si `pdfa_type == .NonPdfA` o si no existen atributos disparadores en `info`
+/// (en correspondencia con `HPDF_PDFA_AddXmpMetadata`).
 priv fn build_xmp_metadata_packet(
     info: Info,
     pdfa_type: PdfAType,
@@ -177,7 +179,8 @@ priv fn build_xmp_metadata_packet(
     .Some((std.bytes.Bytes.into_vec(move out), min_ver))
 }
 
-/// Builds an uncompressed `/Metadata` `/Subtype /XML` stream dictionary (`HPDF_PDFA_AddXmpMetadata`).
+/// Construye un diccionario de flujo sin comprimir `/Type /Metadata` `/Subtype /XML` (`HPDF_PDFA_AddXmpMetadata`).
+/// Nota PDF/A: los metadatos XMP deben permanecer sin filtro de compresión para ser legibles en texto plano.
 priv fn build_xmp_metadata_dict(xml_bytes: [u8]) -> PdfDict fails { Error } {
     let d = core_pdf_dict_new_stream()
     core_pdf_dict_add_name(mut d, "Type", "Metadata")?
@@ -186,7 +189,7 @@ priv fn build_xmp_metadata_dict(xml_bytes: [u8]) -> PdfDict fails { Error } {
     d
 }
 
-/// Generates a 16-byte MD5 document identifier for trailer `/ID` (`HPDF_PDFA_GenerateID`).
+/// Genera un identificador de documento MD5 de 16 bytes para la entrada `/ID` del trailer (`HPDF_PDFA_GenerateID`).
 priv fn generate_pdfa_id(seed_id: u64, info: Info) -> [u8; 16] {
     let ctx = core_md5_ctx_new()
     core_md5_ctx_update(mut ctx, std.bytes.of_str("libHaru").view_of())
@@ -219,7 +222,7 @@ priv fn generate_pdfa_id(seed_id: u64, info: Info) -> [u8; 16] {
     core_md5_ctx_finish(mut ctx)
 }
 
-/// ICC color profile stream (`HPDF_OutputIntent` / ICC dict returned by `LoadIccProfileFromFile`).
+/// Flujo de perfil de color ICC (`HPDF_OutputIntent` / diccionario ICC devuelto por `LoadIccProfileFromFile`).
 priv struct IccProfile {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -227,8 +230,8 @@ priv struct IccProfile {
     pub valid: bool,
 }
 
-/// Loads an ICC profile from bytes (`HPDF_ICC_LoadIccFromMem`).
-/// `num_component` must be 1 (`DeviceGray`), 3 (`DeviceRGB`), or 4 (`DeviceCMYK`).
+/// Carga un perfil ICC desde un búfer de bytes (`HPDF_ICC_LoadIccFromMem`).
+/// `num_component` debe ser 1 (`DeviceGray`), 3 (`DeviceRGB`) o 4 (`DeviceCMYK`); de lo contrario falla con `.InvalidIccComponentNum`.
 priv fn IccProfile.load_from_mem(
     self_ref: ObjRef,
     doc_id: u64,
@@ -253,7 +256,7 @@ priv fn IccProfile.load_from_mem(
     }
 }
 
-/// Loads an ICC profile from disk (`HPDF_LoadIccProfileFromFile`).
+/// Carga un perfil ICC desde disco (`HPDF_LoadIccProfileFromFile`).
 priv fn IccProfile.load_from_file(
     self_ref: ObjRef,
     doc_id: u64,
@@ -264,17 +267,17 @@ priv fn IccProfile.load_from_file(
     IccProfile.load_from_mem(self_ref, doc_id, core_mem_stream_view_of(ms), num_component)?
 }
 
-/// Validates an `IccProfile`.
+/// Valida un `IccProfile` comprobando su bandera de validez y un `self_ref` distinto de cero.
 priv fn IccProfile.validate(p: IccProfile) -> bool {
     p.valid && p.self_ref.id > 0
 }
 
-/// Writes the ICC profile stream into `xref`.
+/// Escribe el flujo del perfil ICC en `xref` bajo `p.self_ref`.
 priv fn IccProfile.write_to_xref(p: IccProfile, mut xref: Xref) fails { Error } {
     core_xref_set_obj(mut xref, p.self_ref, .Dict(p.dict.clone()))?
 }
 
-/// Builds an `[/ICCBased icc_ref]` ColorSpace array (`HPDF_AddColorspaceFromProfile`).
+/// Construye un arreglo de espacio de color `[/ICCBased icc_ref]` (`HPDF_AddColorspaceFromProfile`).
 priv fn add_colorspace_from_profile(icc_ref: ObjRef) -> PdfArray fails { Error } {
     if icc_ref.id == 0 {
         fail .InvalidObject
@@ -285,8 +288,8 @@ priv fn add_colorspace_from_profile(icc_ref: ObjRef) -> PdfArray fails { Error }
     arr
 }
 
-/// Builds an `OutputIntent` dictionary for PDF/A (`HPDF_PDFA_AppendOutputIntents`).
-/// Uses clean PDF key `"DestOutputProfile"` (without upstream's trailing space).
+/// Construye un diccionario `OutputIntent` para PDF/A (`/S /GTS_PDFA1`) (`HPDF_PDFA_AppendOutputIntents`).
+/// Usa la clave PDF limpia `"DestOutputProfile"` (sin el espacio final presente en libharu upstream).
 priv fn build_pdfa_output_intent(icc_name: str, icc_ref: ObjRef) -> PdfDict fails { Error } {
     if icc_ref.id == 0 {
         fail .InvalidObject
@@ -301,8 +304,8 @@ priv fn build_pdfa_output_intent(icc_name: str, icc_ref: ObjRef) -> PdfDict fail
     intent
 }
 
-/// Builds an `OutputIntent` dictionary for PDF/X (`HPDF_OutputIntent_New`).
-/// Uses clean PDF key `"DestOutputProfile"` (without upstream's trailing space).
+/// Construye un diccionario `OutputIntent` para PDF/X (`/S /GTS_PDFX`) (`HPDF_OutputIntent_New`).
+/// Usa la clave PDF limpia `"DestOutputProfile"` (sin el espacio final presente en libharu upstream).
 priv fn build_output_intent(
     identifier: str,
     condition: str,
@@ -377,7 +380,7 @@ test "pdfa XMP date conversion, XMP metadata packet and ICC profile" {
             assert false
         }
 
-        // Load real upstream ICC profile
+        // Carga un perfil ICC real de upstream
         let xref = core_xref_new(0)
         let icc = IccProfile.load_from_file(
             core_xref_reserve(mut xref)?, 1, "upstream/libharu/demo/pdf_a/device_rgb.icc", 3

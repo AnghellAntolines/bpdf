@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+"""Ejecuta la comparativa intercalada de rendimiento entre `libharu` (C) y `bpdf` (Blood).
+
+Uso:
+    python3 bench/run_compare.py [DIR_BENCH] [paginas=100] [reps=3] [corridas=7] [modos]
+"""
 import subprocess, re, statistics, sys, os, random
 
 bench_dir = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("BENCH_DIR", "/tmp/opencode/bpdf-bench")

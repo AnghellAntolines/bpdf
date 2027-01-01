@@ -1,8 +1,8 @@
 namespace bpdf
 
-// Benchmark using only the public friendly facade (`Pdf`, `PdfPage`,
-// `TextStyle`, `FontSpec`, ...). It mirrors `bench/libharu_bench.c` so both
-// implementations perform the same high-level work.
+// Benchmark que utiliza únicamente la fachada pública amigable (`Pdf`, `PdfPage`,
+// `TextStyle`, `FontSpec`, etc.). Replica exactamente el trabajo de
+// `bench/libharu_bench.c` para comparar ambas implementaciones en igualdad de condiciones.
 
 priv fn bench_page_size() -> PaperSize {
     .Custom { width: 595.0, height: 842.0 }

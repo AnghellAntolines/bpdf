@@ -6,6 +6,7 @@ namespace bpdf
 // Uso desde una app Blood: llama a `example_hola_mundo("salida.pdf")`
 // dentro de `provide { std.sys.Host } { ... }`.
 
+/// Genera un PDF mínimo "Hola mundo" en `out_path` con metadatos, título y una regla horizontal.
 pub fn example_hola_mundo(out_path: str) needs { std.sys.Fs } fails { PdfError } {
     let pdf = Pdf.new()
         .compression(.All)

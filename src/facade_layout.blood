@@ -1,21 +1,24 @@
 namespace bpdf
 
-// Composition helpers built on top of the facade primitives: headers, footers,
-// ruler lines, boxes and a simple paginating table.
+// Auxiliares de composición construidos sobre las primitivas de la fachada:
+// encabezados, pies de página, líneas divisorias, cajas y tabla con paginación automática.
 
-/// Column definition for `Table`.
+/// Definición de una columna para `Table`.
 pub struct TableColumn {
+    /// Título mostrado en la fila de cabecera (si todas están vacías, no se dibuja cabecera).
     pub title: str,
+    /// Ancho de la columna en puntos PDF.
     pub width: f32,
+    /// Alineación horizontal del texto dentro de las celdas de esta columna.
     pub align: TextAlign,
 }
 
-/// Creates a table column with a header title, width in points, and alignment.
+/// Crea una columna de tabla con título de cabecera, ancho en puntos y alineación.
 pub fn TableColumn.new(title: str, width: f32, align: TextAlign) -> TableColumn {
     TableColumn { title: title.clone(), width: width, align: align }
 }
 
-// --- Headers, footers and rulers ---
+// --- Encabezados, pies de página y líneas ---
 
 priv fn header_footer_rect(p: PdfPage, top_strip: bool) -> Rect {
     let w = p.width()
@@ -30,7 +33,7 @@ priv fn header_footer_rect(p: PdfPage, top_strip: bool) -> Rect {
     }
 }
 
-/// Draws a centered header inside the top margin strip.
+/// Dibuja un encabezado centrado dentro de la franja del margen superior.
 pub fn PdfPage.header(
     mut p: PdfPage,
     text: str,
@@ -48,7 +51,7 @@ pub fn PdfPage.header(
     )?
 }
 
-/// Draws a centered footer inside the bottom margin strip.
+/// Dibuja un pie de página centrado dentro de la franja del margen inferior.
 pub fn PdfPage.footer(
     mut p: PdfPage,
     text: str,
@@ -66,13 +69,13 @@ pub fn PdfPage.footer(
     )?
 }
 
-/// Registers an automatic "Página X de Y" footer drawn on every page at save time.
+/// Registra un pie automático "Página X de Y" que se dibuja en todas las páginas al guardar.
 pub fn PdfPage.footer_page_numbers(mut p: PdfPage, style: TextStyle) {
     p.state.auto_footer = .Some(style.clone())
     p.state.footer_applied = false
 }
 
-/// Draws a horizontal rule spanning the content width at ordinate `y`.
+/// Dibuja una regla horizontal a lo ancho del área útil en la ordenada `y`.
 pub fn PdfPage.horizontal_rule(
     mut p: PdfPage,
     y: f32,
@@ -84,7 +87,7 @@ pub fn PdfPage.horizontal_rule(
     p.line(x1, y, x2, y, color, 1.0)?
 }
 
-/// Draws a horizontal rule with explicit width.
+/// Dibuja una regla horizontal con grosor explícito `width`.
 pub fn PdfPage.horizontal_rule_width(
     mut p: PdfPage,
     y: f32,
@@ -97,12 +100,12 @@ pub fn PdfPage.horizontal_rule_width(
     p.line(x1, y, x2, y, color, width)?
 }
 
-/// Draws a box with `ShapeStyle` (alias of `PdfPage.rect`).
+/// Dibuja un recuadro con `ShapeStyle` (alias de `PdfPage.rect`).
 pub fn PdfPage.box(mut p: PdfPage, rect: Rect, style: ShapeStyle) fails { PdfError } {
     p.rect(rect, style)?
 }
 
-/// Alias of `PdfPage.paragraph` retained for the layout API name.
+/// Alias de `PdfPage.paragraph` conservado para la API de maquetación.
 pub fn PdfPage.paragraph_rect(
     mut p: PdfPage,
     rect: Rect,
@@ -112,10 +115,10 @@ pub fn PdfPage.paragraph_rect(
     p.paragraph(rect, text, style)?
 }
 
-// --- Table ---
+// --- Tabla ---
 
-/// Simple data table with column widths, text wrapping, optional borders and
-/// automatic page breaks.
+/// Tabla de datos con anchos por columna, ajuste automático de texto, bordes
+/// opcionales y saltos de página automáticos con repetición de cabecera.
 ///
 /// ```
 /// let table = Table.new([
@@ -123,7 +126,7 @@ pub fn PdfPage.paragraph_rect(
 ///     TableColumn.new("Importe", 100.0, .Right),
 /// ])
 /// table.add_row(["Diseño", "120.00"])
-/// let bottom = p.table(p.margins.left, top, table)?
+/// let bottom = p.table(p.margins().left, top, table)?
 /// ```
 pub struct Table {
     pub columns: Vec<TableColumn>,
@@ -134,7 +137,7 @@ pub struct Table {
     pub padding: f32,
 }
 
-/// Creates a table with the given columns and default styles.
+/// Crea una tabla con las columnas indicadas y estilos por defecto.
 pub fn Table.new(columns: [TableColumn]) -> Table {
     let cols: Vec<TableColumn> = Vec.with_capacity(columns.len())
     for i in 0..columns.len() {
@@ -150,7 +153,7 @@ pub fn Table.new(columns: [TableColumn]) -> Table {
     }
 }
 
-/// Appends a row of cell strings.
+/// Añade una fila de texto por celda al final de la tabla.
 pub fn Table.add_row(mut t: Table, cells: [str]) {
     let row: Vec<str> = Vec.with_capacity(cells.len())
     for i in 0..cells.len() {
@@ -159,7 +162,7 @@ pub fn Table.add_row(mut t: Table, cells: [str]) {
     t.rows.push(move row)
 }
 
-/// Returns total table width.
+/// Devuelve el ancho total de la tabla (suma de anchos de sus columnas) en puntos.
 pub fn Table.total_width(t: Table) -> f32 {
     let total: f32 = 0.0
     for i in 0..t.columns.len() {
@@ -291,9 +294,9 @@ priv fn draw_table_row(
     }
 }
 
-/// Draws `table` starting at `(x, top)` and returns the final `y`.
-/// When a row does not fit above the bottom margin, a new page is started
-/// automatically and the header row is repeated.
+/// Dibuja `table` comenzando en la esquina superior izquierda `(x, top)` y devuelve la `y` final.
+/// Cuando una fila no cabe sobre el margen inferior, inicia automáticamente una nueva página
+/// mediante `p.next_page()` y repite la fila de cabecera.
 pub fn PdfPage.table(
     mut p: PdfPage,
     x: f32,
@@ -306,7 +309,7 @@ pub fn PdfPage.table(
     let y = top
     let header_exists = table_has_header(table)
 
-    // Header row (also repeated after page breaks).
+    // Fila de cabecera (también se repite tras cada salto de página).
     let header_cells: Vec<str> = Vec.with_capacity(table.columns.len())
     for i in 0..table.columns.len() {
         header_cells.push(table.columns[i].title.clone())

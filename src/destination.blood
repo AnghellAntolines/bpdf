@@ -1,7 +1,7 @@
 namespace bpdf
 
-// Internal PDF link/outline destinations ported from `src/hpdf_destination.c`
-// and `include/hpdf_destination.h`.
+// Destinos internos de enlaces y marcadores PDF portados de `src/hpdf_destination.c`
+// e `include/hpdf_destination.h`.
 
 priv fn destination_type_name(t: DestinationType) -> str {
     match t {
@@ -16,7 +16,10 @@ priv fn destination_type_name(t: DestinationType) -> str {
     }
 }
 
-/// Indirect PDF destination array (`[page_ref /Type params...]`, `HPDF_Destination`).
+/// Arreglo indirecto de destino PDF (`[page_ref /Type params...]`, `HPDF_Destination`).
+/// Invariante: cuando `valid` es verdadero, `array` contiene al menos dos elementos
+/// (`page_ref` en la posición 0 y el nombre del modo de ajuste en la 1) y pertenece al
+/// documento identificado por `doc_id`.
 priv struct Destination {
     pub self_ref: ObjRef,
     pub page_ref: ObjRef,
@@ -25,7 +28,7 @@ priv struct Destination {
     pub valid: bool,
 }
 
-/// Creates a new `Destination` targeting `page_ref` with default `/Fit` mode (`HPDF_Destination_New`).
+/// Crea un nuevo `Destination` apuntando a `page_ref` con modo `/Fit` por defecto (`HPDF_Destination_New`).
 priv fn Destination.new(self_ref: ObjRef, page_ref: ObjRef, doc_id: u64) -> Destination fails { Error } {
     if page_ref.id == 0 {
         fail .InvalidPage
@@ -42,7 +45,7 @@ priv fn Destination.new(self_ref: ObjRef, page_ref: ObjRef, doc_id: u64) -> Dest
     }
 }
 
-/// Creates a deep copy of `dst`.
+/// Crea una copia profunda de `dst`.
 priv fn Destination.duplicate(dst: Destination) -> Destination {
     Destination {
         self_ref: dst.self_ref,
@@ -53,7 +56,7 @@ priv fn Destination.duplicate(dst: Destination) -> Destination {
     }
 }
 
-/// Validates that `dst` is well-formed and targets a valid page (`HPDF_Destination_Validate`).
+/// Valida que `dst` esté bien formado y apunte a una página válida (`HPDF_Destination_Validate`).
 priv fn Destination.validate(dst: Destination) -> bool {
     if !dst.valid || dst.self_ref.id == 0 || dst.page_ref.id == 0 || core_pdf_array_len(dst.array) < 2 {
         return false
@@ -75,7 +78,7 @@ priv fn reset_destination_array(mut dst: Destination, dst_type: DestinationType)
     core_pdf_array_add_name(mut dst.array, destination_type_name(dst_type))?
 }
 
-/// Sets destination to `/XYZ left top zoom` (`HPDF_Destination_SetXYZ`).
+/// Fija el destino a `/XYZ left top zoom` (`HPDF_Destination_SetXYZ`, con `zoom` en `[0.08, 32.0]`).
 priv fn Destination.set_xyz(mut dst: Destination, left: f32, top: f32, zoom: f32) fails { Error } {
     if !dst.validate() {
         fail .InvalidDestination
@@ -89,24 +92,24 @@ priv fn Destination.set_xyz(mut dst: Destination, left: f32, top: f32, zoom: f32
     core_pdf_array_add_real(mut dst.array, zoom)?
 }
 
-/// Sets destination to `/Fit` (`HPDF_Destination_SetFit`).
+/// Fija el destino a `/Fit` (`HPDF_Destination_SetFit`).
 priv fn Destination.set_fit(mut dst: Destination) fails { Error } {
     reset_destination_array(mut dst, .Fit)?
 }
 
-/// Sets destination to `/FitH top` (`HPDF_Destination_SetFitH`).
+/// Fija el destino a `/FitH top` (`HPDF_Destination_SetFitH`).
 priv fn Destination.set_fit_h(mut dst: Destination, top: f32) fails { Error } {
     reset_destination_array(mut dst, .FitH)?
     core_pdf_array_add_real(mut dst.array, top)?
 }
 
-/// Sets destination to `/FitV left` (`HPDF_Destination_SetFitV`).
+/// Fija el destino a `/FitV left` (`HPDF_Destination_SetFitV`).
 priv fn Destination.set_fit_v(mut dst: Destination, left: f32) fails { Error } {
     reset_destination_array(mut dst, .FitV)?
     core_pdf_array_add_real(mut dst.array, left)?
 }
 
-/// Sets destination to `/FitR left bottom right top` (`HPDF_Destination_SetFitR`).
+/// Fija el destino a `/FitR left bottom right top` (`HPDF_Destination_SetFitR`).
 priv fn Destination.set_fit_r(
     mut dst: Destination,
     left: f32,
@@ -121,24 +124,24 @@ priv fn Destination.set_fit_r(
     core_pdf_array_add_real(mut dst.array, top)?
 }
 
-/// Sets destination to `/FitB` (`HPDF_Destination_SetFitB`).
+/// Fija el destino a `/FitB` (`HPDF_Destination_SetFitB`).
 priv fn Destination.set_fit_b(mut dst: Destination) fails { Error } {
     reset_destination_array(mut dst, .FitB)?
 }
 
-/// Sets destination to `/FitBH top` (`HPDF_Destination_SetFitBH`).
+/// Fija el destino a `/FitBH top` (`HPDF_Destination_SetFitBH`).
 priv fn Destination.set_fit_bh(mut dst: Destination, top: f32) fails { Error } {
     reset_destination_array(mut dst, .FitBH)?
     core_pdf_array_add_real(mut dst.array, top)?
 }
 
-/// Sets destination to `/FitBV left` (`HPDF_Destination_SetFitBV`).
+/// Fija el destino a `/FitBV left` (`HPDF_Destination_SetFitBV`).
 priv fn Destination.set_fit_bv(mut dst: Destination, left: f32) fails { Error } {
     reset_destination_array(mut dst, .FitBV)?
     core_pdf_array_add_real(mut dst.array, left)?
 }
 
-/// Writes this destination array into `xref` at `dst.self_ref`.
+/// Escribe este arreglo de destino en `xref` bajo `dst.self_ref`.
 priv fn Destination.write_to_xref(dst: Destination, mut xref: Xref) fails { Error } {
     core_xref_set_obj(mut xref, dst.self_ref, .Array(dst.array.clone()))?
 }

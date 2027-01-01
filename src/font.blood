@@ -1,7 +1,12 @@
 namespace bpdf
 
-// Font instance abstraction and metric queries ported from
-// `src/hpdf_font.c` and `include/hpdf_font.h`.
+// Abstracción de instancias de fuente y consultas métricas.
+// Portado desde `src/hpdf_font.c` y `include/hpdf_font.h`.
+//
+// Vincula una definición de fuente (`FontDef`), un codificador (`Encoder`), la
+// caché de anchos de un byte y su referencia de objeto indirecto en el PDF.
+// Gestiona copias ligeras para el estado gráfico de `Page` y la creación
+// única del diccionario `/FontDescriptor` compartido en `Xref`.
 
 @derive(Copy, Eq, Show)
 priv enum FontType {
@@ -15,8 +20,8 @@ priv enum FontType {
     MmType1,
 }
 
-/// PDF font instance (`HPDF_Font_Rec`) combining a `FontDef`, an `Encoder`,
-/// cached single-byte widths, and its PDF indirect object reference.
+/// Instancia de fuente PDF (`HPDF_Font_Rec`) que combina un `FontDef`, un `Encoder`,
+/// anchos de un byte en caché y su referencia de objeto indirecto en el PDF.
 priv struct Font {
     pub self_ref: ObjRef,
     pub font_type: FontType,
@@ -33,13 +38,13 @@ priv struct Font {
     pub valid: bool,
 }
 
-/// Validates a `Font` handle (`HPDF_Font_Validate`).
+/// Valida un manejador `Font` (`HPDF_Font_Validate`).
 @inline
 priv fn Font.validate(f: Font) -> bool {
     f.valid && core_font_def_validate(f.fontdef) && core_encoder_validate(f.encoder)
 }
 
-/// Returns the PostScript/base font name (`HPDF_Font_GetFontName`).
+/// Devuelve el nombre PostScript o base de la fuente (`HPDF_Font_GetFontName`).
 priv fn Font.get_font_name(f: Font) -> str {
     if !f.validate() {
         return ""
@@ -47,7 +52,7 @@ priv fn Font.get_font_name(f: Font) -> str {
     f.fontdef.base_font.clone()
 }
 
-/// Returns the encoder name (`HPDF_Font_GetEncodingName`).
+/// Devuelve el nombre del codificador asociado (`HPDF_Font_GetEncodingName`).
 priv fn Font.get_encoding_name(f: Font) -> str {
     if !f.validate() {
         return ""
@@ -55,7 +60,7 @@ priv fn Font.get_encoding_name(f: Font) -> str {
     f.encoder.name.clone()
 }
 
-/// Returns the width in 1000-unit em space for Unicode `code` (`HPDF_Font_GetUnicodeWidth`).
+/// Devuelve el ancho de avance en espacio em de 1000 unidades para el código Unicode `code` (`HPDF_Font_GetUnicodeWidth`).
 priv fn Font.get_unicode_width(f: Font, code: u16) -> i32 {
     if !f.validate() {
         return 0
@@ -83,7 +88,7 @@ priv fn Font.get_unicode_width(f: Font, code: u16) -> i32 {
     }
 }
 
-/// Returns the font bounding box (`HPDF_Font_GetBBox`).
+/// Devuelve la caja delimitadora de la fuente (`HPDF_Font_GetBBox`).
 priv fn Font.get_bbox(f: Font) -> Rect {
     if f.validate() {
         return f.fontdef.font_bbox
@@ -91,7 +96,7 @@ priv fn Font.get_bbox(f: Font) -> Rect {
     Rect.new(0.0, 0.0, 0.0, 0.0)
 }
 
-/// Returns font ascent (`HPDF_Font_GetAscent`).
+/// Devuelve el ascenso de la fuente (`HPDF_Font_GetAscent`).
 priv fn Font.get_ascent(f: Font) -> i32 {
     if f.validate() {
         return f.fontdef.ascent.to_i32()
@@ -99,7 +104,7 @@ priv fn Font.get_ascent(f: Font) -> i32 {
     0
 }
 
-/// Returns font descent (`HPDF_Font_GetDescent`).
+/// Devuelve el descenso de la fuente (`HPDF_Font_GetDescent`).
 priv fn Font.get_descent(f: Font) -> i32 {
     if f.validate() {
         return f.fontdef.descent.to_i32()
@@ -107,7 +112,7 @@ priv fn Font.get_descent(f: Font) -> i32 {
     0
 }
 
-/// Returns font x-height (`HPDF_Font_GetXHeight`).
+/// Devuelve la altura de la x (`x-height`) de la fuente (`HPDF_Font_GetXHeight`).
 priv fn Font.get_x_height(f: Font) -> u32 {
     if f.validate() {
         return f.fontdef.x_height.to_u32()
@@ -115,7 +120,7 @@ priv fn Font.get_x_height(f: Font) -> u32 {
     0
 }
 
-/// Returns font cap-height (`HPDF_Font_GetCapHeight`).
+/// Devuelve la altura de mayúsculas (`cap-height`) de la fuente (`HPDF_Font_GetCapHeight`).
 priv fn Font.get_cap_height(f: Font) -> u32 {
     if f.validate() {
         return f.fontdef.cap_height.to_u32()
@@ -123,7 +128,7 @@ priv fn Font.get_cap_height(f: Font) -> u32 {
     0
 }
 
-/// Computes `TextWidth` metrics for `text` (`HPDF_Font_TextWidth`).
+/// Calcula las métricas `TextWidth` para `text` (`HPDF_Font_TextWidth`).
 priv fn Font.text_width(f: Font, text: [u8]) -> TextWidth fails { Error } {
     if !f.validate() {
         return TextWidth { numchars: 0, numwords: 0, width: 0, numspace: 0 }
@@ -139,8 +144,8 @@ priv fn Font.text_width(f: Font, text: [u8]) -> TextWidth fails { Error } {
     }
 }
 
-/// Measures how many bytes of `text` fit within `width` (`HPDF_Font_MeasureText`),
-/// returning `(byte_len, real_width)`.
+/// Mide cuántos bytes de `text` caben dentro de `width` (`HPDF_Font_MeasureText`),
+/// devolviendo `(byte_len, real_width)`.
 priv fn Font.measure_text(
     f: Font,
     text: [u8],
@@ -164,7 +169,7 @@ priv fn Font.measure_text(
     }
 }
 
-/// Returns a lightweight copy of `f` without raw binary font streams (`font_data` / `tt.stream`).
+/// Devuelve una copia ligera de `f` sin los flujos binarios de fuente sin procesar (`font_data` / `tt.stream`).
 priv fn Font.clone_lightweight(f: Font) -> Font {
     Font {
         self_ref: f.self_ref,
@@ -183,8 +188,8 @@ priv fn Font.clone_lightweight(f: Font) -> Font {
     }
 }
 
-/// Creates a PDF `/FontDescriptor` dictionary and optional embedded font stream in `xref`,
-/// caching `fontdef.descriptor_ref` so multiple encodings share one descriptor.
+/// Crea un diccionario PDF `/FontDescriptor` y el flujo opcional de fuente incrustada en `xref`,
+/// almacenando `fontdef.descriptor_ref` en caché para que múltiples codificaciones compartan un único descriptor.
 priv fn ensure_font_descriptor(
     mut fontdef: FontDef,
     filter: u32,

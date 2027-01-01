@@ -1,8 +1,8 @@
 namespace bpdf
 
-// Native pure-Blood PNG decoder and PDF image builder porting the observable
-// behavior of `src/hpdf_image_png.c` and `src/hpdf_doc_png.c` without external
-// `libpng` or `image` package dependencies (uses `std.compress.deflate` and `std.hash.crc32`).
+// Decodificador PNG nativo en Blood puro y constructor de imágenes PDF que porta el comportamiento
+// observable de `src/hpdf_image_png.c` y `src/hpdf_doc_png.c` sin dependencias externas de
+// `libpng` ni paquetes `image` (usa `std.compress.deflate` y `std.hash.crc32`).
 
 priv const PNG_SIG: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
 
@@ -11,7 +11,7 @@ priv const ADAM7_COL_START: [u64; 7] = [0, 4, 0, 2, 0, 1, 0]
 priv const ADAM7_ROW_STEP: [u64; 7] = [8, 8, 8, 4, 4, 2, 2]
 priv const ADAM7_COL_STEP: [u64; 7] = [8, 8, 4, 4, 2, 2, 1]
 
-/// Parsed PNG header & chunk collections before pixel decompression.
+/// Cabecera PNG analizada y colecciones de fragmentos (chunks) antes de descomprimir los píxeles.
 priv struct PngChunks {
     pub width: u32,
     pub height: u32,
@@ -23,7 +23,7 @@ priv struct PngChunks {
     pub idat: Vec<u8>,
 }
 
-/// Result of loading a PNG image into `Xref` (main image plus optional `SMask`).
+/// Resultado de cargar una imagen PNG en `Xref` (imagen principal más `/SMask` opcional).
 priv struct PngLoadResult {
     pub image: Image,
     pub smask: Option<Image>,
@@ -66,7 +66,7 @@ priv fn png_tag_eq(tag: [u8], a: u8, b: u8, c: u8, d: u8) -> bool {
     tag.len() == 4 && tag[0] == a && tag[1] == b && tag[2] == c && tag[3] == d
 }
 
-/// Validates PNG signature and parses `IHDR`, `PLTE`, `tRNS`, `IDAT`, `IEND` chunks with CRC-32 checks.
+/// Valida la firma PNG y analiza los fragmentos `IHDR`, `PLTE`, `tRNS`, `IDAT` e `IEND` verificando CRC-32.
 priv fn parse_png_chunks(data: [u8]) -> PngChunks fails { Error } {
     if data.len() < 8 {
         fail .InvalidPngImage
@@ -130,19 +130,19 @@ priv fn parse_png_chunks(data: [u8]) -> PngChunks fails { Error } {
         } else if !seen_ihdr {
             fail .InvalidPngImage
         } else if png_tag_eq(tag, 0x50, 0x4C, 0x54, 0x45) {
-            // PLTE
+            // PLTE (paleta de colores)
             if chunk_len == 0 || chunk_len > 768 || (chunk_len % 3) != 0 {
                 fail .InvalidPngImage
             }
             plte = payload.to_vec()
         } else if png_tag_eq(tag, 0x74, 0x52, 0x4E, 0x53) {
-            // tRNS
+            // tRNS (transparencia)
             trns = payload.to_vec()
         } else if png_tag_eq(tag, 0x49, 0x44, 0x41, 0x54) {
-            // IDAT
+            // IDAT (datos comprimidos de imagen)
             idat.push_bytes(payload)
         } else if png_tag_eq(tag, 0x49, 0x45, 0x4E, 0x44) {
-            // IEND
+            // IEND (fin del flujo PNG)
             if chunk_len != 0 {
                 fail .InvalidPngImage
             }
@@ -225,8 +225,8 @@ priv fn unfilter_row_up(
     }
 }
 
-/// Unfilters `ph` scanlines of `row_bytes` each from `src[src_off..]`, returning
-/// the unfiltered packed pixel buffer and advancing `src_off`.
+/// Elimina el filtrado PNG (None/Sub/Up/Average/Paeth) de `ph` líneas de barrido de `row_bytes` bytes cada una
+/// a partir de `src[src_off..]`, devolviendo el búfer empaquetado sin filtrar y avanzando `src_off`.
 priv fn unfilter_pass(
     src: [u8],
     mut src_off: u64,
@@ -293,8 +293,8 @@ priv fn adam7_pass_dims(width: u64, height: u64, pass: u64) -> (u64, u64) {
     (pw, ph)
 }
 
-/// Decompresses `IDAT`, unfilters scanlines, de-interlaces Adam7 if needed, and
-/// strips 16-bit samples down to 8-bit (`png_set_strip_16`).
+/// Descomprime `IDAT` con zlib, quita el filtrado por línea, desentrelaza Adam7 si aplica
+/// y reduce muestras de 16 bits a 8 bits (`png_set_strip_16`).
 priv fn decode_png_pixels(chunks: PngChunks) -> (Vec<u8>, u8) fails { Error } {
     let w = chunks.width.to_u64()
     let h = chunks.height.to_u64()
@@ -484,11 +484,11 @@ priv fn extract_rgb_trns_smask(pixels: [u8], trns: [u8], orig_16: bool) -> Vec<u
     smask_data
 }
 
-/// Decodes a PNG byte buffer into `image` (and optional `SMask` in `xref`).
-/// Matches `HPDF_Image_LoadPngImage` + `LoadPngImageFromStream`:
-/// - Supports `delayed_loading` for non-alpha/non-tRNS PNGs (`LoadPngImageFromFile2`).
-/// - Separates alpha channels (`color_type` 4/6) and `tRNS` into a `DeviceGray` `/SMask`.
-/// - Strips 16-bit samples down to 8-bit (`BitsPerComponent 8`).
+/// Decodifica un búfer de bytes PNG en `image` (y opcionalmente un `/SMask` en `xref`).
+/// Coincide con `HPDF_Image_LoadPngImage` + `LoadPngImageFromStream`:
+/// - Soporta `delayed_loading` para PNG opacos sin canal alfa ni `tRNS` (`LoadPngImageFromFile2`).
+/// - Separa canales alfa (`color_type` 4/6) y transparencia `tRNS` en un `/SMask` en `DeviceGray`.
+/// - Reduce muestras de 16 bits a 8 bits (`BitsPerComponent 8`).
 priv fn load_png_image_from_mem_with_xref(
     mut xref: Xref,
     doc_id: u64,
@@ -511,7 +511,7 @@ priv fn load_png_image_from_mem_with_xref(
     let has_trns_gray_rgb = (chunks.color_type == 0 && chunks.bit_depth >= 8 && chunks.trns.len() >= 2)
         || (chunks.color_type == 2 && chunks.trns.len() >= 6)
 
-    // Delayed loading applies to opaque images without an SMask (as in hpdf_image_png.c).
+    // La carga diferida solo aplica a imágenes opacas sin /SMask (como en hpdf_image_png.c).
     if delayed_loading && !has_trns_palette && !has_alpha && !has_trns_gray_rgb {
         let eff_depth: u8 = if chunks.bit_depth == 16 { 8 } else { chunks.bit_depth }
         if chunks.color_type == 3 {
@@ -635,8 +635,8 @@ priv fn get_hidden_file_name(image: Image) -> str fails { Error } {
     fail .MissingFileNameEntry
 }
 
-/// Materializes a delayed-loading PNG (`LoadPngImageFromFile2`) from raw PNG bytes
-/// after verifying the hidden `_FILE_NAME` entry still exists (`PngBeforeWrite`).
+/// Materializa un PNG con carga diferida (`LoadPngImageFromFile2`) desde bytes PNG sin procesar
+/// tras comprobar que la entrada oculta `_FILE_NAME` sigue presente (`PngBeforeWrite`).
 priv fn png_before_write_bytes(mut image: Image, png_bytes: [u8]) fails { Error } {
     if !image.delayed_loading {
         return
@@ -651,8 +651,8 @@ priv fn png_before_write_bytes(mut image: Image, png_bytes: [u8]) fails { Error 
     image.delayed_materialized = true
 }
 
-/// Materializes a delayed-loading PNG (`LoadPngImageFromFile2`) by reading `_FILE_NAME`
-/// directly from disk/MemFs (`HPDF_FileReader_New` in `PngBeforeWrite`).
+/// Materializa un PNG con carga diferida (`LoadPngImageFromFile2`) leyendo `_FILE_NAME`
+/// directamente desde disco/MemFs (`HPDF_FileReader_New` en `PngBeforeWrite`).
 priv fn png_before_write_from_fs(mut image: Image) needs { std.sys.Fs } fails { Error } {
     if !image.delayed_loading {
         return
@@ -662,8 +662,8 @@ priv fn png_before_write_from_fs(mut image: Image) needs { std.sys.Fs } fails { 
     png_before_write_bytes(mut image, core_mem_stream_view_of(ms))?
 }
 
-/// Materializes a delayed-loading PNG from its raw PNG cache when writing via `get_contents`
-/// / `save_to_stream` (which do not hold the `std.sys.Fs` capability).
+/// Materializa un PNG con carga diferida desde su caché de bytes PNG sin procesar al escribir mediante
+/// `get_contents` o `save_to_stream` (que no disponen de la capacidad `std.sys.Fs`).
 priv fn png_before_write_from_cache(mut image: Image) fails { Error } {
     if !image.delayed_loading || image.delayed_materialized {
         return
@@ -672,7 +672,7 @@ priv fn png_before_write_from_cache(mut image: Image) fails { Error } {
     png_before_write_bytes(mut image, raw.view_of())?
 }
 
-/// Releases the decoded pixel buffer after serialization (`PngAfterWrite`).
+/// Libera el búfer de píxeles decodificados tras la serialización (`PngAfterWrite`).
 priv fn png_after_write(mut image: Image) {
     if !image.delayed_loading {
         return
@@ -683,7 +683,7 @@ priv fn png_after_write(mut image: Image) {
     image.delayed_materialized = false
 }
 
-// --- Test fixtures (pure Blood PNG encoder for comprehensive unit tests) ---
+// --- Datos de prueba (codificador PNG en Blood puro para pruebas unitarias completas) ---
 
 priv fn push_png_chunk(mut out: std.bytes.Bytes, tag: [u8; 4], payload: [u8]) {
     out.push_u32_be(payload.len().to_u32())
@@ -732,7 +732,7 @@ priv fn make_test_png(
 test "image_png synthetic Gray, RGB, RGBA, Palette+tRNS, 16bit and filters" {
     let xref = core_xref_new(0)
 
-    // 2x2 RGBA with Sub filter (1) on row 0 and Up filter (2) on row 1
+    // RGBA 2x2 con filtro Sub (1) en la fila 0 y filtro Up (2) en la fila 1
     let rgba_scan: [u8; 18] = [
         1, 255, 0, 0, 200, 0, 255, 0, 0,
         2, 0, 0, 255, 128, 0, 0, 0, 50,
@@ -759,7 +759,7 @@ test "image_png synthetic Gray, RGB, RGBA, Palette+tRNS, 16bit and filters" {
         assert false
     }
 
-    // 2x2 Palette (8-bit) with tRNS
+    // Paleta 2x2 (8 bits) con tRNS
     let plte: [u8; 9] = [255, 0, 0, 0, 255, 0, 0, 0, 255]
     let trns: [u8; 2] = [0, 128]
     let pal_scan: [u8; 6] = [0, 0, 1, 0, 2, 1]
@@ -777,7 +777,7 @@ test "image_png synthetic Gray, RGB, RGBA, Palette+tRNS, 16bit and filters" {
         assert false
     }
 
-    // 1x2 16-bit Gray+Alpha (stripped to 8-bit)
+    // Gris+Alfa 1x2 de 16 bits (reducido a 8 bits)
     let ga16_scan: [u8; 10] = [
         0, 0xAB, 0x11, 0x80, 0x22,
         0, 0xCD, 0x33, 0x40, 0x44,
@@ -797,14 +797,14 @@ test "image_png synthetic Gray, RGB, RGBA, Palette+tRNS, 16bit and filters" {
 test "image_png Adam7 interlaced, delayed File2, and error handling" {
     let xref = core_xref_new(0)
 
-    // 2x2 8-bit Grayscale Adam7 interlaced:
-    // Pass 1 (0,0 step 8,8): 1x1 -> (0,0) = 0x10
-    // Pass 2 (0,4 step 8,8): empty for 2x2
-    // Pass 3 (4,0 step 8,4): empty
-    // Pass 4 (0,2 step 4,4): empty
-    // Pass 5 (2,0 step 4,2): empty
-    // Pass 6 (0,1 step 2,2): 1x1 -> (0,1) = 0x20
-    // Pass 7 (1,0 step 2,1): 2x1 -> (1,0)=0x30, (1,1)=0x40
+    // Escala de grises 2x2 de 8 bits entrelazada con Adam7:
+    // Pasada 1 (0,0 paso 8,8): 1x1 -> (0,0) = 0x10
+    // Pasada 2 (0,4 paso 8,8): vacía para 2x2
+    // Pasada 3 (4,0 paso 8,4): vacía
+    // Pasada 4 (0,2 paso 4,4): vacía
+    // Pasada 5 (2,0 paso 4,2): vacía
+    // Pasada 6 (0,1 paso 2,2): 1x1 -> (0,1) = 0x20
+    // Pasada 7 (1,0 paso 2,1): 2x1 -> (1,0)=0x30, (1,1)=0x40
     let adam7_scan: [u8; 7] = [
         0, 0x10,
         0, 0x20,
@@ -820,7 +820,7 @@ test "image_png Adam7 interlaced, delayed File2, and error handling" {
         assert false
     }
 
-    // Delayed loading + MissingFileNameEntry + cache materialization + after_write cleanup
+    // Carga diferida + MissingFileNameEntry + materialización desde caché + limpieza en after_write
     let delayed = load_png_image_from_mem_with_xref(mut xref, 1, inter_png.view_of(), true, COMP_IMAGE)?
     assert delayed.image.delayed_loading
     if delayed.image.dict.stream is .Some(dst0) {
@@ -844,7 +844,7 @@ test "image_png Adam7 interlaced, delayed File2, and error handling" {
         assert false
     }
 
-    // Error cases: bad signature, corrupted CRC, missing PLTE for indexed
+    // Casos de error: firma inválida, CRC corrupto, ausencia de PLTE en imagen indexada
     assert (try load_png_image_from_mem_with_xref(mut xref, 1, [1, 2, 3, 4], false, COMP_NONE)).err() == .Some(.InvalidPngImage)
     let bad_crc = inter_png.clone()
     bad_crc[15] = bad_crc[15] ^ 0xFF

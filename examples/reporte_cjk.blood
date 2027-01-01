@@ -3,6 +3,7 @@ namespace bpdf
 // Reporte multilingüe CJK: japonés, coreano, chino simplificado y chino
 // tradicional, usando UTF-8 directo y fuentes CID con registro perezoso.
 
+/// Genera en `out_path` un PDF de 4 páginas en japonés, coreano y chino simplificado/tradicional.
 pub fn example_reporte_cjk(out_path: str) needs { std.sys.Fs } fails { PdfError } {
     let pdf = Pdf.new()
         .compression(.All)

@@ -1,7 +1,7 @@
 namespace bpdf
 
-// PDF Name dictionaries, Name trees, and EmbeddedFile attachments ported from
-// `src/hpdf_namedict.c` and `include/hpdf_namedict.h`.
+// Diccionarios de nombres PDF (`/Names`), árboles de nombres y adjuntos `EmbeddedFile`
+// portados de `src/hpdf_namedict.c` e `include/hpdf_namedict.h`.
 
 priv fn name_dict_key_name(key: NameDictKey) -> str {
     match key {
@@ -24,7 +24,7 @@ priv fn af_relationship_name(rel: AFRelationship) -> str {
 
 // --- NameDict ---
 
-/// PDF `/Names` dictionary (`HPDF_NameDict`).
+/// Diccionario `/Names` de PDF (`HPDF_NameDict`).
 priv struct NameDict {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -32,7 +32,7 @@ priv struct NameDict {
     pub valid: bool,
 }
 
-/// Creates a new `NameDict` bound to `self_ref` (`HPDF_NameDict_New`).
+/// Crea un nuevo `NameDict` enlazado a `self_ref` (`HPDF_NameDict_New`).
 priv fn NameDict.new(self_ref: ObjRef, doc_id: u64) -> NameDict {
     NameDict {
         self_ref: self_ref,
@@ -42,7 +42,7 @@ priv fn NameDict.new(self_ref: ObjRef, doc_id: u64) -> NameDict {
     }
 }
 
-/// Returns the indirect reference to the name tree under `key`, if present (`HPDF_NameDict_GetNameTree`).
+/// Devuelve la referencia indirecta al árbol de nombres bajo `key`, si existe (`HPDF_NameDict_GetNameTree`).
 priv fn NameDict.get_name_tree_ref(nd: NameDict, key: NameDictKey) -> Option<ObjRef> {
     if !nd.valid {
         return .None
@@ -55,7 +55,7 @@ priv fn NameDict.get_name_tree_ref(nd: NameDict, key: NameDictKey) -> Option<Obj
     .None
 }
 
-/// Associates `tree_ref` with `key` in `nd` (`HPDF_NameDict_SetNameTree`).
+/// Asocia `tree_ref` con `key` en `nd` (`HPDF_NameDict_SetNameTree`).
 priv fn NameDict.set_name_tree_ref(
     mut nd: NameDict,
     key: NameDictKey,
@@ -67,19 +67,20 @@ priv fn NameDict.set_name_tree_ref(
     core_pdf_dict_add_ref(mut nd.dict, name_dict_key_name(key), tree_ref.id, tree_ref.gen)?
 }
 
-/// Validates that `nd` is an initialized `NameDict` (`HPDF_NameDict_Validate`).
+/// Valida que `nd` sea un `NameDict` inicializado (`HPDF_NameDict_Validate`).
 priv fn NameDict.validate(nd: NameDict) -> bool {
     nd.valid && nd.self_ref.id > 0
 }
 
-/// Writes `nd` into `xref`.
+/// Escribe `nd` en `xref`.
 priv fn NameDict.write_to_xref(nd: NameDict, mut xref: Xref) fails { Error } {
     core_xref_set_obj(mut xref, nd.self_ref, .Dict(nd.dict.clone()))?
 }
 
 // --- NameTree ---
 
-/// PDF Name Tree node (`/Names [k0 v0 k1 v1 ...]`, `HPDF_NameTree`).
+/// Nodo de árbol de nombres PDF (`/Names [k0 v0 k1 v1 ...]`, `HPDF_NameTree`).
+/// Invariante: `/Names` mantiene pares `(clave, valor)` ordenados lexicográficamente por clave.
 priv struct NameTree {
     pub self_ref: ObjRef,
     pub doc_id: u64,
@@ -87,7 +88,7 @@ priv struct NameTree {
     pub valid: bool,
 }
 
-/// Creates a new `NameTree` with an empty `/Names` array (`HPDF_NameTree_New`).
+/// Crea un nuevo `NameTree` con un arreglo `/Names` vacío (`HPDF_NameTree_New`).
 priv fn NameTree.new(self_ref: ObjRef, doc_id: u64) -> NameTree fails { Error } {
     let dict = core_pdf_dict_new()
     core_pdf_dict_add(mut dict, "Names", .Array(core_pdf_array_new()))?
@@ -99,7 +100,7 @@ priv fn NameTree.new(self_ref: ObjRef, doc_id: u64) -> NameTree fails { Error } 
     }
 }
 
-/// Validates that `tree` is an active `NameTree` with `/Names` array (`HPDF_NameTree_Validate`).
+/// Valida que `tree` sea un `NameTree` activo con arreglo `/Names` (`HPDF_NameTree_Validate`).
 priv fn NameTree.validate(tree: NameTree) -> bool {
     if !tree.valid || tree.self_ref.id == 0 {
         return false
@@ -110,7 +111,7 @@ priv fn NameTree.validate(tree: NameTree) -> bool {
     false
 }
 
-/// Inserts `(name, obj)` into the sorted `/Names` array (`HPDF_NameTree_Add`).
+/// Inserta `(name, obj)` manteniendo el orden lexicográfico en `/Names` (`HPDF_NameTree_Add`).
 priv fn NameTree.add(mut tree: NameTree, name: [u8], move obj: PdfObj) fails { Error } {
     if !tree.valid || name.is_empty() {
         fail .InvalidParameter
@@ -150,26 +151,26 @@ priv fn NameTree.add(mut tree: NameTree, name: [u8], move obj: PdfObj) fails { E
     }
 }
 
-/// Convenience wrapper of `NameTree.add` taking `str` key (`HPDF_NameTree_Add`).
+/// Envoltorio de conveniencia de `NameTree.add` que acepta clave `str` (`HPDF_NameTree_Add`).
 priv fn NameTree.add_str(mut tree: NameTree, name: str, move obj: PdfObj) fails { Error } {
     let kb = std.bytes.of_str(name)
     tree.add(kb.view_of(), move obj)?
 }
 
-/// Inserts a `(name, value)` string entry into `tree` (`HPDF_NameTree_Add_String`).
+/// Inserta una entrada de cadena `(name, value)` en `tree` (`HPDF_NameTree_Add_String`).
 priv fn NameTree.add_string(mut tree: NameTree, name: str, value: str) fails { Error } {
     let v = core_pdf_obj_string_from_str(value)?
     tree.add_str(name, move v)?
 }
 
-/// Writes `tree` into `xref`.
+/// Escribe `tree` en `xref`.
 priv fn NameTree.write_to_xref(tree: NameTree, mut xref: Xref) fails { Error } {
     core_xref_set_obj(mut xref, tree.self_ref, .Dict(tree.dict.clone()))?
 }
 
 // --- EmbeddedFile ---
 
-/// Embedded file `/Filespec` + `/EmbeddedFile` stream pair (`HPDF_EmbeddedFile`).
+/// Par `/Filespec` + flujo `/EmbeddedFile` para archivos incrustados (`HPDF_EmbeddedFile`).
 priv struct EmbeddedFile {
     pub self_ref: ObjRef,
     pub filestream_ref: ObjRef,
@@ -179,7 +180,7 @@ priv struct EmbeddedFile {
     pub valid: bool,
 }
 
-/// Creates an `EmbeddedFile` from an in-memory payload `data`.
+/// Crea un `EmbeddedFile` a partir de una carga en memoria `data` (comprimida con FlateDecode).
 priv fn EmbeddedFile.new_from_bytes(
     self_ref: ObjRef,
     filestream_ref: ObjRef,
@@ -214,7 +215,7 @@ priv fn EmbeddedFile.new_from_bytes(
     }
 }
 
-/// Loads `file_path` from disk and creates an `EmbeddedFile` (`HPDF_EmbeddedFile_New`).
+/// Carga `file_path` desde disco y crea un `EmbeddedFile` (`HPDF_EmbeddedFile_New`).
 priv fn EmbeddedFile.new_from_file(
     self_ref: ObjRef,
     filestream_ref: ObjRef,
@@ -225,12 +226,12 @@ priv fn EmbeddedFile.new_from_file(
     EmbeddedFile.new_from_bytes(self_ref, filestream_ref, doc_id, file_path, core_mem_stream_view_of(ms))?
 }
 
-/// Validates an `EmbeddedFile` handle (`HPDF_EmbeddedFile_Validate`).
+/// Valida un identificador `EmbeddedFile` (`HPDF_EmbeddedFile_Validate`).
 priv fn EmbeddedFile.validate(ef: EmbeddedFile) -> bool {
     ef.valid && ef.self_ref.id > 0 && ef.filestream_ref.id > 0
 }
 
-/// Updates `/F` and `/UF` display file name (`HPDF_EmbeddedFile_SetName`).
+/// Actualiza el nombre visible del archivo en `/F` y `/UF` (`HPDF_EmbeddedFile_SetName`).
 priv fn EmbeddedFile.set_name(mut ef: EmbeddedFile, new_name: str) fails { Error } {
     if !ef.validate() {
         fail .InvalidObject
@@ -239,7 +240,7 @@ priv fn EmbeddedFile.set_name(mut ef: EmbeddedFile, new_name: str) fails { Error
     core_pdf_dict_add(mut ef.dict, "UF", core_pdf_obj_string_from_str(new_name)?)?
 }
 
-/// Sets `/Desc` description string (`HPDF_EmbeddedFile_SetDescription`).
+/// Fija la cadena de descripción `/Desc` (`HPDF_EmbeddedFile_SetDescription`).
 priv fn EmbeddedFile.set_description(mut ef: EmbeddedFile, new_description: str) fails { Error } {
     if !ef.validate() {
         fail .InvalidObject
@@ -247,7 +248,7 @@ priv fn EmbeddedFile.set_description(mut ef: EmbeddedFile, new_description: str)
     core_pdf_dict_add(mut ef.dict, "Desc", core_pdf_obj_string_from_str(new_description)?)?
 }
 
-/// Sets the MIME `/Subtype` name on the embedded file stream (`HPDF_EmbeddedFile_SetSubtype`).
+/// Fija el nombre MIME `/Subtype` en el flujo del archivo incrustado (`HPDF_EmbeddedFile_SetSubtype`).
 priv fn EmbeddedFile.set_subtype(mut ef: EmbeddedFile, subtype: str) fails { Error } {
     if !ef.validate() {
         fail .InvalidObject
@@ -255,7 +256,7 @@ priv fn EmbeddedFile.set_subtype(mut ef: EmbeddedFile, subtype: str) fails { Err
     core_pdf_dict_add_name(mut ef.filestream, "Subtype", subtype)?
 }
 
-/// Sets `/AFRelationship` on the filespec dictionary (`HPDF_EmbeddedFile_SetAFRelationship`).
+/// Fija `/AFRelationship` en el diccionario `/Filespec` (`HPDF_EmbeddedFile_SetAFRelationship`).
 priv fn EmbeddedFile.set_af_relationship(mut ef: EmbeddedFile, rel: AFRelationship) fails { Error } {
     if !ef.validate() {
         fail .InvalidObject
@@ -290,7 +291,7 @@ priv fn add_embedded_param(
     core_pdf_dict_add(mut ef.filestream, "Params", .Dict(move params))?
 }
 
-/// Sets `/Params /Size` on the embedded file stream (`HPDF_EmbeddedFile_SetSize`).
+/// Fija `/Params /Size` en el flujo del archivo incrustado (`HPDF_EmbeddedFile_SetSize`).
 priv fn EmbeddedFile.set_size(mut ef: EmbeddedFile, size: u64) fails { Error } {
     if !ef.validate() {
         fail .InvalidObject
@@ -298,7 +299,7 @@ priv fn EmbeddedFile.set_size(mut ef: EmbeddedFile, size: u64) fails { Error } {
     add_embedded_param(mut ef, "Size", .Number(size.to_i32()))?
 }
 
-/// Sets `/Params /CreationDate` (`HPDF_EmbeddedFile_SetCreationDate`).
+/// Fija `/Params /CreationDate` (`HPDF_EmbeddedFile_SetCreationDate`).
 priv fn EmbeddedFile.set_creation_date(mut ef: EmbeddedFile, creation_date: Date) fails { Error } {
     if !ef.validate() {
         fail .InvalidObject
@@ -308,7 +309,7 @@ priv fn EmbeddedFile.set_creation_date(mut ef: EmbeddedFile, creation_date: Date
     add_embedded_param(mut ef, "CreationDate", move obj)?
 }
 
-/// Sets `/Params /ModDate` (`HPDF_EmbeddedFile_SetLastModificationDate`).
+/// Fija `/Params /ModDate` (`HPDF_EmbeddedFile_SetLastModificationDate`).
 priv fn EmbeddedFile.set_last_modification_date(
     mut ef: EmbeddedFile,
     last_modification_date: Date
@@ -321,7 +322,7 @@ priv fn EmbeddedFile.set_last_modification_date(
     add_embedded_param(mut ef, "ModDate", move obj)?
 }
 
-/// Writes both the embedded file stream and its filespec dictionary into `xref`.
+/// Escribe tanto el flujo del archivo incrustado como su diccionario `/Filespec` en `xref`.
 priv fn EmbeddedFile.write_to_xref(ef: EmbeddedFile, mut xref: Xref) fails { Error } {
     core_xref_set_obj(mut xref, ef.filestream_ref, .Dict(ef.filestream.clone()))?
     core_xref_set_obj(mut xref, ef.self_ref, .Dict(ef.dict.clone()))?

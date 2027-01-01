@@ -1,9 +1,9 @@
 namespace bpdf
 
-// Page tree (`/Pages`) and page (`/Page`) management ported from
-// `src/hpdf_pages.c` and `include/hpdf_pages.h`.
+// Gestión del árbol de páginas (`/Pages`) y páginas (`/Page`) portado de
+// `src/hpdf_pages.c` e `include/hpdf_pages.h`.
 
-/// Returns `(width, height)` in points for predefined `PageSize` and `PageDirection`.
+/// Devuelve `(width, height)` en puntos para `PageSize` y `PageDirection` predefinidos.
 priv fn page_size_dimensions(size: PageSize, direction: PageDirection) -> (f32, f32) {
     let base: (f32, f32) = match size {
         .Letter => (612.0, 792.0),
@@ -25,14 +25,14 @@ priv fn page_size_dimensions(size: PageSize, direction: PageDirection) -> (f32, 
     }
 }
 
-/// A PDF content or form stream bound to an indirect object reference.
+/// Flujo de contenido o formulario PDF asociado a una referencia de objeto indirecto.
 priv struct ContentStream {
     pub self_ref: ObjRef,
     pub stream: MemStream,
     pub filter: u32,
 }
 
-/// Builds a `PdfDict` stream object from `ContentStream`.
+/// Construye un objeto stream `PdfDict` a partir de `ContentStream`.
 priv fn ContentStream.to_pdf_dict(cs: ContentStream) -> PdfDict {
     let d = core_pdf_dict_new()
     d.stream = .Some(cs.stream.clone())
@@ -40,14 +40,14 @@ priv fn ContentStream.to_pdf_dict(cs: ContentStream) -> PdfDict {
     d
 }
 
-/// Child entry of a `/Pages` tree node.
+/// Entrada hija de un nodo `/Pages` (subárbol `Node` o hoja `Page`).
 @derive(Copy, Eq, Show)
 priv enum PagesKid {
     Node(u64),
     Page(u64),
 }
 
-/// Intermediate or root `/Pages` node in the document page tree.
+/// Nodo intermedio o raíz `/Pages` en el árbol de páginas del documento.
 priv struct PagesNode {
     pub self_ref: ObjRef,
     pub parent_idx: Option<u64>,
@@ -56,7 +56,7 @@ priv struct PagesNode {
     pub dict: PdfDict,
 }
 
-/// Creates a `/Pages` node bound to `self_ref`.
+/// Crea un nodo `/Pages` enlazado a `self_ref`.
 priv fn PagesNode.new(self_ref: ObjRef, parent_idx: Option<u64>, parent_ref: Option<ObjRef>) -> PagesNode fails { Error } {
     let dict = core_pdf_dict_with_capacity(4)
     core_pdf_dict_add_name(mut dict, "Type", "Pages")?
@@ -72,7 +72,7 @@ priv fn PagesNode.new(self_ref: ObjRef, parent_idx: Option<u64>, parent_ref: Opt
     }
 }
 
-/// Validates that `node` represents a `/Pages` dictionary.
+/// Valida que `node` represente un diccionario `/Pages`.
 priv fn PagesNode.validate(node: PagesNode) -> bool {
     if core_pdf_dict_get_view(node.dict, "Type") is .Some(v) {
         if v is .Name(s) {
@@ -82,7 +82,10 @@ priv fn PagesNode.validate(node: PagesNode) -> bool {
     false
 }
 
-/// Lightweight per-page cached font metadata and O(1) glyph usage bitsets.
+/// Metadatos de fuente ligeros por página y bitsets O(1) de uso de glifos.
+/// Invariante: `used_bytes` (4 x `u64` = 256 bits) registra códigos de 1 byte para fuentes
+/// TrueType simples, mientras que `used_unicode_bits` (1024 x `u64` = 65536 bits) y
+/// `used_unicodes` deduplican puntos de código UTF-16 de fuentes `Type0Tt` para subsetting.
 priv struct PageFontEntry {
     pub self_ref: ObjRef,
     pub local_name: str,
@@ -114,7 +117,14 @@ priv struct PageFontEntry {
     pub used_unicode_bits: Vec<u64>,
 }
 
-/// Single PDF `/Page` object, its `/Resources`, graphics state stack, and active content stream.
+/// Objeto `/Page` individual de PDF, su diccionario `/Resources`, pila de estado gráfico
+/// y flujo de contenido activo.
+/// Invariantes de estado:
+/// - `gmode` controla qué operadores están permitidos (`GMODE_PAGE_DESCRIPTION`,
+///   `GMODE_PATH_OBJECT`, `GMODE_CLIPPING_PATH`, `GMODE_TEXT_OBJECT`).
+/// - `active_stream` acumula los operadores aún no sellados de `active_stream_ref`;
+///   los segmentos anteriores residen en `sealed_streams` y `contents_refs` preserva el orden.
+/// - `page_fonts` mantiene el caché de fuentes usadas en la página indexado desde `GState.font_idx`.
 priv struct Page {
     pub self_ref: ObjRef,
     pub parent_idx: Option<u64>,
@@ -142,9 +152,9 @@ priv struct Page {
     pub annots: Vec<ObjRef>,
     pub removed: bool,
     pub valid: bool,
-    /// True while the active text object was opened implicitly by the facade
-    /// `text`/`text_rect` helpers (so it can stay open across consecutive calls
-    /// and be closed automatically before non-text operators).
+    /// Verdadero mientras el objeto de texto activo haya sido abierto implícitamente
+    /// por los auxiliares `text`/`text_rect` de la fachada (para poder mantenerlo abierto
+    /// entre llamadas consecutivas y cerrarlo automáticamente antes de operadores no textuales).
     pub implicit_text: bool,
 }
 
@@ -209,18 +219,18 @@ priv fn Page.new_sized(
     }
 }
 
-/// Creates a new blank A4 `/Page` bound to `self_ref` with initial content stream `contents_ref`.
+/// Crea una nueva `/Page` A4 en blanco enlazada a `self_ref` con flujo de contenido inicial `contents_ref`.
 priv fn Page.new(self_ref: ObjRef, contents_ref: ObjRef) -> Page fails { Error } {
     Page.new_sized(self_ref, contents_ref, DEF_PAGE_WIDTH, DEF_PAGE_HEIGHT)?
 }
 
-/// Validates that `page` is an active `/Page` object.
+/// Valida que `p` sea un objeto `/Page` activo y no eliminado.
 @inline
 priv fn Page.validate(p: Page) -> bool {
     p.valid && !p.removed
 }
 
-/// Verifies `p` is valid and that `(p.gmode & mode_mask) != 0`.
+/// Verifica que `p` sea válida y que `(p.gmode & mode_mask) != 0` (`HPDF_Page_CheckState`).
 @inline
 priv fn Page.check_state(p: Page, mode_mask: u32) fails { Error } {
     if !p.validate() {
@@ -231,7 +241,7 @@ priv fn Page.check_state(p: Page, mode_mask: u32) fails { Error } {
     }
 }
 
-/// Sets the compression filter flags (e.g. `STREAM_FILTER_FLATE_DECODE`) for the active content stream.
+/// Fija las banderas de filtro de compresión (p. ej. `STREAM_FILTER_FLATE_DECODE`) para el flujo de contenido activo.
 priv fn Page.set_filter(mut p: Page, filter: u32) {
     p.active_filter = filter
 }
@@ -256,7 +266,7 @@ priv fn read_box_from_array(arr: PdfArray) -> Rect {
     Rect.new(left, bottom, right, top)
 }
 
-/// Reads `/MediaBox` directly from `p`.
+/// Lee `/MediaBox` directamente desde `p`.
 priv fn Page.get_media_box(p: Page) -> Rect {
     if !p.validate() {
         return Rect.new(0.0, 0.0, 0.0, 0.0)
@@ -269,17 +279,17 @@ priv fn Page.get_media_box(p: Page) -> Rect {
     Rect.new(0.0, 0.0, 0.0, 0.0)
 }
 
-/// Returns page width (`MediaBox.right`).
+/// Devuelve el ancho de página (`MediaBox.right`).
 priv fn Page.get_width(p: Page) -> f32 {
     p.get_media_box().right
 }
 
-/// Returns page height (`MediaBox.top`).
+/// Devuelve la altura de página (`MediaBox.top`).
 priv fn Page.get_height(p: Page) -> f32 {
     p.get_media_box().top
 }
 
-/// Updates one component (`0..4`) of a page box array (`MediaBox`, `CropBox`, etc.).
+/// Actualiza una componente (`0..4`) de un arreglo de caja de página (`MediaBox`, `CropBox`, etc.).
 priv fn Page.set_box_value(mut p: Page, name: str, index: u64, value: f32) fails { Error } {
     if !p.validate() {
         fail .InvalidPage
@@ -306,7 +316,7 @@ priv fn Page.set_box_value(mut p: Page, name: str, index: u64, value: f32) fails
     }
 }
 
-/// Sets the page width (`MediaBox` right coordinate) within `[MIN_PAGE_WIDTH, MAX_PAGE_WIDTH]`.
+/// Fija el ancho de página (coordenada derecha de `MediaBox`) dentro de `[MIN_PAGE_WIDTH, MAX_PAGE_WIDTH]`.
 priv fn Page.set_width(mut p: Page, value: f32) fails { Error } {
     if value < MIN_PAGE_WIDTH || value > MAX_PAGE_WIDTH {
         fail .PageInvalidSize
@@ -314,7 +324,7 @@ priv fn Page.set_width(mut p: Page, value: f32) fails { Error } {
     p.set_box_value("MediaBox", 2, value)?
 }
 
-/// Sets the page height (`MediaBox` top coordinate) within `[MIN_PAGE_HEIGHT, MAX_PAGE_HEIGHT]`.
+/// Fija la altura de página (coordenada superior de `MediaBox`) dentro de `[MIN_PAGE_HEIGHT, MAX_PAGE_HEIGHT]`.
 priv fn Page.set_height(mut p: Page, value: f32) fails { Error } {
     if value < MIN_PAGE_HEIGHT || value > MAX_PAGE_HEIGHT {
         fail .PageInvalidSize
@@ -322,7 +332,7 @@ priv fn Page.set_height(mut p: Page, value: f32) fails { Error } {
     p.set_box_value("MediaBox", 3, value)?
 }
 
-/// Sets page dimensions from a predefined `PageSize` and `PageDirection`.
+/// Fija las dimensiones de página a partir de `PageSize` y `PageDirection` predefinidos.
 priv fn Page.set_size(mut p: Page, size: PageSize, direction: PageDirection) fails { Error } {
     if !p.validate() {
         fail .InvalidPage
@@ -332,7 +342,7 @@ priv fn Page.set_size(mut p: Page, size: PageSize, direction: PageDirection) fai
     p.set_height(dims.1)?
 }
 
-/// Sets one of the page boundary boxes (`MediaBox`, `CropBox`, `BleedBox`, `TrimBox`, `ArtBox`).
+/// Fija una de las cajas límite de la página (`MediaBox`, `CropBox`, `BleedBox`, `TrimBox`, `ArtBox`).
 priv fn Page.set_boundary(
     mut p: Page,
     boundary: PageBoundary,
@@ -355,7 +365,7 @@ priv fn Page.set_boundary(
     core_pdf_dict_add(mut p.dict, key, .Array(move arr))?
 }
 
-/// Sets page `/Rotate` (must be a multiple of 90 degrees).
+/// Fija `/Rotate` de la página (debe ser múltiplo de 90 grados).
 priv fn Page.set_rotate(mut p: Page, angle: u16) fails { Error } {
     if !p.validate() {
         fail .InvalidPage
@@ -366,7 +376,7 @@ priv fn Page.set_rotate(mut p: Page, angle: u16) fails { Error } {
     core_pdf_dict_add_number(mut p.dict, "Rotate", angle.to_i32())?
 }
 
-/// Sets page `/PZ` preferred zoom factor within `[0.08, 32.0]`.
+/// Fija el factor de zoom preferido `/PZ` de la página dentro de `[0.08, 32.0]`.
 priv fn Page.set_zoom(mut p: Page, zoom: f32) fails { Error } {
     if !p.validate() {
         fail .InvalidPage
@@ -377,7 +387,7 @@ priv fn Page.set_zoom(mut p: Page, zoom: f32) fails { Error } {
     core_pdf_dict_add_real(mut p.dict, "PZ", zoom)?
 }
 
-// --- Resource registration helpers ---
+// --- Auxiliares de registro de recursos ---
 
 priv const LOCAL_FONT_NAMES: [str; 16] = [
     "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8",
@@ -441,22 +451,22 @@ priv fn register_resource_ref(mut dict: PdfDict, prefix: str, target_ref: ObjRef
     name
 }
 
-/// Registers (or retrieves) the local `/Font` resource name (`F1`, `F2`, ...) for `font_ref`.
+/// Registra (o recupera) el nombre local de recurso `/Font` (`F1`, `F2`, ...) para `font_ref`.
 priv fn Page.get_local_font_name(mut p: Page, font_ref: ObjRef) -> str fails { Error } {
     register_resource_ref(mut p.fonts_res, "F", font_ref, true)?
 }
 
-/// Registers (or retrieves) the local `/XObject` resource name (`X1`, `X2`, ...) for `xobj_ref`.
+/// Registra (o recupera) el nombre local de recurso `/XObject` (`X1`, `X2`, ...) para `xobj_ref`.
 priv fn Page.get_xobject_name(mut p: Page, xobj_ref: ObjRef) -> str fails { Error } {
     register_resource_ref(mut p.xobjects_res, "X", xobj_ref, true)?
 }
 
-/// Registers (or retrieves) the local `/ExtGState` resource name (`E1`, `E2`, ...) for `eg_ref`.
+/// Registra (o recupera) el nombre local de recurso `/ExtGState` (`E1`, `E2`, ...) para `eg_ref`.
 priv fn Page.get_ext_gstate_name(mut p: Page, eg_ref: ObjRef) -> str fails { Error } {
     register_resource_ref(mut p.ext_gstates_res, "E", eg_ref, true)?
 }
 
-/// Registers (or retrieves) the local `/Shading` resource name (`Sh0`, `Sh1`, ...) for `shading_ref`.
+/// Registra (o recupera) el nombre local de recurso `/Shading` (`Sh0`, `Sh1`, ...) para `shading_ref`.
 priv fn Page.get_shading_name(mut p: Page, shading_ref: ObjRef) -> str fails { Error } {
     register_resource_ref(mut p.shadings_res, "Sh", shading_ref, false)?
 }
@@ -968,10 +978,10 @@ priv fn PageFontEntry.record_type0_tt_bytes(mut e: PageFontEntry, text: [u8]) {
     }
 }
 
-// --- Page state & font metric getters ---
+// --- Estado de página y getters de métricas de fuente ---
 
-/// Registers (or reuses) lightweight font metadata inside `p.page_fonts`,
-/// returning its local index.
+/// Registra (o reutiliza) metadatos ligeros de fuente dentro de `p.page_fonts`,
+/// devolviendo su índice local.
 priv fn Page.register_page_font(mut p: Page, font: Font) -> u64 fails { Error } {
     if p.last_font_ref is .Some(lr) {
         if lr == font.self_ref && p.last_font_idx < p.page_fonts.len() {
@@ -993,7 +1003,7 @@ priv fn Page.register_page_font(mut p: Page, font: Font) -> u64 fails { Error } 
     slot_idx
 }
 
-/// Records all character/Unicode codes in `text` for font index `font_idx`.
+/// Registra todos los códigos de carácter o Unicode de `text` en el bitset de uso de la fuente `font_idx`.
 priv fn Page.record_rendered_bytes(mut p: Page, font_idx: u64, text: [u8]) {
     if font_idx >= p.page_fonts.len() || text.is_empty() {
         return
@@ -1012,7 +1022,7 @@ priv fn Page.record_rendered_bytes(mut p: Page, font_idx: u64, text: [u8]) {
     }
 }
 
-/// Returns the active `Font` on `p` (`HPDF_Page_GetCurrentFont`).
+/// Devuelve la `Font` activa en `p` (`HPDF_Page_GetCurrentFont`).
 priv fn Page.get_current_font(p: Page) -> Option<Font> {
     if !p.validate() {
         return .None
@@ -1038,7 +1048,7 @@ priv fn Page.get_current_font_size(p: Page) -> f32 {
     0.0
 }
 
-/// Computes the rendered width of `text` in user units (`HPDF_Page_TextWidth`).
+/// Calcula el ancho renderizado de `text` en unidades de usuario (`HPDF_Page_TextWidth`).
 priv fn Page.text_width_bytes(p: Page, text: [u8]) -> f32 fails { Error } {
     if !p.validate() || text.is_empty() {
         return 0.0
@@ -1058,14 +1068,14 @@ priv fn Page.text_width_bytes(p: Page, text: [u8]) -> f32 fails { Error } {
     w
 }
 
-/// Computes the rendered width of UTF-8/ASCII `text` in user units (`HPDF_Page_TextWidth`).
+/// Calcula el ancho renderizado de `text` UTF-8/ASCII en unidades de usuario (`HPDF_Page_TextWidth`).
 priv fn Page.text_width(p: Page, text: str) -> f32 fails { Error } {
     let bytes: [u8] = text
     p.text_width_bytes(bytes)?
 }
 
-/// Measures how many bytes of `text` fit within `width` (`HPDF_Page_MeasureText`),
-/// returning `(byte_count, real_width)`.
+/// Mide cuántos bytes de `text` caben dentro de `width` (`HPDF_Page_MeasureText`),
+/// devolviendo `(byte_count, real_width)`.
 priv fn Page.measure_text_bytes(
     p: Page,
     text: [u8],
@@ -1093,7 +1103,7 @@ priv fn Page.measure_text_bytes(
     )?
 }
 
-/// String wrapper around `Page.measure_text_bytes` (`HPDF_Page_MeasureText`).
+/// Envoltorio de cadena sobre `Page.measure_text_bytes` (`HPDF_Page_MeasureText`).
 priv fn Page.measure_text(p: Page, text: str, width: f32, wordwrap: bool) -> (u64, f32) fails { Error } {
     let bytes: [u8] = text
     p.measure_text_bytes(bytes, width, wordwrap)?
@@ -1263,8 +1273,8 @@ priv fn Page.get_current_text_pos(p: Page) -> Point {
     Point.new(0.0, 0.0)
 }
 
-/// Creates a Form XObject stream displaying `image` inside `rect` (`HPDF_Page_CreateXObjectFromImage`).
-/// When `zoom` is true, scales the image by `(rect.right - rect.left, top - bottom)`.
+/// Crea un flujo Form XObject que muestra `image` dentro de `rect` (`HPDF_Page_CreateXObjectFromImage`).
+/// Si `zoom` es verdadero, escala la imagen por `(rect.right - rect.left, top - bottom)`.
 priv fn create_xobject_from_image(
     xobj_ref: ObjRef,
     rect: Rect,
@@ -1323,7 +1333,7 @@ priv fn create_xobject_from_image(
     xobj
 }
 
-/// Creates a Form XObject stream painted as a solid white rectangle (`HPDF_Page_CreateXObjectAsWhiteRect`).
+/// Crea un flujo Form XObject pintado como un rectángulo blanco sólido (`HPDF_Page_CreateXObjectAsWhiteRect`).
 priv fn create_xobject_as_white_rect(xobj_ref: ObjRef, rect: Rect) -> PdfDict fails { Error } {
     let bottom = if rect.top < rect.bottom { rect.top } else { rect.bottom }
     let top = if rect.top < rect.bottom { rect.bottom } else { rect.top }
@@ -1368,7 +1378,7 @@ priv fn create_xobject_as_white_rect(xobj_ref: ObjRef, rect: Rect) -> PdfDict fa
     xobj
 }
 
-/// Closes any unclosed path/text block and restores unmatched `q` graphics states before serialization.
+/// Cierra cualquier trazo o bloque de texto sin cerrar y restaura estados gráficos `q` pendientes antes de serializar.
 priv fn Page.before_write(mut p: Page) fails { Error } {
     if !p.validate() {
         return
@@ -1384,16 +1394,16 @@ priv fn Page.before_write(mut p: Page) fails { Error } {
     }
 }
 
-/// Appends an annotation indirect reference to `p.annots` (`AddAnnotation`).
+/// Añade una referencia indirecta de anotación a `p.annots` (`AddAnnotation`).
 priv fn Page.add_annotation_ref(mut p: Page, annot_ref: ObjRef) {
     p.annots.push(annot_ref)
 }
 
-/// Builds a complete `/Page` `PdfDict` including assembled `/Resources`, `/Contents`, and `/Annots`.
+/// Construye un `PdfDict` `/Page` completo con `/Resources`, `/Contents` y `/Annots` ensamblados.
 priv fn Page.build_pdf_dict(p: Page) -> PdfDict fails { Error } {
     let out = p.dict.clone()
 
-    // Assemble /Resources with any populated sub-dictionaries
+    // Ensamblar /Resources con cualquier subdiccionario poblado
     let res = if core_pdf_dict_len(p.resources) == 0 {
         build_default_resources()?
     } else {
@@ -1413,7 +1423,7 @@ priv fn Page.build_pdf_dict(p: Page) -> PdfDict fails { Error } {
     }
     core_pdf_dict_add(mut out, "Resources", .Dict(move res))?
 
-    // Assemble /Contents as single indirect ref or array of indirect refs
+    // Ensamblar /Contents como referencia indirecta única o arreglo de referencias indirectas
     if p.contents_refs.len() == 1 {
         let cr = p.contents_refs[0]
         core_pdf_dict_add_ref(mut out, "Contents", cr.id, cr.gen)?
@@ -1449,7 +1459,7 @@ priv fn write_ref_array_entries(refs: [ObjRef], mut out: MemStream) {
     }
 }
 
-/// Serializes `p`'s `/Page` dictionary directly to `out` without cloning dicts or arrays.
+/// Serializa el diccionario `/Page` de `p` directamente en `out` sin clonar diccionarios ni arreglos.
 priv fn Page.write_direct(
     p: Page,
     mut out: MemStream,
@@ -1535,7 +1545,7 @@ priv fn Page.write_direct(
     core_mem_stream_write_str(mut out, ">>")
 }
 
-/// Writes this page's dictionary and all its owned content streams into `xref`.
+/// Escribe el diccionario de esta página y todos sus flujos de contenido propios en `xref`.
 priv fn Page.write_to_xref(p: Page, mut xref: Xref) fails { Error } {
     let page_dict = p.build_pdf_dict()?
     core_xref_set_obj(mut xref, p.self_ref, .Dict(move page_dict))?
@@ -1551,16 +1561,22 @@ priv fn Page.write_to_xref(p: Page, mut xref: Xref) fails { Error } {
     core_xref_set_obj(mut xref, p.active_stream_ref, .Dict(move active_dict))?
 }
 
-// --- PagesTree: hierarchical /Pages management ---
+// --- PagesTree: gestión jerárquica de /Pages ---
 
-/// Hierarchical tree of `/Pages` nodes and `/Page` leaves.
+/// Árbol jerárquico de nodos `/Pages` y hojas `/Page`.
+/// Invariantes:
+/// - `nodes[0]` es siempre el nodo raíz `/Pages` del documento.
+/// - `pages` es solo de anexado (`append-only`): un `page_idx` existente permanece estable al
+///   insertar o eliminar otras páginas (las eliminadas se marcan con `removed = true`).
+/// - `page_order` conserva el orden lógico de lectura de las páginas activas, mientras que cada
+///   `PagesNode.kids` mantiene el orden de hijos dentro de su nodo padre.
 priv struct PagesTree {
     pub nodes: Vec<PagesNode>,
     pub pages: Vec<Page>,
     pub page_order: Vec<u64>,
 }
 
-/// Creates a new `PagesTree` with a single root `/Pages` node at index `0`.
+/// Crea un nuevo `PagesTree` con un único nodo raíz `/Pages` en el índice `0`.
 priv fn PagesTree.new(root_ref: ObjRef) -> PagesTree fails { Error } {
     let nodes: Vec<PagesNode> = Vec.with_capacity(4)
     nodes.push(PagesNode.new(root_ref, .None, .None)?)
@@ -1571,7 +1587,7 @@ priv fn PagesTree.new(root_ref: ObjRef) -> PagesTree fails { Error } {
     }
 }
 
-/// Appends a child `/Pages` node under `parent_idx` and returns its node index.
+/// Añade un nodo hijo `/Pages` bajo `parent_idx` y devuelve su índice de nodo.
 priv fn PagesTree.add_pages_node(mut t: PagesTree, parent_idx: u64, node_ref: ObjRef) -> u64 fails { Error } {
     if parent_idx >= t.nodes.len() {
         fail .InvalidPages
@@ -1583,7 +1599,7 @@ priv fn PagesTree.add_pages_node(mut t: PagesTree, parent_idx: u64, node_ref: Ob
     node_idx
 }
 
-/// Registers an existing `Page` under `/Pages` node `parent_idx` and returns its stable `page_idx`.
+/// Registra una `Page` existente bajo el nodo `/Pages` `parent_idx` y devuelve su `page_idx` estable.
 priv fn PagesTree.add_page(mut t: PagesTree, parent_idx: u64, move page: Page) -> u64 fails { Error } {
     if parent_idx >= t.nodes.len() {
         fail .InvalidPages
@@ -1603,7 +1619,7 @@ priv fn PagesTree.add_page(mut t: PagesTree, parent_idx: u64, move page: Page) -
     page_idx
 }
 
-/// Inserts `page` immediately before `target_page_idx` in its parent `/Pages` node and document order.
+/// Inserta `page` inmediatamente antes de `target_page_idx` en su nodo padre `/Pages` y en el orden del documento.
 priv fn PagesTree.insert_page_before(mut t: PagesTree, target_page_idx: u64, move page: Page) -> u64 fails { Error } {
     if target_page_idx >= t.pages.len() || t.pages[target_page_idx].removed {
         fail .InvalidPage
@@ -1624,7 +1640,7 @@ priv fn PagesTree.insert_page_before(mut t: PagesTree, target_page_idx: u64, mov
     let new_idx = t.pages.len()
     t.pages.push(move page)
 
-    // Insert into parent node's kids right before .Page(target_page_idx)
+    // Insertar en kids del nodo padre justo antes de .Page(target_page_idx)
     let kids = t.nodes[parent_idx].kids
     let inserted_kid = false
     let new_kids: Vec<PagesKid> = Vec.with_capacity(kids.len() + 1)
@@ -1645,7 +1661,7 @@ priv fn PagesTree.insert_page_before(mut t: PagesTree, target_page_idx: u64, mov
     }
     t.nodes[parent_idx].kids = move new_kids
 
-    // Insert into document logical page_order right before target_page_idx
+    // Insertar en el orden lógico page_order del documento justo antes de target_page_idx
     let new_order: Vec<u64> = Vec.with_capacity(t.page_order.len() + 1)
     let inserted_order = false
     for i in 0..t.page_order.len() {
@@ -1664,7 +1680,7 @@ priv fn PagesTree.insert_page_before(mut t: PagesTree, target_page_idx: u64, mov
     new_idx
 }
 
-/// Removes `page_idx` from its parent `/Pages` node and logical page order.
+/// Elimina `page_idx` de su nodo padre `/Pages` y del orden lógico de páginas (mantiene estable `pages[page_idx]`).
 priv fn PagesTree.remove_page(mut t: PagesTree, page_idx: u64) fails { Error } {
     if page_idx >= t.pages.len() || t.pages[page_idx].removed {
         fail .InvalidPage
@@ -1693,7 +1709,7 @@ priv fn PagesTree.remove_page(mut t: PagesTree, page_idx: u64) fails { Error } {
     t.pages[page_idx].valid = false
 }
 
-/// Recursively counts non-removed pages under `/Pages` node `node_idx`.
+/// Cuenta recursivamente las páginas no eliminadas bajo el nodo `/Pages` `node_idx`.
 priv fn PagesTree.count_pages_in_node(t: PagesTree, node_idx: u64) -> u32 {
     if node_idx >= t.nodes.len() {
         return 0
@@ -1713,7 +1729,7 @@ priv fn PagesTree.count_pages_in_node(t: PagesTree, node_idx: u64) -> u32 {
     count
 }
 
-/// Total number of active pages in the tree.
+/// Número total de páginas activas en el árbol.
 priv fn PagesTree.total_pages(t: PagesTree) -> u32 {
     t.count_pages_in_node(0)
 }
@@ -1722,7 +1738,7 @@ priv fn is_inheritable_key(key: str) -> bool {
     key == "Resources" || key == "MediaBox" || key == "CropBox" || key == "Rotate"
 }
 
-/// Searches `page_idx` and then walks its ancestor `/Pages` nodes for an inheritable entry.
+/// Busca en `page_idx` y luego asciende por sus nodos `/Pages` ancestros una entrada heredable (`Resources`, `MediaBox`, `CropBox`, `Rotate`).
 priv fn PagesTree.get_inheritable_item(t: PagesTree, page_idx: u64, key: str) -> Option<view PdfObj> {
     if page_idx >= t.pages.len() || t.pages[page_idx].removed {
         return .None
@@ -1746,7 +1762,7 @@ priv fn PagesTree.get_inheritable_item(t: PagesTree, page_idx: u64, key: str) ->
     .None
 }
 
-/// Resolves `/MediaBox` for `page_idx` (including inheritance from parent `/Pages` nodes).
+/// Resuelve `/MediaBox` para `page_idx` (incluyendo herencia desde nodos `/Pages` padre).
 priv fn PagesTree.get_media_box(t: PagesTree, page_idx: u64) -> Rect {
     if t.get_inheritable_item(page_idx, "MediaBox") is .Some(v) {
         if v is .Array(arr) {
@@ -1756,7 +1772,7 @@ priv fn PagesTree.get_media_box(t: PagesTree, page_idx: u64) -> Rect {
     Rect.new(0.0, 0.0, 0.0, 0.0)
 }
 
-/// Sets an inheritable boundary box on `/Pages` node `node_idx`.
+/// Fija una caja límite heredable en el nodo `/Pages` `node_idx`.
 priv fn PagesTree.set_node_boundary(mut t: PagesTree, node_idx: u64, boundary: PageBoundary, rect: Rect) fails { Error } {
     if node_idx >= t.nodes.len() {
         fail .InvalidPages
@@ -1772,7 +1788,7 @@ priv fn PagesTree.set_node_boundary(mut t: PagesTree, node_idx: u64, boundary: P
     core_pdf_dict_add(mut t.nodes[node_idx].dict, key, .Array(move arr))?
 }
 
-/// Runs `before_write` on all active pages without cloning dictionaries or streams.
+/// Ejecuta `before_write` en todas las páginas activas sin clonar diccionarios ni flujos.
 priv fn PagesTree.prepare_pages_only(mut t: PagesTree) fails { Error } {
     for i in 0..t.pages.len() {
         if !t.pages[i].removed {
@@ -1781,7 +1797,7 @@ priv fn PagesTree.prepare_pages_only(mut t: PagesTree) fails { Error } {
     }
 }
 
-/// Serializes `/Pages` node `nidx` directly to `out` without cloning `dict` or building `Kids`.
+/// Serializa el nodo `/Pages` `nidx` directamente en `out` sin clonar `dict` ni construir `Kids`.
 priv fn PagesTree.write_node_direct(
     t: PagesTree,
     nidx: u64,
@@ -1826,8 +1842,8 @@ priv fn PagesTree.write_node_direct(
     core_mem_stream_write_str(mut out, "\n>>")
 }
 
-/// Runs `before_write` on all active pages, updates `/Kids` and `/Count` on all
-/// `/Pages` nodes, and writes all nodes, pages, and streams into `xref`.
+/// Ejecuta `before_write` en todas las páginas activas, actualiza `/Kids` y `/Count` en todos
+/// los nodos `/Pages` y escribe todos los nodos, páginas y flujos en `xref`.
 priv fn PagesTree.prepare_and_write_to_xref(mut t: PagesTree, mut xref: Xref) fails { Error } {
     for i in 0..t.pages.len() {
         if !t.pages[i].removed {
@@ -2269,7 +2285,7 @@ test "pages tree hierarchy, insert, remove, inheritance and xref write" {
     assert tree.page_order[1] == idx1
     assert tree.page_order[2] == idx2
 
-    // Inherited CropBox from sub_idx onto idx1
+    // CropBox heredado desde sub_idx sobre idx1
     assert tree.get_inheritable_item(idx1, "CropBox").is_some()
     assert tree.get_inheritable_item(idx1, "UnknownKey").is_none()
 

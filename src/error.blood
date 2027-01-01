@@ -1,7 +1,7 @@
 namespace bpdf
 
-/// Error codes ported from `include/hpdf_error.h` and `src/hpdf_error.c`.
-/// Used with Blood's `fails { Error }` effect.
+/// Códigos de error portados de `include/hpdf_error.h` y `src/hpdf_error.c`.
+/// Se utilizan con el efecto `fails { Error }` de Blood.
 @derive(Copy, Eq, Show)
 priv enum Error {
     ArrayCountErr,
@@ -115,7 +115,7 @@ priv enum Error {
     InvalidShadingType,
 }
 
-/// Returns the numeric libharu error code (`0x1001`..`0x1088`).
+/// Devuelve el código numérico de error de libharu (`0x1001`..`0x1088`).
 priv fn Error.code(e: Error) -> u32 {
     match e {
             .ArrayCountErr => 0x1001,
@@ -230,7 +230,7 @@ priv fn Error.code(e: Error) -> u32 {
     }
 }
 
-/// Converts a numeric libharu error code back to `Error`.
+/// Convierte un código numérico de error de libharu de vuelta a `Error`.
 priv fn Error.from_code(code: u32) -> Option<Error> {
         match code {
             0x1001 => .Some(.ArrayCountErr),
@@ -346,27 +346,31 @@ priv fn Error.from_code(code: u32) -> Option<Error> {
     }
 }
 
-/// Optional error state tracking the last error and detail code (analogous to `HPDF_Error_Rec`).
+/// Estado opcional de error que registra el último error y su código de detalle (análogo a `HPDF_Error_Rec`).
 @derive(Copy, Eq, Show)
 priv struct ErrorState {
     pub error: Option<Error>,
     pub detail_no: u32,
 }
 
+/// Crea un `ErrorState` vacío sin error pendiente.
 priv fn ErrorState.new() -> ErrorState {
     ErrorState { error: .None, detail_no: 0 }
 }
 
+/// Registra un error y su código de detalle en `s`.
 priv fn ErrorState.set(mut s: ErrorState, err: Error, detail: u32) {
     s.error = .Some(err)
     s.detail_no = detail
 }
 
+/// Limpia el error pendiente y reinicia el detalle a `0`.
 priv fn ErrorState.reset(mut s: ErrorState) {
     s.error = .None
     s.detail_no = 0
 }
 
+/// Devuelve el código numérico del error almacenado, o `0` si no hay error.
 priv fn ErrorState.code(s: ErrorState) -> u32 {
     match s.error {
         .Some(e) => e.code(),
@@ -374,6 +378,7 @@ priv fn ErrorState.code(s: ErrorState) -> u32 {
     }
 }
 
+/// Valida que `n >= 0`; falla con `.InvalidParameter` en caso contrario.
 priv fn check_positive(n: i32) -> i32 fails { Error } {
     if n < 0 {
         fail .InvalidParameter
@@ -381,22 +386,22 @@ priv fn check_positive(n: i32) -> i32 fails { Error } {
     n
 }
 
-
+/// Envoltorio interno para obtener el código numérico de un `Error`.
 priv fn core_error_code(e: Error) -> u32 {
     Error.code(e)
 }
 
-
+/// Envoltorio interno para obtener el código numérico desde un `ErrorState`.
 priv fn core_error_state_code(s: ErrorState) -> u32 {
     ErrorState.code(s)
 }
 
-
+/// Envoltorio interno para reiniciar un `ErrorState`.
 priv fn core_error_state_reset(mut s: ErrorState) {
     ErrorState.reset(mut s)
 }
 
-
+/// Envoltorio interno para construir un nuevo `ErrorState`.
 priv fn core_error_state_new() -> ErrorState {
     ErrorState.new()
 }

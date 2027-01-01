@@ -1,6 +1,6 @@
-// Benchmark PDF generation with upstream libharu (C) vs bpdf (Blood).
-// Build: see bench/build_bench.sh
-// Usage: libharu_bench <out.pdf> [pages=50] [reps=1] [compress=1] [mode=cjk|latin|images|fonts|extras|encrypt]
+// Benchmark de generación PDF con libharu original (C) frente a bpdf (Blood).
+// Compilación: ver `bench/build_bench.sh`.
+// Uso: libharu_bench <salida.pdf> [paginas=50] [reps=1] [comprimir=1] [modo=cjk|latin|images|fonts|extras|encrypt]
 
 #include <stdio.h>
 #include <stdlib.h>
